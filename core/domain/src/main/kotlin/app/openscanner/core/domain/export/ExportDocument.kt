@@ -218,7 +218,10 @@ class ExportDocument(
         val folder = fileStore.exportFile("${document.id.value}_parts_$key", "d")
         AtomicDirectory.write(folder) { staging ->
             parts.forEachIndexed { index, part ->
-                File(part.path).copyTo(File(staging, FilenameTemplate.partName(name, index, parts.size, ExportFormat.PDF)), overwrite = true)
+                File(part.path).copyTo(
+                    File(staging, FilenameTemplate.partName(name, index, parts.size, ExportFormat.PDF)),
+                    overwrite = true,
+                )
             }
         }
         return ExportArtifact(
@@ -297,7 +300,8 @@ class ExportDocument(
             }
             // A rewrite would drop an owner password's restrictions, as a page range of such a file would (see pdfDocumentExport).
             if (info.encrypted) return@withContext failed(REASON_PDF_PROTECTED)
-            sources += PdfSource(artifact.path, null, info.pages.indices.map { PdfSourcePage(index = it, rotation = info.pages[it].rotation) })
+            sources +=
+                PdfSource(artifact.path, null, info.pages.indices.map { PdfSourcePage(index = it, rotation = info.pages[it].rotation) })
             bookmarks += PdfBookmark(shared.document.title, outputPages, 0)
             identities += "${artifact.path}#${artifact.sizeBytes}"
             maskOffset += shared.pageCount
@@ -321,7 +325,10 @@ class ExportDocument(
             PdfWriteResult.Failed("export_failed")
         }
         when (written) {
-            is PdfWriteResult.Written -> OsResult.success(pdfArtifact(File(written.path), name, null))
+            is PdfWriteResult.Written -> {
+                OsResult.success(pdfArtifact(File(written.path), name, null))
+            }
+
             is PdfWriteResult.Failed -> {
                 // A combined file that did not finish is not left where a later share could take it for a whole one.
                 target.delete()
@@ -682,7 +689,10 @@ class ExportDocument(
             compression = compression,
         )
         return when (val result = editor.assemble(assembly)) {
-            is PdfWriteResult.Written -> File(result.path)
+            is PdfWriteResult.Written -> {
+                File(result.path)
+            }
+
             is PdfWriteResult.Failed -> {
                 OsLog.w("Export", "PDF document pages not written: ${result.reasonKey}")
                 null

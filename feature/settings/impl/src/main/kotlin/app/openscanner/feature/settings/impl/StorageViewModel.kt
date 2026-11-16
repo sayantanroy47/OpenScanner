@@ -71,7 +71,9 @@ class StorageViewModel(
 
     init {
         refresh()
-        viewModelScope.launchSafely("StorageViewModel.init") { trash.observeBytes().collect { bytes -> state.update { it.copy(trashBytes = bytes) } } }
+        viewModelScope.launchSafely("StorageViewModel.init") {
+            trash.observeBytes().collect { bytes -> state.update { it.copy(trashBytes = bytes) } }
+        }
     }
 
     fun onAction(action: StorageAction) {

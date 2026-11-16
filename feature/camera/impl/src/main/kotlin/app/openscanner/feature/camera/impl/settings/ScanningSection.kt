@@ -6,8 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,7 +25,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.datastore.scanning.ScanningSettings
-import app.openscanner.core.model.FilterIds
 import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
@@ -36,6 +35,7 @@ import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
+import app.openscanner.core.model.FilterIds
 import app.openscanner.core.ui.OsSettingsSectionFrame
 import app.openscanner.core.ui.SettingEntry
 import app.openscanner.core.ui.SettingKind

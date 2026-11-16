@@ -105,8 +105,13 @@ internal fun NewPassphrase(
                     if (problem) OsTheme.colors.error else OsTheme.colors.inkMuted
                 }
 
-                PassphraseStrength.FAIR -> OsTheme.colors.inkMuted
-                PassphraseStrength.STRONG -> OsTheme.colors.success
+                PassphraseStrength.FAIR -> {
+                    OsTheme.colors.inkMuted
+                }
+
+                PassphraseStrength.STRONG -> {
+                    OsTheme.colors.success
+                }
             },
             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
         )

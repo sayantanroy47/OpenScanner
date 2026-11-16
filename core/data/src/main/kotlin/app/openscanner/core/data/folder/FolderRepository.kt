@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data.folder
 
-import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.data.document.DocumentLabels
 import app.openscanner.core.database.DocumentDao
 import app.openscanner.core.database.FolderDao
@@ -107,42 +107,46 @@ class FolderRepository(
 
     /** Creates a folder in [parent] (null for the top level). A name already used by a sibling is refused. */
     suspend fun create(name: String, parent: FolderId?, color: DocumentColor? = null): OsResult<Folder> =
-        withContext(dispatchers.io) { nameWrites.withLock {
+        withContext(dispatchers.io) {
+            nameWrites.withLock {
+                val clean = name.trim()
+                if (clean.isEmpty()) return@withContext OsResult.failure(OsError.Failed("error_folder_name_empty"))
+                if (parent != null && folders.byId(parent.value) == null) return@withContext OsResult.failure(OsError.NotFound)
+                if (siblingNamed(parent, clean, except = null)) {
+                    return@withContext OsResult.failure(OsError.Failed("error_folder_exists"))
+                }
+                catchingUnlessCancelled {
+                    val stamp = now()
+                    val row = FolderEntity(
+                        id = Ids.folder().value,
+                        parentId = parent?.value,
+                        name = clean,
+                        color = color?.name,
+                        createdAt = stamp,
+                        updatedAt = stamp,
+                    )
+                    folders.insert(row)
+                    row.toDomain()
+                }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_folder_create", it)) })
+            }
+        }
+
+    suspend fun rename(id: FolderId, name: String): OsResult<Unit> = withContext(dispatchers.io) {
+        nameWrites.withLock {
+            val row = folders.byId(id.value) ?: return@withContext OsResult.failure(OsError.NotFound)
             val clean = name.trim()
             if (clean.isEmpty()) return@withContext OsResult.failure(OsError.Failed("error_folder_name_empty"))
-            if (parent != null && folders.byId(parent.value) == null) return@withContext OsResult.failure(OsError.NotFound)
-            if (siblingNamed(parent, clean, except = null)) {
+            if (siblingNamed(row.parentId?.let(::FolderId), clean, except = id)) {
                 return@withContext OsResult.failure(OsError.Failed("error_folder_exists"))
             }
-            catchingUnlessCancelled {
-                val stamp = now()
-                val row = FolderEntity(
-                    id = Ids.folder().value,
-                    parentId = parent?.value,
-                    name = clean,
-                    color = color?.name,
-                    createdAt = stamp,
-                    updatedAt = stamp,
+            // Name, sort key and time only (R14a-016): a whole-row write would put back a parent or colour changed since the read.
+            catchingUnlessCancelled { folders.rename(id.value, clean, NameSortKey.of(clean), now()) }
+                .fold(
+                    { changed -> if (changed == 0) OsResult.failure(OsError.NotFound) else OsResult.success(Unit) },
+                    { OsResult.failure(OsError.Failed("error_folder_rename", it)) },
                 )
-                folders.insert(row)
-                row.toDomain()
-            }.fold({ OsResult.success(it) }, { OsResult.failure(OsError.Failed("error_folder_create", it)) })
-        } }
-
-    suspend fun rename(id: FolderId, name: String): OsResult<Unit> = withContext(dispatchers.io) { nameWrites.withLock {
-        val row = folders.byId(id.value) ?: return@withContext OsResult.failure(OsError.NotFound)
-        val clean = name.trim()
-        if (clean.isEmpty()) return@withContext OsResult.failure(OsError.Failed("error_folder_name_empty"))
-        if (siblingNamed(row.parentId?.let(::FolderId), clean, except = id)) {
-            return@withContext OsResult.failure(OsError.Failed("error_folder_exists"))
         }
-        // Name, sort key and time only (R14a-016): a whole-row write would put back a parent or colour changed since the read.
-        catchingUnlessCancelled { folders.rename(id.value, clean, NameSortKey.of(clean), now()) }
-            .fold(
-                { changed -> if (changed == 0) OsResult.failure(OsError.NotFound) else OsResult.success(Unit) },
-                { OsResult.failure(OsError.Failed("error_folder_rename", it)) },
-            )
-    } }
+    }
 
     suspend fun setColor(id: FolderId, color: DocumentColor?): OsResult<Unit> = withContext(dispatchers.io) {
         catchingUnlessCancelled { folders.setColor(id.value, color?.name, now()) }
@@ -156,20 +160,22 @@ class FolderRepository(
      * Moves [id] into [parent] (null for the top level). Refused when [parent] is [id] itself or one of its descendants,
      * because that would make the folder its own ancestor, and when a sibling already has the name.
      */
-    suspend fun move(id: FolderId, parent: FolderId?): OsResult<Unit> = withContext(dispatchers.io) { nameWrites.withLock {
-        val row = folders.byId(id.value) ?: return@withContext OsResult.failure(OsError.NotFound)
-        if (parent != null) {
-            if (folders.byId(parent.value) == null) return@withContext OsResult.failure(OsError.NotFound)
-            if (isSameOrAncestorOf(ancestor = id, of = parent)) {
-                return@withContext OsResult.failure(OsError.Failed("error_folder_cycle"))
+    suspend fun move(id: FolderId, parent: FolderId?): OsResult<Unit> = withContext(dispatchers.io) {
+        nameWrites.withLock {
+            val row = folders.byId(id.value) ?: return@withContext OsResult.failure(OsError.NotFound)
+            if (parent != null) {
+                if (folders.byId(parent.value) == null) return@withContext OsResult.failure(OsError.NotFound)
+                if (isSameOrAncestorOf(ancestor = id, of = parent)) {
+                    return@withContext OsResult.failure(OsError.Failed("error_folder_cycle"))
+                }
             }
+            if (siblingNamed(parent, row.name, except = id)) {
+                return@withContext OsResult.failure(OsError.Failed("error_folder_exists"))
+            }
+            catchingUnlessCancelled { folders.setParent(id.value, parent?.value) }
+                .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_folder_move", it)) })
         }
-        if (siblingNamed(parent, row.name, except = id)) {
-            return@withContext OsResult.failure(OsError.Failed("error_folder_exists"))
-        }
-        catchingUnlessCancelled { folders.setParent(id.value, parent?.value) }
-            .fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_folder_move", it)) })
-    } }
+    }
 
     /**
      * Serialises the sibling-name check with the write that follows it (R14a-016), so two creates, renames or moves in one process

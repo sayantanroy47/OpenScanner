@@ -155,7 +155,10 @@ class SuggestionStageTest {
         readAndName(doc)
         stage().run(doc)
         assertThat(world.correspondents.correspondentOf(doc)).isNull()
-        val waiting = world.suggestions.forDocument(doc).single { it.kind == SuggestionKinds.CORRESPONDENT && it.status == SuggestionStatus.PENDING }
+        val waiting = world.suggestions.forDocument(doc).single {
+            it.kind == SuggestionKinds.CORRESPONDENT &&
+                it.status == SuggestionStatus.PENDING
+        }
         assertThat(waiting.targetId).isEqualTo(acme.id)
         assertThat(waiting.reason).isEqualTo(Reason(Reason.IDENTIFIER_IBAN, "GB82WEST12345698765432"))
     }

@@ -16,10 +16,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 
-/**
+/*
  * The app theme: resolves an [OsThemeSpec] and maps it onto Material 3 so Material components follow
  * our tokens instead of their own defaults (ADR-0015).
  */
+
 /**
  * The best glass this device can draw, for a caller that does not choose a tier. The default used to be FULL, which put the
  * blur on a phone below Android 12 for any caller that left the parameter out; the ceiling is what the device can render.

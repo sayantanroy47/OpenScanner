@@ -22,11 +22,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.data.send.UploadJob
 import app.openscanner.core.database.UploadJobState
-import app.openscanner.core.designsystem.component.OsProgressBar
-import app.openscanner.core.domain.work.WaitReason
 import app.openscanner.core.designsystem.component.OsEmptyState
+import app.openscanner.core.designsystem.component.OsProgressBar
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.domain.work.WaitReason
 import app.openscanner.core.ui.OsWorkbenchListFrame
 import app.openscanner.core.ui.osViewModel
 import app.openscanner.feature.sendto.api.ReasonKeys

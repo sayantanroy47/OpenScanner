@@ -7,12 +7,12 @@ import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.sendto.SendToSettings
-import app.openscanner.core.domain.export.Exporter
 import app.openscanner.core.domain.export.ExportArtifact
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportPage
 import app.openscanner.core.domain.export.ExportSpec
+import app.openscanner.core.domain.export.Exporter
 import app.openscanner.core.domain.export.ExporterRegistry
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.domain.export.OriginalPageSource

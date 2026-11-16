@@ -10,8 +10,8 @@ import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.domain.export.ExportArtifact
 import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportSpec
-import app.openscanner.core.model.Document
 import app.openscanner.core.model.DestinationProfile
+import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.feature.sendto.api.ConflictPolicy
@@ -244,7 +244,9 @@ class SendQueueProfileTest {
             if (protectFails) return OsResult.failure(OsError.Failed(SendQueue.REASON_PROTECT_FAILED, null))
             val locked = File(temp.root, "locked-${File(artifact.path).name}").apply { mkdirs() }
             ShareIntents.partFilesOf(File(artifact.path)).forEach { File(locked, it.name).writeText("locked ${it.name}") }
-            return OsResult.success(artifact.copy(path = locked.absolutePath, sizeBytes = locked.listFiles().orEmpty().sumOf { it.length() }))
+            return OsResult.success(
+                artifact.copy(path = locked.absolutePath, sizeBytes = locked.listFiles().orEmpty().sumOf { it.length() }),
+            )
         }
     }
 

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.convert
 
-import app.openscanner.engine.office.OfficePicture
 import app.openscanner.engine.ocr.layout.BlockKind
 import app.openscanner.engine.ocr.layout.LayoutBox
 import app.openscanner.engine.ocr.layout.LayoutLine
 import app.openscanner.engine.ocr.layout.LayoutPage
+import app.openscanner.engine.office.OfficePicture
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import org.junit.Test

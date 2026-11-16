@@ -196,7 +196,7 @@ object QuadRefiner {
                 if (inside[k]) hasInside[station] = true
                 profile[k] = (
                     sample(img, w, h, x - ux, y - uy) + sample(img, w, h, x, y) + sample(img, w, h, x + ux, y + uy)
-                    ) / 3f
+                ) / 3f
             }
             val row = step[station]
             for (k in 1 until steps - 1) row[k] = if (inside[k]) (profile[k + 1] - profile[k - 1]) / 2f else 0f
@@ -449,7 +449,10 @@ object QuadRefiner {
             val cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
             if (abs(cross) < 1e-9f) return false
             val s = if (cross > 0) 1 else -1
-            if (sign == 0) sign = s else if (s != sign) return false
+            if (sign == 0)
+                sign = s
+            else if (s != sign)
+                return false
         }
         return true
     }

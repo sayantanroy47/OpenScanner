@@ -39,15 +39,15 @@ import app.openscanner.feature.applock.impl.WindowSecurityEffect
 import app.openscanner.feature.camera.contract.ScanIntents
 
 /**
-  * The scanner as a service to other apps (M1 1.13-05, FR-INT-001): they send an intent, the person scans, and what
-  * comes back is a file the caller can read.
+ * The scanner as a service to other apps (M1 1.13-05, FR-INT-001): they send an intent, the person scans, and what
+ * comes back is a file the caller can read.
  *
-  * It runs the app's own camera and review screens on a back stack of its own, so the person sees the scanner they know
-  * - and then, instead of landing in the library, a sheet that says what is about to be sent and to whom. It answers
-  * three intents ([ScanIntentRequest.Kind]); anything else finishes at once with `RESULT_CANCELED`.
+ * It runs the app's own camera and review screens on a back stack of its own, so the person sees the scanner they know
+ * - and then, instead of landing in the library, a sheet that says what is about to be sent and to whom. It answers
+ * three intents ([ScanIntentRequest.Kind]); anything else finishes at once with `RESULT_CANCELED`.
  *
-  * The caller is shown by name so the person knows where the scan is going, and **nothing is returned until they
-  * confirm**: a caller cannot read a scan out of the app by starting this activity.
+ * The caller is shown by name so the person knows where the scan is going, and **nothing is returned until they
+ * confirm**: a caller cannot read a scan out of the app by starting this activity.
  */
 class ScanForResultActivity : ComponentActivity() {
     /**

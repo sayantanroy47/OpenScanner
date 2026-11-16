@@ -4,9 +4,9 @@ package app.openscanner.feature.viewer.impl
 import app.openscanner.core.data.pdf.PdfReadingState
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PdfReadingPosition
-import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.core.model.PdfReadingTheme
 import app.openscanner.core.model.PdfViewMode
+import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.pdf.annot.AnnotationKind
 import app.openscanner.engine.pdf.annot.PdfAnnotation
 import app.openscanner.engine.pdf.annot.PdfAnnotationDocument

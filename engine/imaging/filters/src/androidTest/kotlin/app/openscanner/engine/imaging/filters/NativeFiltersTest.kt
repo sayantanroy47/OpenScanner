@@ -247,7 +247,11 @@ class NativeFiltersTest {
             for (x in 0 until width) {
                 val light = 1f - 0.6f * kotlin.math.exp(-((x - 200f) / 10f).let { it * it })
                 val p = bitmap.getPixel(x, y)
-                bitmap.setPixel(x, y, Color.rgb((Color.red(p) * light).toInt(), (Color.green(p) * light).toInt(), (Color.blue(p) * light).toInt()))
+                bitmap.setPixel(
+                    x,
+                    y,
+                    Color.rgb((Color.red(p) * light).toInt(), (Color.green(p) * light).toInt(), (Color.blue(p) * light).toInt()),
+                )
             }
         }
         NativeFilters.binarize(bitmap, NativeFilters.windowFor(width, height))
@@ -284,9 +288,11 @@ class NativeFiltersTest {
         intArrayOf(196, 182, 148, 105, 83, 95, 114, 109, 92, 95, 127, 165, 189, 198).copyInto(profile, 57)
         intArrayOf(198, 192, 179, 172, 179, 192, 198).copyInto(profile, 97)
         return Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888).apply {
-            for (y in 0 until 120) for (x in 0 until 160) {
-                val v = if (y in 10..109) profile[x] else 200
-                setPixel(x, y, Color.rgb(v, v, v))
+            for (y in 0 until 120) {
+                for (x in 0 until 160) {
+                    val v = if (y in 10..109) profile[x] else 200
+                    setPixel(x, y, Color.rgb(v, v, v))
+                }
             }
         }
     }
@@ -306,9 +312,11 @@ class NativeFiltersTest {
     @Test
     fun soft_black_and_white_does_not_sharpen_paper_grain_into_speckle() {
         val bitmap = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888)
-        for (y in 0 until 120) for (x in 0 until 160) {
-            val v = 200 + (x * 31 + y * 17) % 13 - 6
-            bitmap.setPixel(x, y, Color.rgb(v, v, v))
+        for (y in 0 until 120) {
+            for (x in 0 until 160) {
+                val v = 200 + (x * 31 + y * 17) % 13 - 6
+                bitmap.setPixel(x, y, Color.rgb(v, v, v))
+            }
         }
         NativeFilters.binarizeSoft(bitmap, 85)
         var marked = 0
@@ -380,8 +388,10 @@ class NativeFiltersTest {
         // SH1 round 2: a bluish shadow (64, 69, 82) beside lit paper (230, 228, 225). Divided per channel or lifted with its
         // colour, the shadow came out as a blue patch; it must come out as the paper.
         val bitmap = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888)
-        for (y in 0 until 120) for (x in 0 until 160) {
-            bitmap.setPixel(x, y, if (x < 80) Color.rgb(64, 69, 82) else Color.rgb(230, 228, 225))
+        for (y in 0 until 120) {
+            for (x in 0 until 160) {
+                bitmap.setPixel(x, y, if (x < 80) Color.rgb(64, 69, 82) else Color.rgb(230, 228, 225))
+            }
         }
         val size = 8
         NativeFilters.relight(bitmap, FloatArray(3 * size * size) { i -> if (i % size < size / 2) 0.3f else 1f }, size)

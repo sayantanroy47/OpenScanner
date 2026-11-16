@@ -216,7 +216,11 @@ class PptxWriterTest {
                     index = 0,
                     widthPt = 595f,
                     heightPt = 842f,
-                    layout = PageLayout(0, listOf(Fixtures.block(BlockKind.PARAGRAPH, Fixtures.line("مرحبا بالعالم", 0.1f, 0.1f, 0.9f, 0.13f))), 1),
+                    layout = PageLayout(
+                        0,
+                        listOf(Fixtures.block(BlockKind.PARAGRAPH, Fixtures.line("مرحبا بالعالم", 0.1f, 0.1f, 0.9f, 0.13f))),
+                        1,
+                    ),
                 ),
             ),
             created = "2026-10-17T10:00:00Z",

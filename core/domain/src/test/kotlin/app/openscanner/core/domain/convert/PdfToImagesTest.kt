@@ -175,12 +175,14 @@ class PdfToImagesTest {
             val bytes = sink.files.getValue("Scan_00${index + 1}.png").toByteArray()
             val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             val expected = patternOf(index)
-            for (y in 0 until PIXEL_HEIGHT) for (x in 0 until PIXEL_WIDTH) {
-                val at = (y * PIXEL_WIDTH + x) * RgbPage.CHANNELS
-                val pixel = decoded.getPixel(x, y)
-                assertThat(Color.red(pixel)).isEqualTo(expected[at].toInt() and 0xFF)
-                assertThat(Color.green(pixel)).isEqualTo(expected[at + 1].toInt() and 0xFF)
-                assertThat(Color.blue(pixel)).isEqualTo(expected[at + 2].toInt() and 0xFF)
+            for (y in 0 until PIXEL_HEIGHT) {
+                for (x in 0 until PIXEL_WIDTH) {
+                    val at = (y * PIXEL_WIDTH + x) * RgbPage.CHANNELS
+                    val pixel = decoded.getPixel(x, y)
+                    assertThat(Color.red(pixel)).isEqualTo(expected[at].toInt() and 0xFF)
+                    assertThat(Color.green(pixel)).isEqualTo(expected[at + 1].toInt() and 0xFF)
+                    assertThat(Color.blue(pixel)).isEqualTo(expected[at + 2].toInt() and 0xFF)
+                }
             }
             decoded.recycle()
         }

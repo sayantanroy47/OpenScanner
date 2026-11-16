@@ -12,23 +12,21 @@ import app.openscanner.core.domain.learn.ClassifierRepository
 import app.openscanner.core.domain.naming.ExtractedFieldRepository
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.suggest.Choice
-import app.openscanner.core.domain.suggest.HeldRuleActions
-import app.openscanner.core.domain.suggest.RuleMatchSuggestions
-import app.openscanner.core.domain.suggest.Suggestion
-import app.openscanner.core.model.RuleId
-import app.openscanner.core.model.RuleLogEntry
-import app.openscanner.core.model.RuleLogStatus
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
 import app.openscanner.core.domain.suggest.DocumentText
+import app.openscanner.core.domain.suggest.HeldRuleActions
 import app.openscanner.core.domain.suggest.Proposal
 import app.openscanner.core.domain.suggest.Reason
+import app.openscanner.core.domain.suggest.RuleMatchSuggestions
+import app.openscanner.core.domain.suggest.Suggestion
 import app.openscanner.core.domain.suggest.SuggestionActions
 import app.openscanner.core.domain.suggest.SuggestionKinds
 import app.openscanner.core.domain.suggest.SuggestionRepository
 import app.openscanner.core.domain.suggest.SuggestionStatus
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.FolderId
+import app.openscanner.core.model.RuleId
+import app.openscanner.core.model.RuleLogEntry
+import app.openscanner.core.model.RuleLogStatus
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.FakeSuggestStore
 import app.openscanner.core.testing.TemporaryFileStoreRule
@@ -36,6 +34,8 @@ import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.ocr.RecognizerRegistry
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -425,7 +425,11 @@ class InboxViewModelTest {
         val utilities = folders.create("Utilities", parent = null).getOrThrow()
         val tax = folders.create("Tax", parent = null).getOrThrow()
         val medical = folders.create("Medical", parent = null).getOrThrow()
-        listOf(utilities.id.value to listOf("meter"), tax.id.value to listOf("vat"), medical.id.value to listOf("clinic")).forEach { (label, words) ->
+        listOf(
+            utilities.id.value to listOf("meter"),
+            tax.id.value to listOf("vat"),
+            medical.id.value to listOf("clinic"),
+        ).forEach { (label, words) ->
             repeat(2) { n -> classifier.learn(DocumentId("filed-$label-$n"), SuggestionKinds.FOLDER, label, words) }
         }
         val doc = documents.create(title = "Scan 14:03").id

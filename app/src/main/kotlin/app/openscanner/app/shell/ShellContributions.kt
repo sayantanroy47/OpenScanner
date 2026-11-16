@@ -18,34 +18,34 @@ import app.openscanner.capture.receipt.receiptCaptureMode
 import app.openscanner.capture.table.tableCaptureMode
 import app.openscanner.capture.textgrab.textGrabCaptureMode
 import app.openscanner.capture.whiteboard.whiteboardCaptureMode
+import app.openscanner.core.enterprise.EnterpriseSection
+import app.openscanner.core.navigation.AutomationOtherAppsRoute
+import app.openscanner.core.navigation.BackupRoute
+import app.openscanner.core.navigation.CrashReportRoute
 import app.openscanner.core.navigation.DiagnosticsRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.InboxRoute
-import app.openscanner.core.navigation.SheetsAndLabelsRoute
-import app.openscanner.core.navigation.SettingsNetworkRoute
-import app.openscanner.core.navigation.AutomationOtherAppsRoute
-import app.openscanner.core.navigation.CrashReportRoute
-import app.openscanner.core.navigation.BackupRoute
-import app.openscanner.feature.backup.impl.BackupSection
-import app.openscanner.feature.inbox.impl.InboxSettingsSection
 import app.openscanner.core.navigation.LicensesRoute
+import app.openscanner.core.navigation.SettingsNetworkRoute
+import app.openscanner.core.navigation.SheetsAndLabelsRoute
 import app.openscanner.core.navigation.StorageRoute
 import app.openscanner.core.ui.SettingsSection
-import app.openscanner.core.enterprise.EnterpriseSection
 import app.openscanner.feature.applock.impl.AppLockSection
+import app.openscanner.feature.backup.impl.BackupSection
 import app.openscanner.feature.camera.contract.CaptureMode
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.impl.settings.ScanningSection
 import app.openscanner.feature.document.impl.settings.RecognitionSection
 import app.openscanner.feature.history.impl.VersionRetentionSection
+import app.openscanner.feature.inbox.impl.InboxSettingsSection
 import app.openscanner.feature.rules.impl.RulesSection
 import app.openscanner.feature.sendto.impl.DestinationsSection
 import app.openscanner.feature.settings.impl.AboutSection
 import app.openscanner.feature.settings.impl.AppearanceSection
 import app.openscanner.feature.settings.impl.NamingSection
 import app.openscanner.feature.settings.impl.PerformanceSection
-import app.openscanner.feature.settings.impl.StorageSection
 import app.openscanner.feature.settings.impl.PrivacySection
+import app.openscanner.feature.settings.impl.StorageSection
 
 /**
  * The shell's contribution points (ADR-0014).

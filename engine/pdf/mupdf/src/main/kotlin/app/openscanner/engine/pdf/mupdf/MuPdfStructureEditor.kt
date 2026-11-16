@@ -3,8 +3,8 @@ package app.openscanner.engine.pdf.mupdf
 
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.engine.pdf.PdfWord
-import app.openscanner.engine.pdf.edit.PdfEditException
 import app.openscanner.engine.pdf.edit.PdfEditEngine
+import app.openscanner.engine.pdf.edit.PdfEditException
 import app.openscanner.engine.pdf.edit.PdfEditor
 import app.openscanner.engine.pdf.structure.OutlineEntry
 import app.openscanner.engine.pdf.structure.OutlineLinks
@@ -76,7 +76,15 @@ class MuPdfStructureEditor internal constructor(
         withContext(dispatchers.io) {
             val open = live()
             if (!fontMade) {
-                check0(NativePdfStructure.makeFont(open, GlyphlessFont.program, GlyphlessFont.cidToGid, GlyphlessFont.toUnicode, GlyphlessFont.zeroWidthRanges))
+                check0(
+                    NativePdfStructure.makeFont(
+                        open,
+                        GlyphlessFont.program,
+                        GlyphlessFont.cidToGid,
+                        GlyphlessFont.toUnicode,
+                        GlyphlessFont.zeroWidthRanges,
+                    ),
+                )
                 fontMade = true
             }
             check0(NativePdfStructure.addTextLayer(open, index, stream.toByteArray(Charsets.US_ASCII)))

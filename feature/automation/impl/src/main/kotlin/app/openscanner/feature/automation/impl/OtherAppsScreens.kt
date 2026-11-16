@@ -167,7 +167,11 @@ internal fun OtherAppsContent(
                     title = stringResource(R.string.os_feature_automation_impl_switch_title),
                     // What the switch's position means now, so the row never says "Off" while it is on.
                     subtitle = stringResource(
-                        if (state.enabled) R.string.os_feature_automation_impl_switch_subtitle_on else R.string.os_feature_automation_impl_switch_subtitle,
+                        if (state.enabled) {
+                            R.string.os_feature_automation_impl_switch_subtitle_on
+                        } else {
+                            R.string.os_feature_automation_impl_switch_subtitle
+                        },
                     ),
                     checked = state.enabled,
                     onCheckedChange = { onAction(AutomationSettingsAction.SetEnabled(it)) },
@@ -212,7 +216,11 @@ internal fun OtherAppsContent(
                                     // A key that cannot be read or copied says so; before this the tap did nothing at all.
                                     val key = runCatching { keyForCopy() }.getOrNull()
                                     val copied = key != null &&
-                                        copyKey(context, label = context.getString(R.string.os_feature_automation_impl_key_title), key = key)
+                                        copyKey(
+                                            context,
+                                            label = context.getString(R.string.os_feature_automation_impl_key_title),
+                                            key = key,
+                                        )
                                     if (copied) keyCopied = true else undoHost?.show(copyFailed)
                                 }
                             },
@@ -228,7 +236,11 @@ internal fun OtherAppsContent(
                     }
                     Text(
                         text = stringResource(
-                            if (keyCopied) R.string.os_feature_automation_impl_key_copied else R.string.os_feature_automation_impl_key_regenerate_note,
+                            if (keyCopied) {
+                                R.string.os_feature_automation_impl_key_copied
+                            } else {
+                                R.string.os_feature_automation_impl_key_regenerate_note
+                            },
                         ),
                         color = OsTheme.colors.inkFaint,
                         style = MaterialTheme.typography.bodySmall,
@@ -308,7 +320,12 @@ internal fun OtherAppsAdvancedContent(
         AdvancedOptionRow(
             name = stringResource(R.string.os_feature_automation_impl_folder_title),
             description = stringResource(
-                if (state.outputFolder == null) R.string.os_feature_automation_impl_folder_none else R.string.os_feature_automation_impl_folder_set,
+                if (state.outputFolder ==
+                    null
+                )
+                    R.string.os_feature_automation_impl_folder_none
+                else
+                    R.string.os_feature_automation_impl_folder_set,
             ),
             onClick = { folderPicker.launch(null) },
         )

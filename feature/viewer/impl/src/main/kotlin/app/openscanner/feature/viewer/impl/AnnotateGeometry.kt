@@ -69,8 +69,11 @@ internal object AnnotateGeometry {
             annotation.quads.isNotEmpty() -> annotation.quads.flatMap { q ->
                 listOf(q.upperLeft, q.upperRight, q.lowerLeft, q.lowerRight)
             }
+
             annotation.strokes.isNotEmpty() -> annotation.strokes.flatten()
+
             annotation.vertices.isNotEmpty() -> annotation.vertices
+
             else -> return annotation.rect
         }
         val pads = if (annotation.quads.isNotEmpty()) 0f else pad
@@ -106,16 +109,35 @@ internal object AnnotateGeometry {
     fun touches(annotation: PdfAnnotation, point: PdfPoint, slop: Float = TOUCH_SLOP): Boolean {
         val stroke = annotation.borderWidth / 2f + slop
         return when (annotation.kind) {
-            AnnotationKind.INK -> annotation.strokes.any { polylineDistance(it, point, closed = false) <= stroke + annotation.borderWidth }
-            AnnotationKind.LINE -> polylineDistance(annotation.vertices, point, closed = false) <= stroke + LINE_TOUCH
-            AnnotationKind.POLYLINE -> polylineDistance(annotation.vertices, point, closed = false) <= stroke + LINE_TOUCH
-            AnnotationKind.POLYGON -> polylineDistance(annotation.vertices, point, closed = true) <= stroke + LINE_TOUCH
-            AnnotationKind.ELLIPSE -> withinEllipse(padded(annotation.rect, slop), point)
-            AnnotationKind.HIGHLIGHT, AnnotationKind.UNDERLINE, AnnotationKind.SQUIGGLY, AnnotationKind.STRIKE_OUT ->
+            AnnotationKind.INK -> {
+                annotation.strokes.any { polylineDistance(it, point, closed = false) <= stroke + annotation.borderWidth }
+            }
+
+            AnnotationKind.LINE -> {
+                polylineDistance(annotation.vertices, point, closed = false) <= stroke + LINE_TOUCH
+            }
+
+            AnnotationKind.POLYLINE -> {
+                polylineDistance(annotation.vertices, point, closed = false) <= stroke + LINE_TOUCH
+            }
+
+            AnnotationKind.POLYGON -> {
+                polylineDistance(annotation.vertices, point, closed = true) <= stroke + LINE_TOUCH
+            }
+
+            AnnotationKind.ELLIPSE -> {
+                withinEllipse(padded(annotation.rect, slop), point)
+            }
+
+            AnnotationKind.HIGHLIGHT, AnnotationKind.UNDERLINE, AnnotationKind.SQUIGGLY, AnnotationKind.STRIKE_OUT -> {
                 annotation.quads.any { contains(padded(it.bounds(), slop), point) }
+            }
+
             AnnotationKind.NOTE, AnnotationKind.FREE_TEXT, AnnotationKind.RECTANGLE, AnnotationKind.STAMP,
-            AnnotationKind.LINK, AnnotationKind.FILE_ATTACHMENT ->
+            AnnotationKind.LINK, AnnotationKind.FILE_ATTACHMENT,
+            -> {
                 contains(padded(annotation.rect, slop), point)
+            }
         }
     }
 

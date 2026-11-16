@@ -2,9 +2,9 @@
 package app.openscanner.engine.pdf.viewer.tables
 
 import com.google.common.truth.Truth.assertThat
+import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.util.zip.ZipInputStream
-import org.junit.Test
 
 class TableExportTest {
     private val table = PdfTable(

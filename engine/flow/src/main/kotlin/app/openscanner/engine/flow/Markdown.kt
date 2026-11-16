@@ -215,17 +215,31 @@ object Markdown {
             val match = nextMatch(text, position, next, exhausted) ?: break
             appendRun(out, text.substring(position, match.range.first), style)
             when (match.kind) {
-                Kind.ESCAPE -> appendRun(out, match.groups[0], style)
-                Kind.CODE -> appendRun(out, match.groups[0], style.copy(monospace = true))
-                Kind.IMAGE -> appendImage(out, alt = match.groups[0], src = match.groups[1], pictures, style)
+                Kind.ESCAPE -> {
+                    appendRun(out, match.groups[0], style)
+                }
+
+                Kind.CODE -> {
+                    appendRun(out, match.groups[0], style.copy(monospace = true))
+                }
+
+                Kind.IMAGE -> {
+                    appendImage(out, alt = match.groups[0], src = match.groups[1], pictures, style)
+                }
+
                 Kind.LINK -> {
                     val start = out.length
                     appendInline(out, match.groups[0], pictures, style)
                     out.setSpan(URLSpan(match.groups[1]), start, out.length, FLAGS)
                 }
 
-                Kind.STRONG -> appendInline(out, match.groups[0], pictures, style.copy(bold = true))
-                Kind.EMPHASIS -> appendInline(out, match.groups[0], pictures, style.copy(italic = true))
+                Kind.STRONG -> {
+                    appendInline(out, match.groups[0], pictures, style.copy(bold = true))
+                }
+
+                Kind.EMPHASIS -> {
+                    appendInline(out, match.groups[0], pictures, style.copy(italic = true))
+                }
             }
             position = match.range.last + 1
         }

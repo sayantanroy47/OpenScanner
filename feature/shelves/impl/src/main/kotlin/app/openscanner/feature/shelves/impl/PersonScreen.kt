@@ -240,7 +240,9 @@ private fun AssignedRow(
     val offered = suggestion?.takeIf { assigned.expiresAt == null }
     val subtitle = when {
         offered != null -> stringResource(R.string.os_feature_shelves_impl_expiry_suggested, formatLocalDay(offered.date))
+
         line == null -> stringResource(R.string.os_feature_shelves_impl_expiry_none)
+
         else -> when (line.kind) {
             ExpiryLine.Kind.OK -> stringResource(R.string.os_feature_shelves_impl_expiry_ok, line.day)
             ExpiryLine.Kind.SOON -> stringResource(R.string.os_feature_shelves_impl_expiry_soon, line.day)

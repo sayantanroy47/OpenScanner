@@ -146,7 +146,12 @@ class PdfToolAdoptionTest {
         // Another screen removed a page since this one read the file: page 3 of the three it showed no longer exists.
         editor.inspected = info.copy(pageCount = 2, pages = List(2) { PdfPageInfo(widthPt = 612f, heightPt = 792f, rotation = 0) })
 
-        val saved = tools.editPages(id, null, info, listOf(OutputPage(sourceIndex = 0, rotation = 0), OutputPage(sourceIndex = 2, rotation = 0)))
+        val saved = tools.editPages(
+            id,
+            null,
+            info,
+            listOf(OutputPage(sourceIndex = 0, rotation = 0), OutputPage(sourceIndex = 2, rotation = 0)),
+        )
 
         assertThat(saved.errorOrNull()?.messageKey).isEqualTo(PdfToolActions.REASON_EDIT_INVALID)
     }

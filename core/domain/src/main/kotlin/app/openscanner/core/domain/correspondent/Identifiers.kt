@@ -94,11 +94,21 @@ object TaxIds {
     }
 
     private fun classify(label: String, value: String): FoundTaxId? = when {
-        VAT_SHAPE.matches(value) -> TaxIdChecks.vat(value)?.let { FoundTaxId(it, value) }
-        GSTIN.matches(value) && TaxIdChecks.gstin(value) -> FoundTaxId(TaxIdChecks.Kind.INDIAN_GST, value)
-        label.contains("ein") && EIN.matches(value) && TaxIdChecks.usEinPrefixValid(value.replace("-", "")) ->
+        VAT_SHAPE.matches(value) -> {
+            TaxIdChecks.vat(value)?.let { FoundTaxId(it, value) }
+        }
+
+        GSTIN.matches(value) && TaxIdChecks.gstin(value) -> {
+            FoundTaxId(TaxIdChecks.Kind.INDIAN_GST, value)
+        }
+
+        label.contains("ein") && EIN.matches(value) && TaxIdChecks.usEinPrefixValid(value.replace("-", "")) -> {
             FoundTaxId(TaxIdChecks.Kind.US_EIN, value.replace("-", ""))
-        else -> null
+        }
+
+        else -> {
+            null
+        }
     }
 }
 

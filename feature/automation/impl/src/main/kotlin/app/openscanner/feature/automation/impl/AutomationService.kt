@@ -353,6 +353,7 @@ class AutomationService(
             )
 
             AutomationUploadStart.NoDestination -> failed(command, request, ERROR_NO_DESTINATION)
+
             AutomationUploadStart.NoDocument -> failed(command, request, ERROR_NOT_FOUND)
         }
         answer(request.replyPackage, outcome, current)

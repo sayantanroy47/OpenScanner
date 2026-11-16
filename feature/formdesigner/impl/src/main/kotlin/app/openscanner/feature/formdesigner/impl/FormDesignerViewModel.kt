@@ -14,16 +14,12 @@ import app.openscanner.engine.pdf.form.FormFieldSpec
 import app.openscanner.engine.pdf.form.FormFieldType
 import app.openscanner.engine.pdf.form.FormRadioOption
 import app.openscanner.engine.pdf.form.PdfFormField
-import app.openscanner.engine.pdf.viewer.PdfRect
-import app.openscanner.engine.pdf.viewer.PdfSize
-import app.openscanner.engine.pdf.viewer.RenderedTile
-import kotlin.math.max
 import app.openscanner.engine.pdf.forms.DetectionPage
 import app.openscanner.engine.pdf.forms.FdfFormat
 import app.openscanner.engine.pdf.forms.FieldNamer
 import app.openscanner.engine.pdf.forms.FieldNavigation
-import app.openscanner.engine.pdf.forms.FormDataApplier
 import app.openscanner.engine.pdf.forms.FormDataAction
+import app.openscanner.engine.pdf.forms.FormDataApplier
 import app.openscanner.engine.pdf.forms.FormDataException
 import app.openscanner.engine.pdf.forms.FormDataFiles
 import app.openscanner.engine.pdf.forms.FormDesignProblem
@@ -31,6 +27,9 @@ import app.openscanner.engine.pdf.forms.FormDesignRules
 import app.openscanner.engine.pdf.forms.FormDesignWarning
 import app.openscanner.engine.pdf.forms.RuleFormFieldDetector
 import app.openscanner.engine.pdf.forms.XfdfFormat
+import app.openscanner.engine.pdf.viewer.PdfRect
+import app.openscanner.engine.pdf.viewer.PdfSize
+import app.openscanner.engine.pdf.viewer.RenderedTile
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
@@ -52,6 +51,7 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import kotlin.math.max
 
 /** The `CreationExtras` key the designer's document id travels under (the route's id, read back by the factory). */
 internal val FORM_DESIGNER_DOCUMENT_ID: CreationExtras.Key<DocumentId> = object : CreationExtras.Key<DocumentId> {}
@@ -94,10 +94,11 @@ sealed interface DesignNotice {
     data class Failed(val reasonKey: String) : DesignNotice
 }
 
-/**
+/*
  * What the designer shows. The password is not held here: the VM keeps it for a reopen only, in memory. [draft] is the field the panel
  * edits; [pendingOptions] are the boxes of a radio group not yet made. [orderRows] are the rows of the open order sheet.
  */
+
 /**
  * A change to the fields that Undo takes back (A12b-026). A field is found by its name, which the form keeps unique, so an undo still
  * finds it after an earlier undo has made it again under a new id.
@@ -289,7 +290,9 @@ class FormDesignerViewModel(
         }
         when (action) {
             is FormDesignerAction.Unlock -> open(action.password)
+
             is FormDesignerAction.GoToPage -> goToPage(action.page)
+
             is FormDesignerAction.SelectTool -> screen.update {
                 it.copy(
                     tool = action.tool,
@@ -300,23 +303,41 @@ class FormDesignerViewModel(
             }
 
             is FormDesignerAction.Tapped -> tapped(action.x, action.y)
+
             is FormDesignerAction.Dragged -> dragged(action)
+
             is FormDesignerAction.SelectField -> selectField(action.id)
+
             is FormDesignerAction.EditDraft -> editDraft(action.draft)
+
             FormDesignerAction.ApplyDraft -> applyDraft()
+
             FormDesignerAction.CancelDraft -> screen.update { it.copy(draft = null, selectedId = null, problems = emptyList()) }
+
             FormDesignerAction.DeleteSelected -> deleteSelected()
+
             FormDesignerAction.FinishRadioGroup -> finishRadioGroup()
+
             FormDesignerAction.ClearRadioGroup -> screen.update { it.copy(pendingOptions = emptyList()) }
+
             FormDesignerAction.Undo -> undo()
+
             is FormDesignerAction.NudgeField -> nudgeField(action)
+
             is FormDesignerAction.ResizeField -> resizeField(action)
+
             FormDesignerAction.KeepEditing -> screen.update { it.copy(leaving = null) }
+
             FormDesignerAction.LeaveAnyway -> leaveAnyway()
+
             FormDesignerAction.Save -> save()
+
             FormDesignerAction.Discard -> discard()
+
             is FormDesignerAction.OpenSheet -> openSheet(action.sheet)
+
             FormDesignerAction.CloseSheet -> screen.update { it.copy(sheet = DesignSheet.NONE, orderRows = emptyList()) }
+
             is FormDesignerAction.MoveOrderRow -> screen.update {
                 it.copy(orderRows = FormDesignerModel.reordered(it.orderRows, action.index, action.delta))
             }
@@ -326,7 +347,9 @@ class FormDesignerViewModel(
             }
 
             FormDesignerAction.SaveOrder -> saveOrder()
+
             FormDesignerAction.Detect -> detect()
+
             is FormDesignerAction.SetProposal -> screen.update { state ->
                 state.copy(
                     proposals = state.proposals.mapIndexed { index, row ->
@@ -336,11 +359,17 @@ class FormDesignerViewModel(
             }
 
             FormDesignerAction.AddProposals -> addProposals()
+
             is FormDesignerAction.Import -> importData(action.input)
+
             is FormDesignerAction.Export -> exportData(action.output, action.xfdf)
+
             FormDesignerAction.ImportUnreadable -> screen.update { it.copy(notice = DesignNotice.ImportInvalid) }
+
             FormDesignerAction.ExportUnwritable -> screen.update { it.copy(notice = DesignNotice.ExportFailed) }
+
             FormDesignerAction.DismissNotice -> screen.update { it.copy(notice = null) }
+
             FormDesignerAction.KeepDraft -> keepDraft()
         }
     }
@@ -376,10 +405,18 @@ class FormDesignerViewModel(
                     loadPage(0)
                 }
 
-                FormDesignOpenResult.PasswordRequired -> screen.update { it.copy(status = DesignerStatus.PASSWORD_REQUIRED) }
-                FormDesignOpenResult.WrongPassword -> screen.update { it.copy(status = DesignerStatus.WRONG_PASSWORD) }
-                is FormDesignOpenResult.Failed -> screen.update {
-                    it.copy(status = DesignerStatus.FAILED, errorKey = result.reasonKey)
+                FormDesignOpenResult.PasswordRequired -> {
+                    screen.update { it.copy(status = DesignerStatus.PASSWORD_REQUIRED) }
+                }
+
+                FormDesignOpenResult.WrongPassword -> {
+                    screen.update { it.copy(status = DesignerStatus.WRONG_PASSWORD) }
+                }
+
+                is FormDesignOpenResult.Failed -> {
+                    screen.update {
+                        it.copy(status = DesignerStatus.FAILED, errorKey = result.reasonKey)
+                    }
                 }
             }
         }
@@ -613,10 +650,16 @@ class FormDesignerViewModel(
             val before: DesignEdit? = if (draft.kind == FormDesignKind.RADIO_GROUP) {
                 val boxes = opened.allFields().filter { it.type == FormFieldType.RADIO && it.name == draft.originalName }
                 boxes.firstOrNull()?.let { first ->
-                    DesignEdit.RadioRemoved(first.page, FormFieldSpec.of(first), boxes.map { FormRadioOption(it.rect, it.onState.orEmpty()) })
+                    DesignEdit.RadioRemoved(
+                        first.page,
+                        FormFieldSpec.of(first),
+                        boxes.map { FormRadioOption(it.rect, it.onState.orEmpty()) },
+                    )
                 }
             } else {
-                screen.value.fields.firstOrNull { it.id == draft.id && it.page == draft.page }?.let { DesignEdit.Removed(it.page, FormFieldSpec.of(it)) }
+                screen.value.fields.firstOrNull { it.id == draft.id && it.page == draft.page }?.let {
+                    DesignEdit.Removed(it.page, FormFieldSpec.of(it))
+                }
             }
             val deleted = targets.count { (page, id) -> opened.deleteField(page, id) }
             if (before != null && targets.isNotEmpty() && deleted == targets.size) recordEdit(before)
@@ -643,6 +686,7 @@ class FormDesignerViewModel(
         val state = screen.value
         return when (action) {
             is FormDesignerAction.GoToPage, is FormDesignerAction.SelectTool -> state.hasUnappliedChange()
+
             // A tap, drag, selection or nudge moves the panel to another field. A placed radio box joins the boxes being made, so it
             // keeps them and does not ask.
             is FormDesignerAction.Tapped,
@@ -710,21 +754,31 @@ class FormDesignerViewModel(
             val boxes = opened.allFields().filter { it.page == edit.page && it.name == edit.name }
             boxes.isNotEmpty() && boxes.all { opened.deleteField(it.page, it.id) }
         }
+
         is DesignEdit.Changed -> {
             // The widget that changed is found by its id; a name shared by several boxes (a radio group) is never taken alone.
             val sameName = opened.allFields().filter { it.page == edit.page && it.name == edit.name }
             val field = sameName.firstOrNull { it.id == edit.id } ?: sameName.singleOrNull()
             field != null && opened.updateField(field.page, field.id, edit.before)
         }
-        is DesignEdit.Removed -> opened.createField(edit.page, edit.before) != 0
-        is DesignEdit.RadioRemoved -> opened.createRadioGroup(
-            edit.page,
-            edit.before.name,
-            edit.before.tooltip,
-            edit.before.flags(),
-            edit.options,
-        ) != 0
-        is DesignEdit.Batch -> edit.edits.asReversed().all { revert(opened, it) }
+
+        is DesignEdit.Removed -> {
+            opened.createField(edit.page, edit.before) != 0
+        }
+
+        is DesignEdit.RadioRemoved -> {
+            opened.createRadioGroup(
+                edit.page,
+                edit.before.name,
+                edit.before.tooltip,
+                edit.before.flags(),
+                edit.options,
+            ) != 0
+        }
+
+        is DesignEdit.Batch -> {
+            edit.edits.asReversed().all { revert(opened, it) }
+        }
     }
 
     /** A screen reader moves a field by [FormDesignerAction.NudgeField]: the same move a drag makes, kept on the page (A12b-027). */
@@ -812,7 +866,9 @@ class FormDesignerViewModel(
         val opened = session ?: return
         when (sheet) {
             DesignSheet.NONE -> screen.update { it.copy(sheet = DesignSheet.NONE) }
+
             DesignSheet.TAB_ORDER -> screen.update { it.copy(sheet = DesignSheet.TAB_ORDER, orderRows = it.fields) }
+
             DesignSheet.CALCULATION -> launchGuarded {
                 val calculated = FormDesignerModel.firstOfEachName(opened.allFields().filter { it.scripts.calculate != null })
                 val order = FormDesignerModel.inCalculationOrder(calculated, opened.calculationOrder())

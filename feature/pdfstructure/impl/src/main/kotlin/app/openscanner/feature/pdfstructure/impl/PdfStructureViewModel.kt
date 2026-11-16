@@ -29,10 +29,10 @@ import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -244,14 +244,20 @@ class PdfStructureViewModel(
     fun onAction(action: PdfStructureAction) {
         when (action) {
             is PdfStructureAction.SelectSection -> _state.update { it.copy(section = action.section, message = null) }
+
             is PdfStructureAction.Unlock -> unlock(action.password)
+
             is PdfStructureAction.SetMode -> _state.update { it.copy(mode = action.mode) }
+
             is PdfStructureAction.ToggleSidecar -> _state.update {
                 val next = if (action.format in it.sidecars) it.sidecars - action.format else it.sidecars + action.format
                 it.copy(sidecars = next)
             }
+
             PdfStructureAction.StartSearchable -> startSearchable()
+
             PdfStructureAction.StopSearchable -> stopSearchable()
+
             PdfStructureAction.UndoLastChange -> launchWithFile { file ->
                 val outcome = actions.undoLastEditOutcome(file)
                 val undone = outcome == UndoOutcome.RESTORED
@@ -275,11 +281,15 @@ class PdfStructureViewModel(
                     fileChanged()
                 }
             }
+
             is PdfStructureAction.AddBookmark -> addBookmark(action.title, action.page)
+
             is PdfStructureAction.EditBookmark -> _state.update {
                 it.copy(bookmarks = applyBookmarkEdit(it.bookmarks, action.edit), message = null, bookmarksDirty = true)
             }
+
             PdfStructureAction.GenerateBookmarks -> generateBookmarks()
+
             // Suggested bookmarks replace the ones on the screen; when those have unsaved edits, the person is asked first (A5-015).
             PdfStructureAction.UseProposal -> _state.update { state ->
                 if (state.bookmarksDirty) {
@@ -288,6 +298,7 @@ class PdfStructureViewModel(
                     state.copy(bookmarks = state.proposal ?: state.bookmarks, proposal = null, bookmarksDirty = true)
                 }
             }
+
             PdfStructureAction.ConfirmProposal -> _state.update { state ->
                 state.copy(
                     bookmarks = state.proposal ?: state.bookmarks,
@@ -296,8 +307,11 @@ class PdfStructureViewModel(
                     confirmProposal = false,
                 )
             }
+
             PdfStructureAction.KeepBookmarks -> _state.update { it.copy(confirmProposal = false) }
+
             PdfStructureAction.DiscardProposal -> _state.update { it.copy(proposal = null) }
+
             PdfStructureAction.SaveBookmarks -> launchWithFile { file ->
                 val result = actions.saveOutline(file, _state.value.bookmarks, password)
                 reportEdit(result, undoable = true)
@@ -306,10 +320,13 @@ class PdfStructureViewModel(
                     fileChanged()
                 }
             }
+
             is PdfStructureAction.AddLabelRange -> addLabelRange(action)
+
             is PdfStructureAction.RemoveLabelRange -> _state.update { state ->
                 state.copy(labelRanges = state.labelRanges.filterIndexed { i, _ -> i != action.index })
             }
+
             PdfStructureAction.SaveLabels -> launchWithFile { file ->
                 val ranges = _state.value.labelRanges
                 val result = actions.savePageLabels(file, ranges, password)
@@ -319,6 +336,7 @@ class PdfStructureViewModel(
                     fileChanged()
                 }
             }
+
             is PdfStructureAction.RestoreDraft -> restoreDraft(action)
         }
     }
@@ -401,7 +419,10 @@ class PdfStructureViewModel(
                     password = null
                     _state.update { it.copy(loading = false, passwordRequired = true, wrongPassword = tried) }
                 }
-                else -> _state.update { it.copy(loading = false, unreadable = true) }
+
+                else -> {
+                    _state.update { it.copy(loading = false, unreadable = true) }
+                }
             }
         } catch (failure: Exception) {
             // A damaged file, or a page the engine cannot read, is said so on the screen, not thrown past it.

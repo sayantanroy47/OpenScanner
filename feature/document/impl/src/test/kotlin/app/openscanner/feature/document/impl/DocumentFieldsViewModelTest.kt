@@ -10,10 +10,10 @@ import app.openscanner.core.domain.extract.DocumentFieldsRepository
 import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.extract.MrzParser
 import app.openscanner.core.model.DocumentType
-import app.openscanner.core.testing.trashOver
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.core.testing.trashOver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher

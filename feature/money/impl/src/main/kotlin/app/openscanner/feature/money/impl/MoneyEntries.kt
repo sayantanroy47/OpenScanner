@@ -32,13 +32,14 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import java.util.Locale
 
-/**
+/*
  * The money destinations (M2 6.2, FR-AI-008 to FR-AI-013, FR-CNV-015): the ledger, the report, the entry form, the warranties, the
  * receipt reader and the e-invoice reader.
  *
  * Each ViewModel is built here from the repositories the graph gives, as `SearchEntries` does, so the screens take their state and
  * their callbacks and nothing else. Routes that carry an argument read it from the route key.
  */
+
 /**
  * A screen's ViewModel, built with the saved-state handle of its navigation entry, so what the person chose or typed survives process death
  * (R11b-015). [create] receives the handle; a ViewModel that does not take one yet ignores it.

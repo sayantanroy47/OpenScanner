@@ -371,7 +371,6 @@ class MuPdfAnnotationDocumentTest {
         assertThat(document.remove(0, written.id)).isFalse()
     }
 
-
     @Test
     fun a_change_drops_the_display_list_recorded_for_its_page_and_not_the_others() = runBlocking<Unit> {
         val reader = FakeReader()

@@ -260,11 +260,17 @@ class DetectorRegistry(
         var best: List<Detection> = emptyList()
         for (detector in ordered) {
             val found = when {
-                !detector.findsSeveral && best.isNotEmpty() -> continue
-                !detector.findsSeveral && known != null ->
+                !detector.findsSeveral && best.isNotEmpty() -> {
+                    continue
+                }
+
+                !detector.findsSeveral && known != null -> {
                     if (known.isUsable && known.source == detector.source) listOf(known) else emptyList()
-                else ->
+                }
+
+                else -> {
                     detector.detectAll(frame).map { hints.rescore(it, frame.width, frame.height) }.filter { it.isUsable }
+                }
             }
             if (found.size > best.size) best = found
         }

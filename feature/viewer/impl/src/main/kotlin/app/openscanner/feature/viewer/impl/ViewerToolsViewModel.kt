@@ -16,8 +16,8 @@ import app.openscanner.engine.pdf.viewer.PdfOpenException
 import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfPageUsage
-import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.PdfRect
+import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.RegexQuery
 import app.openscanner.engine.pdf.viewer.SearchHit
 import app.openscanner.engine.pdf.viewer.reflow.PdfReflow

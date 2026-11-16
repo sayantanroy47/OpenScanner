@@ -19,10 +19,10 @@ import app.openscanner.core.designsystem.component.OsSkeletonPageStack
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.domain.pdf.PdfPasswords
 import app.openscanner.core.model.DocumentId
-import app.openscanner.engine.pdf.PdfPermissions
 import app.openscanner.core.ui.OsWorkbench
 import app.openscanner.core.ui.WorkbenchJob
 import app.openscanner.core.ui.osAssistedViewModel
+import app.openscanner.engine.pdf.PdfPermissions
 
 /**
  * Writes a password-protected copy of a PDF document (FR-PDF-007, R.14a). The desk is the cover, with the lock the copy will have. The
@@ -100,6 +100,7 @@ private fun ProtectContent(
         )
 
         working != null -> working
+
         else -> WorkbenchJob.Ready
     }
 
@@ -166,10 +167,12 @@ private fun ProtectDesk(state: ProtectUiState, onBack: () -> Unit) {
 @Composable
 private fun ColumnScope.ProtectOptions(state: ProtectUiState, onAction: (ProtectAction) -> Unit) {
     when (state.status) {
-        OrganizeStatus.PASSWORD_REQUIRED, OrganizeStatus.WRONG_PASSWORD -> PasswordGate(
-            status = state.status,
-            onOpen = { onAction(ProtectAction.Unlock(it)) },
-        )
+        OrganizeStatus.PASSWORD_REQUIRED, OrganizeStatus.WRONG_PASSWORD -> {
+            PasswordGate(
+                status = state.status,
+                onOpen = { onAction(ProtectAction.Unlock(it)) },
+            )
+        }
 
         OrganizeStatus.READY, OrganizeStatus.SAVING -> {
             PdfIntro(stringResource(R.string.os_feature_pagetools_impl_protect_intro))
@@ -195,7 +198,9 @@ private fun ColumnScope.ProtectOptions(state: ProtectUiState, onAction: (Protect
             )
         }
 
-        OrganizeStatus.LOADING, OrganizeStatus.FAILED -> Unit
+        OrganizeStatus.LOADING, OrganizeStatus.FAILED -> {
+            Unit
+        }
     }
 }
 

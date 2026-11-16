@@ -3,13 +3,13 @@ package app.openscanner.feature.viewer.impl
 
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.data.pdf.PdfReadingState
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.model.Document
-import app.openscanner.core.data.pdf.PdfReadingState
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.PdfReadingPosition
 import app.openscanner.core.model.PdfReadingTheme
-import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.navigation.DoMoreOffer
 import app.openscanner.core.navigation.DoMoreRanking
 import app.openscanner.core.navigation.DocumentAction

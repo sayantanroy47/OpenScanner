@@ -523,7 +523,8 @@ object ReceiptReader {
     private val INCLUDED_LABEL = Regex("""(?i)(\bincl\b|\binkl\b|\binclud|\binclus|brutto|\bgross\b|\binc\.)""")
 
     /** Where a line says the amount is already part of a tax figure: the included labels and the tax words after them. */
-    private val TAX_CLAUSE = Regex("""(?i)(\bincl\b|\binkl\b|\binclud|\binclus|brutto|\bgross\b|\binc\.|\bvat\b|\btax\b|\bmwst\b|mehrwertsteuer)""")
+    private val TAX_CLAUSE =
+        Regex("""(?i)(\bincl\b|\binkl\b|\binclud|\binclus|brutto|\bgross\b|\binc\.|\bvat\b|\btax\b|\bmwst\b|mehrwertsteuer)""")
 
     private val TAX_TOTAL_LABEL = Regex("""(?i)(total\s+(?:vat|tax|mwst)|(?:vat|tax|mwst|mehrwertsteuer)\s+total)""")
 
@@ -532,7 +533,9 @@ object ReceiptReader {
     )
 
     /** A total label, also where a digit runs straight on from it (`TOTAL14.98`, which OCR joins when the gap is narrow). */
-    private val TOTAL_LABEL = Regex("""(?i)(\bt[o0]tal(?:\b|(?=\d))|summe|gesamt|\btotale\b|\bimporte\b|\bmontant\b|\bbetrag\b|\bsaldo\b|totaal|valor\s+total|कुल)""")
+    @Suppress("ktlint:standard:max-line-length")
+    private val TOTAL_LABEL =
+        Regex("""(?i)(\bt[o0]tal(?:\b|(?=\d))|summe|gesamt|\btotale\b|\bimporte\b|\bmontant\b|\bbetrag\b|\bsaldo\b|totaal|valor\s+total|कुल)""")
 
     /** The total words a digit may run straight on from, which [unglued] blanks. */
     private val GLUED_TOTAL = Regex("""(?i)\b(?:t[o0]tal|summe|gesamt|totale|totaal)(?=\d)""")

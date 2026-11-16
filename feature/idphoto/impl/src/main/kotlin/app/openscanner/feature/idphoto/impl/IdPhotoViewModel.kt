@@ -241,15 +241,25 @@ class IdPhotoViewModel(
                 var framing: Framing? = null
                 val notice = when (val faces = loaded.faces) {
                     null -> IdPhotoMessage.FACES_UNAVAILABLE
+
                     else -> when (FacePlacement.findingOf(faces)) {
-                        FacePlacement.Finding.NONE -> IdPhotoMessage.NO_FACE
-                        FacePlacement.Finding.SEVERAL -> IdPhotoMessage.SEVERAL_FACES
+                        FacePlacement.Finding.NONE -> {
+                            IdPhotoMessage.NO_FACE
+                        }
+
+                        FacePlacement.Finding.SEVERAL -> {
+                            IdPhotoMessage.SEVERAL_FACES
+                        }
+
                         FacePlacement.Finding.ONE -> {
-                            framing = if (placementKept) null else preset?.let { p ->
-                                FacePlacement.cropFor(p, faces.single())?.let { crop ->
-                                    FacePlacement.framingOf(loaded.image.width, loaded.image.height, p, crop)
+                            framing = if (placementKept)
+                                null
+                            else
+                                preset?.let { p ->
+                                    FacePlacement.cropFor(p, faces.single())?.let { crop ->
+                                        FacePlacement.framingOf(loaded.image.width, loaded.image.height, p, crop)
+                                    }
                                 }
-                            }
                             null
                         }
                     }

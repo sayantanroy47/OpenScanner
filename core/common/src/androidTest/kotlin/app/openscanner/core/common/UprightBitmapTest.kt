@@ -28,13 +28,15 @@ class UprightBitmapTest {
      */
     private fun taggedJpeg(orientation: Int, greenTop: Boolean = false): ByteArray {
         val bitmap = Bitmap.createBitmap(40, 20, Bitmap.Config.ARGB_8888)
-        for (x in 0 until 40) for (y in 0 until 20) {
-            val colour = when {
-                greenTop && y < 5 -> Color.GREEN
-                x < 20 -> Color.RED
-                else -> Color.BLUE
+        for (x in 0 until 40) {
+            for (y in 0 until 20) {
+                val colour = when {
+                    greenTop && y < 5 -> Color.GREEN
+                    x < 20 -> Color.RED
+                    else -> Color.BLUE
+                }
+                bitmap.setPixel(x, y, colour)
             }
-            bitmap.setPixel(x, y, colour)
         }
         val bytes = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it) }.toByteArray()
         val cache = ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir

@@ -97,7 +97,7 @@ class MlDocumentDetector(
         val judged = MlStillJudge.pick(mask, regressor, frame.width, frame.height)
         if (judged.detection.isUsable) lastStill = judged.detection.quad to judged.spread
         val total = (clockNanos() - started) / NANOS_PER_MILLI
-        onStillTiming("still outline ${frame.width}x${frame.height}: page mask ${mask.millis} ms, all ${total} ms, picked ${judged.pick}")
+        onStillTiming("still outline ${frame.width}x${frame.height}: page mask ${mask.millis} ms, all $total ms, picked ${judged.pick}")
         return judged.detection.copy(elapsedMillis = total)
     }
 

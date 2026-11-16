@@ -222,13 +222,16 @@ private fun SelectedVersion(
     OsSectionHeader(text = stringResource(R.string.os_feature_history_impl_selected_heading))
     when (preview) {
         HistoryPreview.None -> Unit
+
         is HistoryPreview.Page -> PagePreview(page = preview)
+
         is HistoryPreview.Pages -> Text(
             text = stringResource(R.string.os_feature_history_impl_preview_pages, preview.count),
             color = OsTheme.colors.ink,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(top = 4.dp),
         )
+
         HistoryPreview.Unavailable -> Text(
             text = stringResource(R.string.os_feature_history_impl_preview_unavailable),
             color = OsTheme.colors.inkFaint,

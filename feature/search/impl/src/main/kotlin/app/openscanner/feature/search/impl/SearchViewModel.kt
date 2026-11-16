@@ -510,10 +510,14 @@ class SearchViewModel(
     /** The headings the list uses, so the screen does not decide them. */
     fun headingFor(hit: SearchHit): SearchHeading = when {
         hit.matchedInTitle -> SearchHeading.TITLE_MATCH
+
         hit.source == SearchSource.WORD -> SearchHeading.BODY_MATCH
+
         hit.source == SearchSource.TRIGRAM || hit.source == SearchSource.SCAN -> SearchHeading.CONTAINS
+
         // A passage found by its meaning, or a document found by its filters alone, does not contain the words: it must not say so.
         hit.source == SearchSource.VECTOR -> SearchHeading.MEANING
+
         else -> SearchHeading.FILTER
     }
 

@@ -47,11 +47,13 @@ internal class CcittG4Encoder {
                     putCode(out, CcittCodes.PASS)
                     a0 = b2
                 }
+
                 delta in -3..3 -> {
                     putCode(out, CcittCodes.VERTICAL[delta + 3])
                     a0 = a1
                     color = color xor 1
                 }
+
                 else -> {
                     val a2 = findChanging(line, base, a1, columns)
                     putCode(out, CcittCodes.HORIZONTAL)

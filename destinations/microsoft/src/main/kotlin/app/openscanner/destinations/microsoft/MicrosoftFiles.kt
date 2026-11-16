@@ -74,9 +74,13 @@ internal class MicrosoftFiles(
         sessionOf(request.resumeToken, request.contentHash)?.takeIf(::isTrustedSession)?.takeIf { total > smallMaxBytes }?.let { session ->
             when (val status = status(session)) {
                 is Status.Done -> return status.result
+
                 is Status.At -> return transfer(session, request, total, status.offset).withSession(request.contentHash)
+
                 is Status.Stop -> return status.result
+
                 Status.Lost -> return UploadResult.Retry(MicrosoftReasons.NETWORK)
+
                 // Microsoft forgot the session. Start again; the existence check below still applies.
                 Status.Expired -> Unit
             }
@@ -164,7 +168,9 @@ internal class MicrosoftFiles(
         }
         return when (exchange) {
             is GraphExchange.Stop -> Found.Stop(exchange.result)
+
             is GraphExchange.Lost -> Found.Stop(UploadResult.Retry(MicrosoftReasons.NETWORK))
+
             is GraphExchange.Reply -> when {
                 exchange.reply.isSuccess -> Found.Item(MicrosoftJson.objectOf(exchange.reply))
                 exchange.reply.code == HTTP_NOT_FOUND -> Found.Absent
@@ -194,8 +200,10 @@ internal class MicrosoftFiles(
         }
         return when (exchange) {
             is GraphExchange.Stop -> exchange.result
+
             // The file may have been written and only the reply lost; the next attempt's check finds it.
             is GraphExchange.Lost -> UploadResult.Retry(MicrosoftReasons.NETWORK)
+
             is GraphExchange.Reply -> when {
                 exchange.reply.isSuccess -> stored(exchange.reply, total)
                 exchange.reply.code == HTTP_NOT_FOUND -> UploadResult.Failed(MicrosoftReasons.LOCATION_GONE)
@@ -267,14 +275,23 @@ internal class MicrosoftFiles(
         while (true) {
             if (askStatus) {
                 when (val status = status(session)) {
-                    is Status.Done -> return status.result
+                    is Status.Done -> {
+                        return status.result
+                    }
+
                     is Status.At -> {
                         offset = status.offset
                         askStatus = false
                     }
 
-                    Status.Expired -> return UploadResult.Retry(MicrosoftReasons.SESSION_EXPIRED)
-                    is Status.Stop -> return stopped(status.result, session, offset)
+                    Status.Expired -> {
+                        return UploadResult.Retry(MicrosoftReasons.SESSION_EXPIRED)
+                    }
+
+                    is Status.Stop -> {
+                        return stopped(status.result, session, offset)
+                    }
+
                     Status.Lost -> {
                         if (++failures > maxTransferFailures) return UploadResult.Partial(session, offset)
                         backoff(failures)
@@ -302,7 +319,9 @@ internal class MicrosoftFiles(
                 ),
             )
             when (exchange) {
-                is GraphExchange.Stop -> return stopped(exchange.result, session, offset)
+                is GraphExchange.Stop -> {
+                    return stopped(exchange.result, session, offset)
+                }
 
                 is GraphExchange.Lost -> {
                     askStatus = true
@@ -320,10 +339,13 @@ internal class MicrosoftFiles(
                             request.onProgress(offset)
                         }
 
-                        reply.isSuccess -> return stored(reply, total)
+                        reply.isSuccess -> {
+                            return stored(reply, total)
+                        }
 
-                        reply.code == HTTP_NOT_FOUND || reply.code == HTTP_GONE ->
+                        reply.code == HTTP_NOT_FOUND || reply.code == HTTP_GONE -> {
                             return UploadResult.Retry(MicrosoftReasons.SESSION_EXPIRED)
+                        }
 
                         reply.code >= HTTP_SERVER_ERROR || reply.code == HTTP_RANGE_NOT_SATISFIABLE -> {
                             // An outage that named a wait ends the attempt with it: the next attempt does not start before then.
@@ -337,7 +359,9 @@ internal class MicrosoftFiles(
                             backoff(failures)
                         }
 
-                        else -> return stopped(graph.failureFor(reply), session, offset)
+                        else -> {
+                            return stopped(graph.failureFor(reply), session, offset)
+                        }
                     }
                 }
             }
@@ -351,14 +375,25 @@ internal class MicrosoftFiles(
             HttpCall(method = "GET", url = session, headers = mapOf("Accept" to "application/json")),
         )
         return when (exchange) {
-            is GraphExchange.Stop -> Status.Stop(exchange.result)
-            is GraphExchange.Lost -> Status.Lost
+            is GraphExchange.Stop -> {
+                Status.Stop(exchange.result)
+            }
+
+            is GraphExchange.Lost -> {
+                Status.Lost
+            }
+
             is GraphExchange.Reply -> {
                 val reply = exchange.reply
                 when {
-                    reply.code == HTTP_NOT_FOUND || reply.code == HTTP_GONE -> Status.Expired
-                    reply.isSuccess && MicrosoftJson.objectOf(reply).string("id") != null ->
+                    reply.code == HTTP_NOT_FOUND || reply.code == HTTP_GONE -> {
+                        Status.Expired
+                    }
+
+                    reply.isSuccess && MicrosoftJson.objectOf(reply).string("id") != null -> {
                         Status.Done(stored(reply, null))
+                    }
+
                     reply.isSuccess -> {
                         val next = MicrosoftJson.nextExpectedOffset(reply)
                         if (next != null) {
@@ -368,8 +403,13 @@ internal class MicrosoftFiles(
                         }
                     }
 
-                    reply.code >= HTTP_SERVER_ERROR -> Status.Lost
-                    else -> Status.Stop(graph.failureFor(reply))
+                    reply.code >= HTTP_SERVER_ERROR -> {
+                        Status.Lost
+                    }
+
+                    else -> {
+                        Status.Stop(graph.failureFor(reply))
+                    }
                 }
             }
         }

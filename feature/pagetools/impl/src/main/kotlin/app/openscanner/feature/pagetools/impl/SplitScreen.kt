@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.pagetools.impl
 
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -133,6 +133,7 @@ private fun SplitContent(
         )
 
         working != null -> working
+
         else -> WorkbenchJob.Ready
     }
     // A size is named only when it reads as a positive number of megabytes; an empty or wrong field names no size.
@@ -142,7 +143,6 @@ private fun SplitContent(
         finished -> stringResource(R.string.os_feature_pagetools_impl_done)
         parts != null -> pluralStringResource(R.plurals.os_feature_pagetools_impl_split_run_to, parts, parts)
         sizeOk -> stringResource(R.string.os_feature_pagetools_impl_split_run_size, state.targetMbText)
-
         else -> stringResource(R.string.os_feature_pagetools_impl_split_run)
     }
     // Only a choice that names parts can be run: an empty range or an empty size is not a split yet, and the button says so.
@@ -205,10 +205,12 @@ private fun SplitDesk(state: SplitUiState, pictureOf: suspend (Int, Int) -> Stri
 @Composable
 private fun ColumnScope.SplitOptions(state: SplitUiState, onAction: (SplitAction) -> Unit) {
     when (state.status) {
-        OrganizeStatus.PASSWORD_REQUIRED, OrganizeStatus.WRONG_PASSWORD -> PasswordGate(
-            status = state.status,
-            onOpen = { onAction(SplitAction.Unlock(it)) },
-        )
+        OrganizeStatus.PASSWORD_REQUIRED, OrganizeStatus.WRONG_PASSWORD -> {
+            PasswordGate(
+                status = state.status,
+                onOpen = { onAction(SplitAction.Unlock(it)) },
+            )
+        }
 
         OrganizeStatus.READY, OrganizeStatus.SAVING -> {
             PdfIntro(pluralStringResource(R.plurals.os_feature_pagetools_impl_split_intro, state.pageCount, state.pageCount))
@@ -256,7 +258,9 @@ private fun ColumnScope.SplitOptions(state: SplitUiState, onAction: (SplitAction
             if (!state.failedWrite) state.errorKey?.let { PdfErrorLine(it) }
         }
 
-        OrganizeStatus.LOADING, OrganizeStatus.FAILED -> Unit
+        OrganizeStatus.LOADING, OrganizeStatus.FAILED -> {
+            Unit
+        }
     }
 }
 

@@ -88,6 +88,7 @@ object AutomationFileCodec {
     private fun fromRecipeFile(text: String, registry: RecipeStepRegistry, id: AutomationId, now: Long): AutomationImport =
         when (val read = PdfRecipeCodec.decode(text, registry)) {
             is RecipeImport.Rejected -> AutomationImport.Rejected(read.problems)
+
             is RecipeImport.Imported -> AutomationImport.Imported(
                 Automation(
                     id = id,

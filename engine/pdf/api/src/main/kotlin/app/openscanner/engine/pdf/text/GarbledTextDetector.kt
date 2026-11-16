@@ -101,8 +101,11 @@ object GarbledTextDetector {
     fun isGarbled(text: String): Boolean {
         val report = report(text)
         if (report.characters < MIN_CHARACTERS) return false
-        return report.suspiciousShare >= GARBLED_SHARE || GarbleSign.CID_CODES in report.signs &&
-            CID_PLACEHOLDER.findAll(text).count() >= GARBLED_CID_PLACEHOLDERS
+        return report.suspiciousShare >= GARBLED_SHARE ||
+            (
+                GarbleSign.CID_CODES in report.signs &&
+                    CID_PLACEHOLDER.findAll(text).count() >= GARBLED_CID_PLACEHOLDERS
+            )
     }
 
     /** The state of a page's text layer from its extracted text. */

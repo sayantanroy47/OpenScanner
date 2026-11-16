@@ -75,8 +75,11 @@ class ScheduledBackup(
                 // The library changed while it was read (R12b-011): a later try makes a whole backup, so it is tried again under the
                 // backoff, and named only once the tries are spent.
                 failure.error == BackupError.LIBRARY_CHANGED && attempt + 1 < MAX_ATTEMPTS -> BackupRun.Retry
+
                 failure.error == BackupError.LIBRARY_CHANGED -> fail(BackupReasons.LIBRARY_CHANGED)
+
                 failure.error == BackupError.NO_SPACE -> fail(BackupReasons.NO_SPACE)
+
                 else -> fail(BackupReasons.WRITE_FAILED)
             }
         } catch (_: SecurityException) {
@@ -215,12 +218,17 @@ class ScheduledBackup(
                 BackupRun.Retry
             }
 
-            is UploadResult.Retry ->
+            is UploadResult.Retry -> {
                 if (attempt + 1 >= MAX_ATTEMPTS) fail(BackupReasons.GAVE_UP, clearPending = true) else BackupRun.Retry
+            }
 
-            is UploadResult.NeedsSignIn -> fail(BackupReasons.SIGN_IN, clearPending = true)
+            is UploadResult.NeedsSignIn -> {
+                fail(BackupReasons.SIGN_IN, clearPending = true)
+            }
 
-            is UploadResult.Failed -> fail(BackupReasons.UPLOAD_FAILED, clearPending = true)
+            is UploadResult.Failed -> {
+                fail(BackupReasons.UPLOAD_FAILED, clearPending = true)
+            }
         }
     }
 

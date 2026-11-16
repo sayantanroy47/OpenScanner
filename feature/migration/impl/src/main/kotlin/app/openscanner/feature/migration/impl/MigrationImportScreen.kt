@@ -65,6 +65,7 @@ fun MigrationImportContent(
     val outcome = state.outcome
     val job: WorkbenchJob = when (state.phase) {
         MigrationPhase.CHOOSE, MigrationPhase.SCANNING, MigrationPhase.SUMMARY -> WorkbenchJob.Ready
+
         MigrationPhase.RUNNING -> WorkbenchJob.Working(
             title = stringResource(R.string.os_feature_migration_impl_running_title),
             fraction = if (state.total > 0) (state.done.toFloat() / state.total).coerceIn(0f, 1f) else 0f,
@@ -74,6 +75,7 @@ fun MigrationImportContent(
                 null
             },
         )
+
         MigrationPhase.DONE -> WorkbenchJob.Done(
             title = stringResource(R.string.os_feature_migration_impl_done_title),
             whereItWent = pluralStringResource(
@@ -83,27 +85,61 @@ fun MigrationImportContent(
                 outcome?.importedFiles ?: 0,
             ),
         )
+
         MigrationPhase.FAILED -> WorkbenchJob.Failed(
             reason = problemText(state.problem),
             onTryAgain = { onAction(MigrationImportAction.Reset) },
         )
+
         // The stop has its own words and buttons below, so the card stays out of the way.
         MigrationPhase.STOPPED -> WorkbenchJob.Ready
     }
     val primaryLabel = when (state.phase) {
-        MigrationPhase.CHOOSE -> stringResource(R.string.os_feature_migration_impl_choose_folder)
+        MigrationPhase.CHOOSE -> {
+            stringResource(R.string.os_feature_migration_impl_choose_folder)
+        }
+
         // A source whose every file was imported before has nothing to start; the summary offers to import them again.
-        MigrationPhase.SUMMARY -> if (state.job?.plan?.items.isNullOrEmpty()) null else stringResource(R.string.os_feature_migration_impl_start)
-        MigrationPhase.DONE -> stringResource(R.string.os_feature_migration_impl_done)
-        MigrationPhase.STOPPED -> stringResource(R.string.os_feature_migration_impl_resume)
-        else -> null
+        MigrationPhase.SUMMARY -> {
+            if (state.job?.plan?.items.isNullOrEmpty()) null else stringResource(R.string.os_feature_migration_impl_start)
+        }
+
+        MigrationPhase.DONE -> {
+            stringResource(R.string.os_feature_migration_impl_done)
+        }
+
+        MigrationPhase.STOPPED -> {
+            stringResource(R.string.os_feature_migration_impl_resume)
+        }
+
+        else -> {
+            null
+        }
     }
     val onPrimary: (() -> Unit)? = when (state.phase) {
-        MigrationPhase.CHOOSE -> { { folderPicker.launch(null) } }
-        MigrationPhase.SUMMARY -> if (state.job?.plan?.items.isNullOrEmpty()) null else { { onAction(MigrationImportAction.Start) } }
-        MigrationPhase.STOPPED -> { { onAction(MigrationImportAction.Resume) } }
-        MigrationPhase.DONE -> onBack
-        else -> null
+        MigrationPhase.CHOOSE -> {
+            { folderPicker.launch(null) }
+        }
+
+        MigrationPhase.SUMMARY -> {
+            if (state.job?.plan?.items.isNullOrEmpty()) {
+                null
+            } else {
+                { onAction(MigrationImportAction.Start) }
+            }
+        }
+
+        MigrationPhase.STOPPED -> {
+            { onAction(MigrationImportAction.Resume) }
+        }
+
+        MigrationPhase.DONE -> {
+            onBack
+        }
+
+        else -> {
+            null
+        }
     }
 
     OsWorkbenchListFrame(
@@ -141,20 +177,24 @@ fun MigrationImportContent(
                     )
                 }
 
-                MigrationPhase.SCANNING -> Text(
-                    text = stringResource(R.string.os_feature_migration_impl_scanning),
-                    color = OsTheme.colors.inkMuted,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-
-                MigrationPhase.SUMMARY -> state.job?.let { scanJob ->
-                    FoundSummary(
-                        job = scanJob,
-                        keepInNewFolder = state.keepInNewFolder,
-                        folderName = ResourceMigrationLabels(context).folderName(ScanApp.valueOf(scanJob.plan.app)),
-                        onKeep = { onAction(MigrationImportAction.KeepInNewFolder(it)) },
-                        onIncludeImported = { onAction(MigrationImportAction.IncludeImported) },
+                MigrationPhase.SCANNING -> {
+                    Text(
+                        text = stringResource(R.string.os_feature_migration_impl_scanning),
+                        color = OsTheme.colors.inkMuted,
+                        style = MaterialTheme.typography.bodyMedium,
                     )
+                }
+
+                MigrationPhase.SUMMARY -> {
+                    state.job?.let { scanJob ->
+                        FoundSummary(
+                            job = scanJob,
+                            keepInNewFolder = state.keepInNewFolder,
+                            folderName = ResourceMigrationLabels(context).folderName(ScanApp.valueOf(scanJob.plan.app)),
+                            onKeep = { onAction(MigrationImportAction.KeepInNewFolder(it)) },
+                            onIncludeImported = { onAction(MigrationImportAction.IncludeImported) },
+                        )
+                    }
                 }
 
                 MigrationPhase.RUNNING -> {
@@ -179,16 +219,20 @@ fun MigrationImportContent(
                     }
                 }
 
-                MigrationPhase.DONE -> outcome?.let {
-                    MigrationDone(outcome = it)
-                    OsTextButton(
-                        text = stringResource(R.string.os_feature_migration_impl_import_more),
-                        onClick = { onAction(MigrationImportAction.Reset) },
-                    )
+                MigrationPhase.DONE -> {
+                    outcome?.let {
+                        MigrationDone(outcome = it)
+                        OsTextButton(
+                            text = stringResource(R.string.os_feature_migration_impl_import_more),
+                            onClick = { onAction(MigrationImportAction.Reset) },
+                        )
+                    }
                 }
 
                 // The failure card above carries the one "Try again"; a second one here would do the same thing twice.
-                MigrationPhase.FAILED -> Unit
+                MigrationPhase.FAILED -> {
+                    Unit
+                }
 
                 // Says why it stopped, in plain words, and offers Discard beside the primary Resume button.
                 MigrationPhase.STOPPED -> {
@@ -228,7 +272,11 @@ private fun FoundSummary(
     if (summary.alreadyImported > 0) {
         Text(
             text = if (job.plan.items.isEmpty()) {
-                pluralStringResource(R.plurals.os_feature_migration_impl_summary_all_imported, summary.alreadyImported, summary.alreadyImported)
+                pluralStringResource(
+                    R.plurals.os_feature_migration_impl_summary_all_imported,
+                    summary.alreadyImported,
+                    summary.alreadyImported,
+                )
             } else {
                 pluralStringResource(R.plurals.os_feature_migration_impl_summary_already, summary.alreadyImported, summary.alreadyImported)
             },
@@ -262,7 +310,11 @@ private fun FoundSummary(
         }
         if (summary.scannedDocuments > 0) {
             Text(
-                text = pluralStringResource(R.plurals.os_feature_migration_impl_summary_scans, summary.scannedDocuments, summary.scannedDocuments),
+                text = pluralStringResource(
+                    R.plurals.os_feature_migration_impl_summary_scans,
+                    summary.scannedDocuments,
+                    summary.scannedDocuments,
+                ),
                 color = OsTheme.colors.inkMuted,
                 style = MaterialTheme.typography.bodyMedium,
             )

@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.convert
 
-import app.openscanner.engine.office.OfficeDocument
-import app.openscanner.engine.office.OfficePage
-import app.openscanner.engine.office.OfficePicture
 import app.openscanner.engine.ocr.layout.BlockKind
 import app.openscanner.engine.ocr.layout.HeuristicLayoutEngine
 import app.openscanner.engine.ocr.layout.LayoutBox
 import app.openscanner.engine.ocr.layout.LayoutLine
 import app.openscanner.engine.ocr.layout.LayoutPage
 import app.openscanner.engine.ocr.layout.PageLayout
+import app.openscanner.engine.office.OfficeDocument
+import app.openscanner.engine.office.OfficePage
+import app.openscanner.engine.office.OfficePicture
 
 /**
  * One page on its way into an office document (M5 5.3): its text as lines in the layout's shape, the size the page is set at in points,

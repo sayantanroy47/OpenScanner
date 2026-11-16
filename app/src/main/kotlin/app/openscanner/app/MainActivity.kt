@@ -53,9 +53,9 @@ import app.openscanner.core.navigation.OnboardingRoute
 import app.openscanner.core.navigation.rememberAppBackStack
 import app.openscanner.core.ui.KeyEventDispatcher
 import app.openscanner.core.ui.LocalKeyEventDispatcher
-import app.openscanner.feature.applock.impl.WindowSecurityEffect
 import app.openscanner.core.ui.keyboard.LocalShortcutDispatcher
 import app.openscanner.core.ui.keyboard.ShortcutRouter
+import app.openscanner.feature.applock.impl.WindowSecurityEffect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -137,9 +137,9 @@ class MainActivity : FragmentActivity() {
     }
 
     /**
-      * The list the system shows for Meta+/ (Ctrl+/ on ChromeOS and DeX) under "Keyboard shortcuts" (FR-UX-008). The
-      * chords are the ones answered by the shell and by [ShortcutRouter]; a chord listed here and not answered would be
-      * a lie.
+     * The list the system shows for Meta+/ (Ctrl+/ on ChromeOS and DeX) under "Keyboard shortcuts" (FR-UX-008). The
+     * chords are the ones answered by the shell and by [ShortcutRouter]; a chord listed here and not answered would be
+     * a lie.
      */
     override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>, menu: Menu?, deviceId: Int) {
         super.onProvideKeyboardShortcuts(data, menu, deviceId)
@@ -203,7 +203,9 @@ class MainActivity : FragmentActivity() {
                 if (seen != null) {
                     reportFullyDrawn()
                     // The library in the system's search starts once the first screen is on its way, never on the cold-start path (FR-INT-006).
-                    container.applicationScope.launch { (application as OpenScannerApplication).graphOrNull()?.also { it.libraryAppSearch.start() } }
+                    container.applicationScope.launch {
+                        (application as OpenScannerApplication).graphOrNull()?.also { it.libraryAppSearch.start() }
+                    }
                 }
                 if (FirstRun.shouldShow(seen, restored)) {
                     container.navigator.replaceAll(OnboardingRoute)

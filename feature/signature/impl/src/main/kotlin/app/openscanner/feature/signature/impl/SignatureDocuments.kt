@@ -3,8 +3,8 @@ package app.openscanner.feature.signature.impl
 
 import app.openscanner.core.data.document.DocumentFileChanges
 import app.openscanner.core.data.document.DocumentRepository
-import app.openscanner.core.data.signature.SignatureRepository
 import app.openscanner.core.data.signature.SignaturePlacementRecord
+import app.openscanner.core.data.signature.SignatureRepository
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine

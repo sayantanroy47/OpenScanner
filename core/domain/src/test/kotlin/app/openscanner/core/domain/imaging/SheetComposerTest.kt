@@ -140,4 +140,3 @@ class SheetComposerTest {
         assertThat(left + width / 2).isWithin(1e-3f).of(10f + 85.6f / 2)
     }
 }
-

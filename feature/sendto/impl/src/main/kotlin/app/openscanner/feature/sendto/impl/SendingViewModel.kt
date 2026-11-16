@@ -61,7 +61,7 @@ class SendingViewModel(
     private val notice = MutableStateFlow<String?>(null)
 
     val state: StateFlow<SendingUiState> = combine(queue.observeAll(), profiles.observe(), notice, settings.flow) {
-            jobs, saved, outcome, current ->
+        jobs, saved, outcome, current ->
         SendingUiState(
             jobs = jobs,
             destinations = uploads.filter { it.isOffered() && policy.allows(it.id) }.sortedBy { it.order },
@@ -88,12 +88,14 @@ class SendingViewModel(
             }
             notice.value = when (sendQueue.retry(jobId)) {
                 SendRequest.NoDocument -> SendTargetsViewModel.MESSAGE_NO_DOCUMENT
+
                 // A send to the folder that has no folder chosen (F2) is said as that, so the list says what to choose.
                 SendRequest.NoDestination -> if (folderMissingFor(jobId)) {
                     SendTargetsViewModel.MESSAGE_NO_FOLDER
                 } else {
                     SendTargetsViewModel.MESSAGE_NO_DESTINATION
                 }
+
                 is SendRequest.Queued, is SendRequest.AlreadySent -> null
             }
         }

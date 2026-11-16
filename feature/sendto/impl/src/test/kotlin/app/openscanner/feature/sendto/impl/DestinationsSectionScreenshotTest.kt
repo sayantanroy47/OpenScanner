@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
-import app.openscanner.feature.sendto.api.DestinationPolicy
 import android.content.ComponentName
-import app.openscanner.feature.sendto.api.RecentShareControl
 import androidx.compose.ui.Modifier
 import app.openscanner.core.data.send.UploadQueueRepository
-import app.openscanner.core.security.EgressConsentWriter
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.sendto.SendToSettings
+import app.openscanner.core.security.EgressConsentWriter
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.core.testing.TestViewModelFactory
 import app.openscanner.core.testing.ThemeVariant
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
 import app.openscanner.feature.sendto.api.DestinationIds
+import app.openscanner.feature.sendto.api.DestinationPolicy
+import app.openscanner.feature.sendto.api.RecentShareControl
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestRule

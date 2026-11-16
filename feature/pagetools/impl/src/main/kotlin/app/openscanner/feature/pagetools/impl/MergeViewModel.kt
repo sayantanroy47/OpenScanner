@@ -23,13 +23,13 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.Job
 
 /**
  * One PDF document in the merge, in the order it will appear.
@@ -287,10 +287,18 @@ class MergeViewModel(
             val cover = document.coverThumbPath
             val scanId = picked.id.takeIf { picked.kind == DocumentKind.SCAN }
             val entry = when (val result = tools.inspect(document.id, password = null)) {
-                is PdfOpenResult.Opened ->
+                is PdfOpenResult.Opened -> {
                     MergeEntry(document.id, document.title, result.info.pageCount, false, null, thumbPath = cover, scanId = scanId)
-                PdfOpenResult.PasswordRequired -> MergeEntry(document.id, document.title, 0, true, null, thumbPath = cover, scanId = scanId)
-                PdfOpenResult.WrongPassword -> MergeEntry(document.id, document.title, 0, true, null, thumbPath = cover, scanId = scanId)
+                }
+
+                PdfOpenResult.PasswordRequired -> {
+                    MergeEntry(document.id, document.title, 0, true, null, thumbPath = cover, scanId = scanId)
+                }
+
+                PdfOpenResult.WrongPassword -> {
+                    MergeEntry(document.id, document.title, 0, true, null, thumbPath = cover, scanId = scanId)
+                }
+
                 is PdfOpenResult.Unreadable -> {
                     screen.update { it.copy(errorKey = result.reasonKey) }
                     return
@@ -341,7 +349,9 @@ class MergeViewModel(
                 }
 
                 PdfOpenResult.WrongPassword -> screen.update { it.copy(errorKey = REASON_WRONG_PASSWORD) }
+
                 PdfOpenResult.PasswordRequired -> screen.update { it.copy(errorKey = REASON_PASSWORD_REQUIRED) }
+
                 is PdfOpenResult.Unreadable -> screen.update { it.copy(errorKey = result.reasonKey) }
             }
         }
@@ -356,7 +366,10 @@ class MergeViewModel(
                 (0 until entry.pageCount).toList()
             } else {
                 when (val selection = PageRanges.parse(entry.range, entry.pageCount)) {
-                    is PageSelection.Parsed -> selection.flattened()
+                    is PageSelection.Parsed -> {
+                        selection.flattened()
+                    }
+
                     is PageSelection.Invalid -> {
                         screen.update { it.copy(errorKey = selection.reasonKey) }
                         return

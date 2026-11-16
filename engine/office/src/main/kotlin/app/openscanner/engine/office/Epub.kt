@@ -165,7 +165,9 @@ object EpubWriter {
                     index++
                 }
 
-                BlockKind.HEADER, BlockKind.FOOTER -> index++
+                BlockKind.HEADER, BlockKind.FOOTER -> {
+                    index++
+                }
             }
         }
         out.append("</section></body>\n</html>\n")

@@ -3,8 +3,8 @@ package app.openscanner.core.domain.convert
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import app.openscanner.engine.office.OfficePicture
 import app.openscanner.engine.ocr.layout.LayoutBox
+import app.openscanner.engine.office.OfficePicture
 import java.io.ByteArrayOutputStream
 
 /**

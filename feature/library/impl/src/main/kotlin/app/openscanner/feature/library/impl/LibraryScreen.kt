@@ -49,9 +49,9 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -126,8 +126,10 @@ fun LibraryScreen(
     onOpenOutside: (String) -> Unit,
     /** Runs a recipe on the selected documents (FR-WFL-003). Null leaves the action out of the selection menu. */
     onRunRecipe: ((List<DocumentId>) -> Unit)? = null,
-    /** Shares one selected document from the selection bar: the document's share sheet, not the system chooser (Milestone R, R.9 fix). */
-    /** Opens the share sheet for the chosen documents, in the order chosen: one file, or one PDF (or a file each) for several (A10a-010). */
+    /**
+     * Opens the share sheet for the chosen documents, in the order chosen: one file, or one PDF (or a file each) for several (A10a-010).
+     * Shares one selected document from the selection bar: the document's share sheet, not the system chooser (Milestone R, R.9 fix).
+     */
     onShareDocuments: (List<DocumentId>) -> Unit = {},
     /** Opens the merge screen with the chosen documents, in the order chosen, when the selection holds a PDF (DF1-014). */
     onMergePdfs: (List<DocumentId>) -> Unit = {},
@@ -272,7 +274,9 @@ fun LibraryScreen(
         }
     }
     val sharedRows = remember(state.sharedNames) {
-        state.sharedNames.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).take(MAX_SHARED_ROWS)
+        state.sharedNames.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .take(MAX_SHARED_ROWS)
     }
     val suggestionsShown = !loading && state.pendingSuggestions > 0
     val listLayout = state.layout == LibraryLayout.LIST
@@ -528,13 +532,24 @@ fun LibraryScreen(
                     },
                 ) { index ->
                     when (val row = rows[index]) {
-                        is DeskRow.Month -> OsGroupHeading(text = monthTitle(row.month), count = row.count)
-                        is DeskRow.Heading -> OsGroupHeading(
-                            text = stringResource(
-                                if (row.kind == DeskHeading.TODAY) R.string.os_feature_library_impl_group_today else R.string.os_feature_library_impl_group_week,
-                            ),
-                            count = row.count,
-                        )
+                        is DeskRow.Month -> {
+                            OsGroupHeading(text = monthTitle(row.month), count = row.count)
+                        }
+
+                        is DeskRow.Heading -> {
+                            OsGroupHeading(
+                                text = stringResource(
+                                    if (row.kind ==
+                                        DeskHeading.TODAY
+                                    )
+                                        R.string.os_feature_library_impl_group_today
+                                    else
+                                        R.string.os_feature_library_impl_group_week,
+                                ),
+                                count = row.count,
+                            )
+                        }
+
                         is DeskRow.Card -> {
                             val document = row.document
                             val toggle = { viewModel.onAction(LibraryAction.ToggleSelected(document.id)) }
@@ -865,6 +880,7 @@ private fun sortChipLabel(sort: LibrarySort): String = when (sort.key) {
     SortKey.MODIFIED, SortKey.CREATED -> stringResource(
         if (sort.descending) R.string.os_feature_library_impl_sort_newest else R.string.os_feature_library_impl_sort_oldest,
     )
+
     else -> stringResource(sort.key.labelRes())
 }
 
@@ -890,7 +906,6 @@ private fun cameraPermitted(context: android.content.Context): Boolean =
 private fun appSettingsIntent(packageName: String): Intent =
     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-
 
 /**
  * The library's pointer and drag routing for one card (FR-UX-014, see `routeLibraryCard`): a mouse press-and-drag drags the card, or the

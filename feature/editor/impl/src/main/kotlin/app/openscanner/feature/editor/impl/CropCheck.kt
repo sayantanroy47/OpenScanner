@@ -119,7 +119,11 @@ internal fun CropCheckScreen(
             }
             OsPrimaryButton(
                 text = stringResource(
-                    if (running) R.string.os_feature_editor_impl_check_crops_running else R.string.os_feature_editor_impl_check_crops_auto_all,
+                    if (running) {
+                        R.string.os_feature_editor_impl_check_crops_running
+                    } else {
+                        R.string.os_feature_editor_impl_check_crops_auto_all
+                    },
                 ),
                 onClick = onAutoCrop,
                 enabled = !running,

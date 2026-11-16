@@ -6,8 +6,8 @@ import app.openscanner.core.model.CaptureSession
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.SourceMode
 import com.google.common.truth.Truth.assertThat
-import kotlin.time.Instant
 import org.junit.Test
+import kotlin.time.Instant
 
 class RememberedViewTest {
     private val session = CaptureSession(

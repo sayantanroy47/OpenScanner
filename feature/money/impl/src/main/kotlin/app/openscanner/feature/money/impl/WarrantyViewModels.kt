@@ -6,7 +6,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
-import kotlinx.coroutines.flow.Flow
 import app.openscanner.core.data.money.WarrantyDraft
 import app.openscanner.core.data.money.WarrantyRepository
 import app.openscanner.core.domain.money.MoneyUseCases
@@ -15,6 +14,7 @@ import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Warranty
 import app.openscanner.core.model.WarrantyId
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -51,7 +51,12 @@ class WarrantiesViewModel(
     private val deleteFailed = MutableStateFlow(false)
     private val deleting = HashSet<WarrantyId>()
 
-    val state: StateFlow<WarrantiesUiState> = combine(warranties.observeAll(), pendingUndo, restoreFailed, deleteFailed) { all, deleted, restore, deletion ->
+    val state: StateFlow<WarrantiesUiState> = combine(
+        warranties.observeAll(),
+        pendingUndo,
+        restoreFailed,
+        deleteFailed,
+    ) { all, deleted, restore, deletion ->
         WarrantiesUiState(
             warranties = all,
             today = today(),
@@ -186,7 +191,9 @@ class WarrantyEditorViewModel(
 
     init {
         // A store that throws while the form opens shows the storage message with the form open (A12d-005).
-        launchGuarded("the warranty form failed to open", onFailure = { form.update { it.copy(loaded = true, problem = WarrantyProblem.STORAGE) } }) {
+        launchGuarded("the warranty form failed to open", onFailure = {
+            form.update { it.copy(loaded = true, problem = WarrantyProblem.STORAGE) }
+        }) {
             form.update { it.copy(today = today()) }
             launchGuarded("the document list failed", onFailure = {}) {
                 documentList.collect { list -> form.update { it.copy(documents = list) } }
@@ -228,7 +235,8 @@ class WarrantyEditorViewModel(
             serial = handle.get<String>(KEY_SERIAL) ?: serial,
             purchasedOn = handle.get<String>(KEY_PURCHASED_ON) ?: purchasedOn,
             months = handle.get<String>(KEY_MONTHS) ?: months,
-            receiptDocumentId = if (handle.contains(KEY_RECEIPT)) handle.get<String>(KEY_RECEIPT)?.let { DocumentId(it) } else receiptDocumentId,
+            receiptDocumentId =
+                if (handle.contains(KEY_RECEIPT)) handle.get<String>(KEY_RECEIPT)?.let { DocumentId(it) } else receiptDocumentId,
             photoDocumentId = if (handle.contains(KEY_PHOTO)) handle.get<String>(KEY_PHOTO)?.let { DocumentId(it) } else photoDocumentId,
             picking = handle.get<String>(KEY_PICKING)?.let { name -> DocumentSlot.entries.firstOrNull { it.name == name } },
             changed = true,
@@ -299,7 +307,10 @@ class WarrantyEditorViewModel(
         if (current.saving) return
         val draft = draftOf(current, purchased, months)
         form.update { it.copy(saving = true) }
-        launchGuarded("saving the warranty failed", onFailure = { form.update { it.copy(saving = false, problem = WarrantyProblem.STORAGE) } }) {
+        launchGuarded(
+            "saving the warranty failed",
+            onFailure = { form.update { it.copy(saving = false, problem = WarrantyProblem.STORAGE) } },
+        ) {
             val result: OsResult<Warranty> = warranties.save(draft, current.warrantyId)
             result.fold(
                 onSuccess = { row ->
@@ -323,7 +334,10 @@ class WarrantyEditorViewModel(
         // A save or a delete already in flight owns the form, so a second tap does not ask the store for the warranty again.
         if (current.saving || current.deleted != null) return
         form.update { it.copy(saving = true) }
-        launchGuarded("deleting the warranty failed", onFailure = { form.update { it.copy(saving = false, problem = WarrantyProblem.DELETE) } }) {
+        launchGuarded(
+            "deleting the warranty failed",
+            onFailure = { form.update { it.copy(saving = false, problem = WarrantyProblem.DELETE) } },
+        ) {
             warranties.delete(id).fold(
                 onSuccess = { row -> form.update { it.copy(deleted = row, saved = null, saving = false) } },
                 onFailure = { error ->
@@ -416,7 +430,9 @@ class WarrantyEditorViewModel(
             "error_warranty_future_date" -> WarrantyProblem.FUTURE_DATE
             else -> WarrantyProblem.STORAGE
         }
+
         OsError.NotFound -> WarrantyProblem.NOT_FOUND
+
         else -> WarrantyProblem.STORAGE
     }
 

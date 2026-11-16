@@ -86,7 +86,10 @@ internal class NotionPages(
             }
         }
         return when (val step = client.step(EgressPurpose.DESTINATION_UPLOAD, token, "POST", "/pages", json = body)) {
-            is Outcome.Stop -> Outcome.Stop(step.result)
+            is Outcome.Stop -> {
+                Outcome.Stop(step.result)
+            }
+
             is Outcome.Value -> {
                 val id = step.value.string("id")
                 if (id == null) Outcome.Stop(UploadResult.Retry(NotionReasons.BAD_REPLY)) else Outcome.Value(id)

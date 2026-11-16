@@ -6,12 +6,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.openscanner.engine.pdf.annot.AnnotationKind
 import app.openscanner.engine.pdf.annot.PdfAnnotation
 import app.openscanner.engine.pdf.annot.PdfColor
-import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.annot.PdfImage
 import app.openscanner.engine.pdf.annot.PdfLineEnding
 import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.annot.PdfQuad
 import app.openscanner.engine.pdf.viewer.PdfRect
+import app.openscanner.engine.pdf.viewer.PdfSource
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -64,17 +64,35 @@ class MuPdfAnnotationRoundTripDeviceTest {
     /** One annotation of every kind the app writes, on page 0. */
     private fun everyKind(): List<PdfAnnotation> = listOf(
         PdfAnnotation(0, 0, AnnotationKind.NOTE, PdfRect(50f, 60f, 74f, 84f), PdfColor(0.9f, 0.6f, 0.1f), contents = "Ask Maya"),
-        PdfAnnotation(0, 0, AnnotationKind.FREE_TEXT, PdfRect(100f, 100f, 300f, 150f), PdfColor(0.1f, 0.2f, 0.8f), contents = "Total: 42", fontSize = 14f),
+        PdfAnnotation(
+            0, 0, AnnotationKind.FREE_TEXT, PdfRect(100f, 100f, 300f, 150f), PdfColor(0.1f, 0.2f, 0.8f), contents = "Total: 42",
+            fontSize = 14f,
+        ),
         PdfAnnotation(0, 0, AnnotationKind.RECTANGLE, PdfRect(100f, 200f, 260f, 280f), PdfColor(0.8f, 0.1f, 0.1f), borderWidth = 2f),
-        PdfAnnotation(0, 0, AnnotationKind.ELLIPSE, PdfRect(300f, 200f, 400f, 260f), PdfColor(0.1f, 0.5f, 0.2f), borderWidth = 3f, fill = PdfColor(0.9f, 1f, 0.9f)),
+        PdfAnnotation(
+            0, 0, AnnotationKind.ELLIPSE, PdfRect(300f, 200f, 400f, 260f), PdfColor(0.1f, 0.5f, 0.2f), borderWidth = 3f,
+            fill = PdfColor(0.9f, 1f, 0.9f),
+        ),
         PdfAnnotation(
             0, 0, AnnotationKind.LINE, PdfRect(100f, 300f, 300f, 340f), PdfColor(0f, 0f, 0f), borderWidth = 1.5f,
             vertices = listOf(PdfPoint(110f, 310f), PdfPoint(290f, 330f)), lineEnding = PdfLineEnding.OPEN_ARROW,
         ),
-        PdfAnnotation(0, 0, AnnotationKind.HIGHLIGHT, PdfRect(100f, 400f, 300f, 412f), PdfColor(1f, 0.85f, 0.2f), opacity = 0.4f, quads = listOf(quad(100f, 400f, 300f, 412f))),
-        PdfAnnotation(0, 0, AnnotationKind.UNDERLINE, PdfRect(100f, 420f, 300f, 432f), PdfColor(0.1f, 0.3f, 0.9f), quads = listOf(quad(100f, 420f, 300f, 432f))),
-        PdfAnnotation(0, 0, AnnotationKind.STRIKE_OUT, PdfRect(100f, 440f, 300f, 452f), PdfColor(0.9f, 0.1f, 0.1f), quads = listOf(quad(100f, 440f, 300f, 452f))),
-        PdfAnnotation(0, 0, AnnotationKind.SQUIGGLY, PdfRect(100f, 460f, 300f, 472f), PdfColor(0.2f, 0.7f, 0.2f), quads = listOf(quad(100f, 460f, 300f, 472f))),
+        PdfAnnotation(
+            0, 0, AnnotationKind.HIGHLIGHT, PdfRect(100f, 400f, 300f, 412f), PdfColor(1f, 0.85f, 0.2f), opacity = 0.4f,
+            quads = listOf(quad(100f, 400f, 300f, 412f)),
+        ),
+        PdfAnnotation(
+            0, 0, AnnotationKind.UNDERLINE, PdfRect(100f, 420f, 300f, 432f), PdfColor(0.1f, 0.3f, 0.9f),
+            quads = listOf(quad(100f, 420f, 300f, 432f)),
+        ),
+        PdfAnnotation(
+            0, 0, AnnotationKind.STRIKE_OUT, PdfRect(100f, 440f, 300f, 452f), PdfColor(0.9f, 0.1f, 0.1f),
+            quads = listOf(quad(100f, 440f, 300f, 452f)),
+        ),
+        PdfAnnotation(
+            0, 0, AnnotationKind.SQUIGGLY, PdfRect(100f, 460f, 300f, 472f), PdfColor(0.2f, 0.7f, 0.2f),
+            quads = listOf(quad(100f, 460f, 300f, 472f)),
+        ),
         PdfAnnotation(
             0, 0, AnnotationKind.INK, PdfRect(100f, 500f, 200f, 560f), PdfColor(0.2f, 0.2f, 0.2f), borderWidth = 2f,
             strokes = listOf(listOf(PdfPoint(110f, 510f), PdfPoint(150f, 550f), PdfPoint(190f, 515f))),

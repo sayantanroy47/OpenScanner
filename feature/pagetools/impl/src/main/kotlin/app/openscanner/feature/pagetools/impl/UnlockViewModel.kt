@@ -17,11 +17,11 @@ import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.Job
 
 /** What the unlock screen shows. Removing the password is explicit: the screen offers it once the file has opened. */
 data class UnlockUiState(
@@ -106,9 +106,17 @@ class UnlockViewModel(
                     }
                 }
 
-                OpenState.PasswordRequired -> screen.update { it.copy(status = OrganizeStatus.PASSWORD_REQUIRED) }
-                OpenState.WrongPassword -> screen.update { it.copy(status = OrganizeStatus.WRONG_PASSWORD) }
-                is OpenState.Failed -> screen.update { it.copy(status = OrganizeStatus.FAILED, errorKey = result.reasonKey) }
+                OpenState.PasswordRequired -> {
+                    screen.update { it.copy(status = OrganizeStatus.PASSWORD_REQUIRED) }
+                }
+
+                OpenState.WrongPassword -> {
+                    screen.update { it.copy(status = OrganizeStatus.WRONG_PASSWORD) }
+                }
+
+                is OpenState.Failed -> {
+                    screen.update { it.copy(status = OrganizeStatus.FAILED, errorKey = result.reasonKey) }
+                }
             }
         }
     }

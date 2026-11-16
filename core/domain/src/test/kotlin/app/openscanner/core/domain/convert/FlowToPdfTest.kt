@@ -84,7 +84,9 @@ class FlowToPdfTest {
                     PdfWriteResult.Written(assembly.destination, destination.length())
                 }
 
-                Answer.FAILS -> PdfWriteResult.Failed("pdf_write_failed")
+                Answer.FAILS -> {
+                    PdfWriteResult.Failed("pdf_write_failed")
+                }
 
                 Answer.THROWS_AFTER_WRITING -> {
                     destination.writeText("partial")
@@ -179,7 +181,8 @@ class FlowToPdfTest {
         val out = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         val encoded = java.util.Base64.getEncoder().encodeToString(out.toByteArray())
-        val source = writeText("page.html", "<html><body><h1>Title</h1><img src=\"data:image/png;base64,$encoded\"/></body></html>".toByteArray())
+        val source =
+            writeText("page.html", "<html><body><h1>Title</h1><img src=\"data:image/png;base64,$encoded\"/></body></html>".toByteArray())
         val destination = File(temp.root, "page.pdf")
 
         converter().convert(FlowSource.Html(source), FlowLayout(), destination)
@@ -237,7 +240,11 @@ class FlowToPdfTest {
         val destination = File(temp.root, "refused.pdf")
 
         val refused = runCatching {
-            converter(mapOf("https://example.org/x" to WebReply.Refused)).convert(FlowSource.Web("https://example.org/x"), FlowLayout(), destination)
+            converter(mapOf("https://example.org/x" to WebReply.Refused)).convert(
+                FlowSource.Web("https://example.org/x"),
+                FlowLayout(),
+                destination,
+            )
         }.exceptionOrNull() as ConversionException
 
         assertThat(refused.failure).isEqualTo(ConversionFailure.WEB_REFUSED)
@@ -503,7 +510,8 @@ class FlowToPdfTest {
 
     @Test
     fun a_book_or_text_with_no_chapters_or_titled_sections_writes_no_outline() = runTest {
-        val untitled = writeText("untitled.fb2", "<FictionBook><body><section><p>Only words.</p></section></body></FictionBook>".toByteArray())
+        val untitled =
+            writeText("untitled.fb2", "<FictionBook><body><section><p>Only words.</p></section></body></FictionBook>".toByteArray())
         val plain = writeText("plain.txt", "Just some text.".toByteArray())
         val editor = RecordingEditor()
 

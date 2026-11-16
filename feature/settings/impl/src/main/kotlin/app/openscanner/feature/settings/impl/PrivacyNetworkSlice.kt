@@ -38,14 +38,17 @@ class PrivacyNetworkSlice : NetworkSlice {
     override fun title(): String = stringResource(R.string.os_feature_settings_impl_network_downloads_heading)
 
     @Composable
-    override fun entries(): List<SettingEntry> = if (!EgressPermissions.isDeclared) emptyList() else listOf(
-        SettingEntry(
-            id = "privacy.downloads",
-            title = stringResource(R.string.os_feature_settings_impl_privacy_allow_downloads),
-            keywords = listOf("network", "model", "language pack", "download", "offline", "wifi", "internet", "consent"),
-            kind = SettingKind.SWITCH,
-        ),
-    )
+    override fun entries(): List<SettingEntry> = if (!EgressPermissions.isDeclared)
+        emptyList()
+    else
+        listOf(
+            SettingEntry(
+                id = "privacy.downloads",
+                title = stringResource(R.string.os_feature_settings_impl_privacy_allow_downloads),
+                keywords = listOf("network", "model", "language pack", "download", "offline", "wifi", "internet", "consent"),
+                kind = SettingKind.SWITCH,
+            ),
+        )
 
     @Composable
     override fun Content(modifier: Modifier, highlightEntryId: String?) {

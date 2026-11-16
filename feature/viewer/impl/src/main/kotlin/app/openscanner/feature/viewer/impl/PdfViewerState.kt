@@ -294,9 +294,8 @@ sealed interface PdfViewerAction {
     /** Fill & Sign (M4 4.1): the form, the flat-form marks and the stamps. Ignored when the document is not a PDF form or annotable. */
     data class FillSign(val action: FillSignAction) : PdfViewerAction
 
-    /**
-     * The loupe moved with the finger (FR-FRM-002). [LoupeRequest.render] says whether the region under the finger is drawn again.
-     */
+    // The loupe moves with the finger (FR-FRM-002); LoupeRequest.render says whether the region under the finger is drawn again.
+
     /** Leaves Fill & Sign: the unsaved values are written first, and [done] is told whether they were, so the screen leaves only then (R07b-012). */
     data class LeaveFillSign(val done: (Boolean) -> Unit) : PdfViewerAction
 

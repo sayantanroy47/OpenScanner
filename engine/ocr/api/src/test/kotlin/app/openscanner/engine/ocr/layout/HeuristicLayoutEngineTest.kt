@@ -214,7 +214,14 @@ class HeuristicLayoutEngineTest {
     fun two_rows_are_not_a_table() {
         val lines = listOf(
             LayoutLine("a b", 0.1f, 0.2f, 0.4f, 0.2f + h, listOf(LayoutSegment(0.1f, 0.15f, "a"), LayoutSegment(0.3f, 0.35f, "b"))),
-            LayoutLine("c d", 0.1f, 0.2f + 1.5f * h, 0.4f, 0.2f + 2.5f * h, listOf(LayoutSegment(0.1f, 0.15f, "c"), LayoutSegment(0.3f, 0.35f, "d"))),
+            LayoutLine(
+                "c d",
+                0.1f,
+                0.2f + 1.5f * h,
+                0.4f,
+                0.2f + 2.5f * h,
+                listOf(LayoutSegment(0.1f, 0.15f, "c"), LayoutSegment(0.3f, 0.35f, "d")),
+            ),
         )
 
         assertThat(analyse(*lines.toTypedArray()).blocks.any { it.kind == BlockKind.TABLE }).isFalse()
@@ -279,8 +286,16 @@ class HeuristicLayoutEngineTest {
 
     @Test
     fun the_headings_of_a_document_come_with_their_page_numbers() {
-        val first = LayoutPage(listOf(line("Part A", 0.1f, 0.2f, 0.4f, height = 2f * h)) + List(3) { k -> line("a$k", 0.1f, 0.3f + k * 1.5f * h, 0.9f) })
-        val second = LayoutPage(listOf(line("Part B", 0.1f, 0.2f, 0.4f, height = 2f * h)) + List(3) { k -> line("b$k", 0.1f, 0.3f + k * 1.5f * h, 0.9f) })
+        val first =
+            LayoutPage(
+                listOf(line("Part A", 0.1f, 0.2f, 0.4f, height = 2f * h)) +
+                    List(3) { k -> line("a$k", 0.1f, 0.3f + k * 1.5f * h, 0.9f) },
+            )
+        val second =
+            LayoutPage(
+                listOf(line("Part B", 0.1f, 0.2f, 0.4f, height = 2f * h)) +
+                    List(3) { k -> line("b$k", 0.1f, 0.3f + k * 1.5f * h, 0.9f) },
+            )
 
         val headings = HeuristicLayoutEngine.analyze(listOf(first, second)).headings()
 

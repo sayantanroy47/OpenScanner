@@ -80,7 +80,9 @@ object HtmlWriter {
                     index++
                 }
 
-                BlockKind.HEADER, BlockKind.FOOTER -> index++
+                BlockKind.HEADER, BlockKind.FOOTER -> {
+                    index++
+                }
             }
         }
     }

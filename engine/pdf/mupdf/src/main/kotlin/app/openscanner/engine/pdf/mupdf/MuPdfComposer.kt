@@ -227,6 +227,7 @@ class MuPdfComposer(
 
     private fun register(session: Long, output: Int, documents: IntArray, piece: PdfPiece): Int = when (piece) {
         is PdfPiece.SourcePage -> NativePdfEdit.registerPage(session, output, documents[piece.source], piece.page)
+
         is PdfPiece.Jpeg -> NativePdfEdit.registerJpeg(
             session,
             output,

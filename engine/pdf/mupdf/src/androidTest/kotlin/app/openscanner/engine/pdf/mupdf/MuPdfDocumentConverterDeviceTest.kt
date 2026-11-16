@@ -130,7 +130,8 @@ class MuPdfDocumentConverterDeviceTest {
 
         const val ROOT_RELS = """<?xml version="1.0" encoding="utf-8"?>""" +
             """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""" +
-            """<Relationship Id="rId1" Type="http://schemas.microsoft.com/xps/2005/06/fixedrepresentation" Target="/FixedDocSeq.fdseq"/>""" +
+            """<Relationship Id="rId1" Type="http://schemas.microsoft.com/xps/2005/06/fixedrepresentation" """ +
+            """Target="/FixedDocSeq.fdseq"/>""" +
             "</Relationships>"
 
         const val SEQUENCE = """<?xml version="1.0" encoding="utf-8"?>""" +

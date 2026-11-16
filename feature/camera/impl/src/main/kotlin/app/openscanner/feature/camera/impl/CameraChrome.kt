@@ -66,7 +66,6 @@ import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.motion.AutoCaptureRing
 import app.openscanner.core.designsystem.motion.SharedKeys
 import app.openscanner.core.designsystem.motion.osSharedElement
-import app.openscanner.feature.editor.api.reviewPageSharedKey
 import app.openscanner.core.designsystem.motion.rememberAutoCaptureProgress
 import app.openscanner.core.designsystem.theme.GlassTier
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -75,6 +74,7 @@ import app.openscanner.core.model.CapturedPage
 import app.openscanner.core.model.PageId
 import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.feature.camera.contract.CaptureMode
+import app.openscanner.feature.editor.api.reviewPageSharedKey
 
 /**
  * The camera's controls (Milestone R, R.10, the C1 call).

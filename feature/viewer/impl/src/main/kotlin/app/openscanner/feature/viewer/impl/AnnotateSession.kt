@@ -142,52 +142,96 @@ internal class AnnotateSession(
     fun onAction(action: AnnotateAction) {
         when (action) {
             is AnnotateAction.Activate -> send { activate(action.on) }
+
             is AnnotateAction.SelectTool -> send { selectTool(action.tool) }
+
             is AnnotateAction.SetColor -> send { setColor(action.color) }
+
             is AnnotateAction.SetWidth -> send { setWidth(action.width) }
+
             is AnnotateAction.SetOpacity -> send { setOpacity(action.opacity) }
+
             is AnnotateAction.SetFill -> send { setFill(action.color) }
+
             AnnotateAction.ToggleFingerDraws -> mutable.update { it.copy(fingerDraws = !it.fingerDraws) }
+
             // Palm rejection for a stylus user, once: the person can turn finger drawing back on with the Finger chip (D3-017).
             AnnotateAction.StylusSeen -> mutable.update { if (it.stylusSeen) it else it.copy(stylusSeen = true, fingerDraws = false) }
+
             AnnotateAction.CancelGesture -> send { cancelGesture() }
+
             AnnotateAction.FinishShape -> send { finishPoly() }
+
             AnnotateAction.SaveFavourite -> send { saveFavourite() }
+
             is AnnotateAction.UseFavourite -> send { useFavourite(action.index) }
+
             is AnnotateAction.RemoveFavourite -> send { removeFavourite(action.index) }
+
             is AnnotateAction.PictureChosen -> send { pictureChosen(action.picture) }
+
             is AnnotateAction.Press -> send { press(action) }
+
             is AnnotateAction.Drag -> send { drag(action) }
+
             is AnnotateAction.Release -> send { release(action) }
+
             is AnnotateAction.Select -> send { select(action.page, action.id) }
+
             is AnnotateAction.ShowList -> send { showList(action.show) }
+
             AnnotateAction.DeleteSelection -> send { deleteSelection() }
+
             AnnotateAction.EditSelection -> send { editSelection() }
+
             is AnnotateAction.TextChanged -> mutable.update { s -> s.copy(pending = s.pending?.copy(text = action.text)) }
+
             AnnotateAction.ConfirmText -> send { confirmText() }
+
             AnnotateAction.DismissText -> mutable.update { it.copy(pending = null) }
+
             AnnotateAction.Undo -> send { undo() }
+
             AnnotateAction.Redo -> send { redo() }
+
             AnnotateAction.Save -> send { save(quietWhenClean = false) }
+
             AnnotateAction.DismissMessage -> mutable.update { it.copy(message = null) }
+
             is AnnotateAction.SetLineEnds -> send { setLineEnds(action.start, action.end) }
+
             is AnnotateAction.SetDashed -> send { setDashed(action.on) }
+
             is AnnotateAction.ChooseStamp -> mutable.update { it.copy(stamp = action.stamp) }
+
             is AnnotateAction.VoiceRecorded -> send { voiceRecorded(action.audio) }
+
             AnnotateAction.CancelVoice -> mutable.update { it.copy(voice = null) }
+
             is AnnotateAction.SetReviewer -> send { setReviewer(action.name) }
+
             AnnotateAction.ReplyToSelection -> send { replyToSelection() }
+
             is AnnotateAction.SetStatus -> send { setStatus(action.page, action.id, action.status) }
+
             is AnnotateAction.SetCommentFilter -> mutable.update {
                 it.copy(commentStatuses = action.statuses, commentAuthor = action.author)
             }
+
             is AnnotateAction.SetCommentSort -> mutable.update { it.copy(commentSort = action.sort) }
+
             is AnnotateAction.AutoLink -> send { autoLink(action.page) }
+
             is AnnotateAction.PagesInView -> send { pagesInView(action.first, action.last) }
+
             AnnotateAction.RemoveAll -> send { removeAll() }
+
             AnnotateAction.FlattenAll -> send { flattenAll() }
+
             is AnnotateAction.Import -> send { importAll(action.annotations) }
+
             is AnnotateAction.RestoreKept -> send { restoreKept(action.annotations) }
+
             is AnnotateAction.Export -> send { action.onReady(allAnnotations()) }
         }
     }
@@ -420,10 +464,12 @@ internal class AnnotateSession(
                     it.copy(draft = AnnotateDraft.Ink(action.page, ink.points(), it.width, it.opacity))
                 }
             }
+
             AnnotateGesture.DRAG_SHAPE, AnnotateGesture.DRAG_OR_TAP -> {
                 val kind = tool.kind ?: return
                 mutable.update { it.copy(draft = AnnotateDraft.Shape(action.page, kind, action.point, action.point)) }
             }
+
             AnnotateGesture.TEXT_MARKUP -> {
                 val kind = tool.kind ?: return
                 val text = charactersOf(action.page)
@@ -437,10 +483,22 @@ internal class AnnotateSession(
                 val quads = AnnotateTextSelection.quadsBetween(text, at, at)
                 mutable.update { it.copy(draft = AnnotateDraft.Markup(action.page, kind, quads)) }
             }
-            AnnotateGesture.ERASE -> eraseAt(action.page, action.point)
-            AnnotateGesture.SELECT -> pressSelect(action)
-            AnnotateGesture.TAP, AnnotateGesture.POLY, AnnotateGesture.PLACE_IMAGE -> Unit
-            AnnotateGesture.PLACE_STAMP, AnnotateGesture.PLACE_VOICE -> Unit
+
+            AnnotateGesture.ERASE -> {
+                eraseAt(action.page, action.point)
+            }
+
+            AnnotateGesture.SELECT -> {
+                pressSelect(action)
+            }
+
+            AnnotateGesture.TAP, AnnotateGesture.POLY, AnnotateGesture.PLACE_IMAGE -> {
+                Unit
+            }
+
+            AnnotateGesture.PLACE_STAMP, AnnotateGesture.PLACE_VOICE -> {
+                Unit
+            }
         }
     }
 
@@ -471,17 +529,30 @@ internal class AnnotateSession(
                 ink.add(action.point, action.pressure)
                 draft.copy(points = ink.points())
             }
-            is AnnotateDraft.Shape -> draft.copy(to = action.point)
+
+            is AnnotateDraft.Shape -> {
+                draft.copy(to = action.point)
+            }
+
             is AnnotateDraft.Markup -> {
                 val anchor = markupAnchor ?: return
                 val text = charactersOf(draft.page)
                 val focus = AnnotateTextSelection.nearestCharacter(text, action.point) ?: return
                 draft.copy(quads = AnnotateTextSelection.quadsBetween(text, anchor, focus))
             }
-            is AnnotateDraft.Moving -> draft.copy(dx = action.point.x - start.x, dy = action.point.y - start.y)
-            is AnnotateDraft.Resizing -> draft.copy(rect = AnnotateGeometry.resizedTo(draft.rect, action.point))
+
+            is AnnotateDraft.Moving -> {
+                draft.copy(dx = action.point.x - start.x, dy = action.point.y - start.y)
+            }
+
+            is AnnotateDraft.Resizing -> {
+                draft.copy(rect = AnnotateGeometry.resizedTo(draft.rect, action.point))
+            }
+
             // A polygon grows by taps, not by drags: a drag over it changes nothing.
-            is AnnotateDraft.Poly -> draft
+            is AnnotateDraft.Poly -> {
+                draft
+            }
         }
         mutable.update { it.copy(draft = next) }
     }
@@ -511,12 +582,18 @@ internal class AnnotateSession(
         mutable.update { it.copy(draft = null, settling = if (settles) draft else null) }
         when (draft) {
             is AnnotateDraft.Ink -> commitInk(draft, ink?.meanPressure() ?: 1f, stylus)
+
             is AnnotateDraft.Shape -> commitShape(draft.copy(to = action.point))
+
             is AnnotateDraft.Markup -> commitMarkup(draft)
+
             is AnnotateDraft.Moving -> commitMove(draft)
+
             is AnnotateDraft.Resizing -> commitResize(draft)
+
             // A polygon is built by taps (see tapVertex), so its drag never gets this far.
             is AnnotateDraft.Poly -> Unit
+
             null -> if (s.tool.gesture == AnnotateGesture.TAP) placeNote(action.page, action.point)
         }
     }
@@ -616,6 +693,7 @@ internal class AnnotateSession(
                     ),
                 )
             }
+
             is StampChoice.Text -> {
                 val moment = now()
                 val text = DynamicStamp.expand(
@@ -748,7 +826,7 @@ internal class AnnotateSession(
             } else {
                 SmartPen.annotationFor(recognised, raw.page, raw.color, opacity, width)
             }
-            ) ?: return
+        ) ?: return
         if (rawEdit.liveId == 0 || !document.remove(raw.page, rawEdit.liveId)) {
             refuse()
             return
@@ -844,6 +922,7 @@ internal class AnnotateSession(
                     it.copy(pending = PendingText(draft.page, rect, AnnotationKind.FREE_TEXT, "", callout = tool.callout))
                 }
             }
+
             AnnotationKind.LINE -> {
                 val length = AnnotateGeometry.distance(draft.from, draft.to)
                 if (length < AnnotateGeometry.MIN_DRAG) return unsettle()
@@ -867,6 +946,7 @@ internal class AnnotateSession(
                 )
                 remember(color = color, width = width)
             }
+
             AnnotationKind.RECTANGLE, AnnotationKind.ELLIPSE -> {
                 if (tiny) return unsettle()
                 val color = mutable.value.color
@@ -887,12 +967,16 @@ internal class AnnotateSession(
                 )
                 remember(color = color, width = width)
             }
+
             AnnotationKind.LINK -> {
                 // A link needs its address before it can be written, so the box is drawn first and the address typed into it.
                 if (tiny) return unsettle()
                 mutable.update { it.copy(pending = PendingText(draft.page, box, AnnotationKind.LINK, "")) }
             }
-            else -> Unit
+
+            else -> {
+                Unit
+            }
         }
     }
 
@@ -1058,7 +1142,9 @@ internal class AnnotateSession(
                 val before = annotationsOf(pending.page).firstOrNull { it.id == editing } ?: return
                 replace(before = before, after = before.copy(linkUri = address))
             } else {
-                addAnnotation(PdfAnnotation(id = 0, page = pending.page, kind = AnnotationKind.LINK, rect = pending.rect, linkUri = address))
+                addAnnotation(
+                    PdfAnnotation(id = 0, page = pending.page, kind = AnnotationKind.LINK, rect = pending.rect, linkUri = address),
+                )
             }
             return
         }

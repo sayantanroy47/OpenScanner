@@ -88,5 +88,4 @@ class TableExporter(
         sizeBytes = size,
         displayName = name,
     )
-
 }

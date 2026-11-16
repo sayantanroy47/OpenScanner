@@ -75,6 +75,7 @@ private fun UnlockContent(
         )
 
         working != null -> working
+
         else -> WorkbenchJob.Ready
     }
     val canRemove = state.status == OrganizeStatus.READY && state.encrypted && !state.busy
@@ -137,10 +138,12 @@ private fun UnlockDesk(state: UnlockUiState, onBack: () -> Unit) {
 @Composable
 private fun ColumnScope.UnlockOptions(state: UnlockUiState, onAction: (UnlockAction) -> Unit) {
     when (state.status) {
-        OrganizeStatus.PASSWORD_REQUIRED, OrganizeStatus.WRONG_PASSWORD -> PasswordGate(
-            status = state.status,
-            onOpen = { onAction(UnlockAction.Unlock(it)) },
-        )
+        OrganizeStatus.PASSWORD_REQUIRED, OrganizeStatus.WRONG_PASSWORD -> {
+            PasswordGate(
+                status = state.status,
+                onOpen = { onAction(UnlockAction.Unlock(it)) },
+            )
+        }
 
         OrganizeStatus.READY, OrganizeStatus.SAVING -> {
             if (state.encrypted) {
@@ -151,6 +154,8 @@ private fun ColumnScope.UnlockOptions(state: UnlockUiState, onAction: (UnlockAct
             if (!state.failedWrite) state.errorKey?.let { PdfErrorLine(it) }
         }
 
-        OrganizeStatus.LOADING, OrganizeStatus.FAILED -> Unit
+        OrganizeStatus.LOADING, OrganizeStatus.FAILED -> {
+            Unit
+        }
     }
 }

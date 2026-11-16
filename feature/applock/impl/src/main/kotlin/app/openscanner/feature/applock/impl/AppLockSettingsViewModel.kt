@@ -11,12 +11,12 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -143,8 +143,11 @@ class AppLockSettingsViewModel(
             }
 
             is AppLockSettingsAction.Digit -> addDigit(action.digit)
+
             AppLockSettingsAction.Delete -> deleteDigit()
+
             AppLockSettingsAction.Submit -> submit()
+
             AppLockSettingsAction.CancelPanel -> open(SettingsPanel.None)
         }
     }
@@ -157,13 +160,17 @@ class AppLockSettingsViewModel(
     private fun addDigit(digit: Char) {
         panel.update { current ->
             when {
-                current is SettingsPanel.Verify && !current.busy && current.canTakeDigit() ->
+                current is SettingsPanel.Verify && !current.busy && current.canTakeDigit() -> {
                     current.copy(entry = current.entry + digit, message = current.message.afterEntry())
+                }
 
-                current is SettingsPanel.ChoosePin && current.canTakeDigit() ->
+                current is SettingsPanel.ChoosePin && current.canTakeDigit() -> {
                     current.copy(entry = current.entry + digit, message = current.message.afterEntry())
+                }
 
-                else -> current
+                else -> {
+                    current
+                }
             }
         }
     }
@@ -216,9 +223,13 @@ class AppLockSettingsViewModel(
                 }
 
                 // No lock to check against: the change has nothing to protect, so the panel closes and nothing is changed.
-                PinCheck.NotSet -> open(SettingsPanel.None)
+                PinCheck.NotSet -> {
+                    open(SettingsPanel.None)
+                }
 
-                PinCheck.Unavailable -> updateVerify { it.copy(entry = "", busy = false, message = PinMessage.Unavailable) }
+                PinCheck.Unavailable -> {
+                    updateVerify { it.copy(entry = "", busy = false, message = PinMessage.Unavailable) }
+                }
             }
         }
     }
@@ -247,9 +258,11 @@ class AppLockSettingsViewModel(
         }
         when {
             saved -> open(SettingsPanel.None)
+
             // A change is refused when the check that allowed it has run out. The person proves the old PIN again; they are not told
             // that the PIN cannot be read, which is not the case.
             choice.forChange -> open(SettingsPanel.Verify(SensitiveChange.ChangePin, message = PinMessage.CheckExpired))
+
             else -> panel.value = choice.copy(first = null, entry = "", message = PinMessage.Unavailable)
         }
     }

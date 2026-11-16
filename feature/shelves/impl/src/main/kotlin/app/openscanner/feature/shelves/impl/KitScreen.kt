@@ -126,7 +126,6 @@ internal fun KitContent(
     // The document picker's search, kept across a rotation like the line being typed (A9c-019).
     var pickerQuery by rememberSaveable { mutableStateOf("") }
 
-
     val kit = state.kit
     // One lookup per change of the library, not a scan of every document for each checklist line (5,000 documents, 20 lines).
     val documentsById = remember(state.documents) { state.documents.associateBy { it.id } }

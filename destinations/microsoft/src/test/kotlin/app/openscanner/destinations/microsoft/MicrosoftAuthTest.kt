@@ -119,7 +119,10 @@ class MicrosoftAuthTest {
     fun `an error from the sign-in page ends the sign-in`() = runTest {
         val auth = auth()
         auth.authorizationUrl()
-        MicrosoftRedirect.record("${settings.redirectUri}?error=access_denied&state=${vault.read(MicrosoftVaultNames.PENDING_STATE)}", vault)
+        MicrosoftRedirect.record(
+            "${settings.redirectUri}?error=access_denied&state=${vault.read(MicrosoftVaultNames.PENDING_STATE)}",
+            vault,
+        )
 
         assertThat(auth.finishConnect()).isFalse()
 

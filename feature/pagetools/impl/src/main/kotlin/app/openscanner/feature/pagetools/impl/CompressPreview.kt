@@ -10,8 +10,8 @@ import android.graphics.Paint
 import app.openscanner.engine.pdf.PdfColorMode
 import app.openscanner.engine.pdf.PdfCompression
 import java.io.File
-import java.io.IOException
 import java.io.FileOutputStream
+import java.io.IOException
 import kotlin.math.roundToInt
 
 /**

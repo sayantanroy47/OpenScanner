@@ -9,7 +9,7 @@ class IdPhotoPresetTest {
     private fun pack(): String = """
         {"version":1,"presets":[{"id":"t","widthMm":35.0,"heightMm":45.0,"dpi":300,"widthPx":413,"heightPx":531,
         "headMinPercent":70,"headMaxPercent":80}]}
-    """.trimIndent()
+        """.trimIndent()
 
     @Test
     fun a_valid_preset_is_kept() {
@@ -29,11 +29,41 @@ class IdPhotoPresetTest {
 
     @Test
     fun background_is_white_unless_it_is_six_hex_digits_after_a_hash() {
-        assertThat(IdPhotoPreset(id = "a", widthMm = 1f, heightMm = 1f, widthPx = 1, heightPx = 1, headMinPercent = 1, headMaxPercent = 2, background = "#E6E6E6").backgroundRgb)
-            .isEqualTo(0xE6E6E6)
-        assertThat(IdPhotoPreset(id = "a", widthMm = 1f, heightMm = 1f, widthPx = 1, heightPx = 1, headMinPercent = 1, headMaxPercent = 2, background = "#-12345").backgroundRgb)
-            .isEqualTo(0xFFFFFF)
-        assertThat(IdPhotoPreset(id = "a", widthMm = 1f, heightMm = 1f, widthPx = 1, heightPx = 1, headMinPercent = 1, headMaxPercent = 2, background = "#FFF").backgroundRgb)
-            .isEqualTo(0xFFFFFF)
+        assertThat(
+            IdPhotoPreset(
+                id = "a",
+                widthMm = 1f,
+                heightMm = 1f,
+                widthPx = 1,
+                heightPx = 1,
+                headMinPercent = 1,
+                headMaxPercent = 2,
+                background = "#E6E6E6",
+            ).backgroundRgb,
+        ).isEqualTo(0xE6E6E6)
+        assertThat(
+            IdPhotoPreset(
+                id = "a",
+                widthMm = 1f,
+                heightMm = 1f,
+                widthPx = 1,
+                heightPx = 1,
+                headMinPercent = 1,
+                headMaxPercent = 2,
+                background = "#-12345",
+            ).backgroundRgb,
+        ).isEqualTo(0xFFFFFF)
+        assertThat(
+            IdPhotoPreset(
+                id = "a",
+                widthMm = 1f,
+                heightMm = 1f,
+                widthPx = 1,
+                heightPx = 1,
+                headMinPercent = 1,
+                headMaxPercent = 2,
+                background = "#FFF",
+            ).backgroundRgb,
+        ).isEqualTo(0xFFFFFF)
     }
 }

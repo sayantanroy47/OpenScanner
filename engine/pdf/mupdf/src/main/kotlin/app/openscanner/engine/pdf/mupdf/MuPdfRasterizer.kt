@@ -41,7 +41,9 @@ class MuPdfRasterizer(
         try {
             when {
                 handle == 0L || !NativePdfReader.isOpen(handle) -> PdfOpenFailure.UNREADABLE
+
                 NativePdfReader.needsPassword(handle) -> PdfOpenFailure.PASSWORD_REQUIRED
+
                 else -> when (NativePdfReader.pageCount(handle)) {
                     in Int.MIN_VALUE..-1 -> PdfOpenFailure.UNREADABLE
                     0 -> PdfOpenFailure.NO_PAGES
@@ -103,7 +105,12 @@ class MuPdfRasterizer(
                 RgbPageRenderer { index, dpi, maxLongEdgePx ->
                     reader.draw { handle, cookie ->
                         val drawn = NativePdfReader.renderRgb(handle, index, dpi, maxLongEdgePx, cookie)
-                        if (drawn.size == 3) RgbPage(width = drawn[1] as Int, height = drawn[2] as Int, rgb = drawn[0] as ByteArray) else null
+                        if (drawn.size ==
+                            3
+                        )
+                            RgbPage(width = drawn[1] as Int, height = drawn[2] as Int, rgb = drawn[0] as ByteArray)
+                        else
+                            null
                     }
                 },
             )
@@ -145,14 +152,21 @@ class MuPdfRasterizer(
         val handle = withContext(dispatchers.io + NonCancellable) {
             val opened = runCatching { NativePdfReader.open(file.absolutePath) }.getOrDefault(0L)
             when {
-                opened == 0L -> 0L
+                opened == 0L -> {
+                    0L
+                }
+
                 // A file that needs a password opens only with one it accepts; without it every page would draw blank.
                 NativePdfReader.isOpen(opened) && NativePdfReader.needsPassword(opened) &&
                     !(password?.isNotEmpty() == true && NativePdfReader.authenticate(opened, password)) -> {
                     NativePdfReader.close(opened)
                     0L
                 }
-                NativePdfReader.isOpen(opened) -> opened
+
+                NativePdfReader.isOpen(opened) -> {
+                    opened
+                }
+
                 else -> {
                     NativePdfReader.close(opened)
                     0L

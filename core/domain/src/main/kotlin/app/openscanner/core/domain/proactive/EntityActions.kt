@@ -36,13 +36,18 @@ object EntityActions {
         val copy = EntityAction.Copy(entity.text)
         return when (entity.kind) {
             EntityKind.PHONE -> listOf(EntityAction.Call(entity.value), EntityAction.SaveContact(entity.value), copy)
+
             EntityKind.EMAIL -> listOf(EntityAction.Email(entity.value), copy)
+
             EntityKind.URL -> listOf(EntityAction.Open(entity.value), copy)
+
             EntityKind.ADDRESS -> listOf(EntityAction.ShowOnMap(entity.text), copy)
+
             EntityKind.DATE -> listOfNotNull(
                 runCatching { LocalDate.parse(entity.value) }.getOrNull()?.let { EntityAction.AddToCalendar(it) },
                 copy,
             )
+
             EntityKind.AMOUNT -> listOf(copy)
         }
     }

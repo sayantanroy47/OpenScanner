@@ -48,11 +48,17 @@ internal class MicrosoftGraph(
                 is MicrosoftToken.Refused -> return GraphExchange.Stop(granted.result)
             }
             when (val result = http.send(purpose, build(token))) {
-                is EgressResult.Blocked ->
+                is EgressResult.Blocked -> {
                     return GraphExchange.Stop(UploadResult.Failed(MicrosoftReasons.EGRESS_BLOCKED))
-                is EgressResult.Failed -> return GraphExchange.Lost(result.cause)
-                is EgressResult.Sent ->
+                }
+
+                is EgressResult.Failed -> {
+                    return GraphExchange.Lost(result.cause)
+                }
+
+                is EgressResult.Sent -> {
                     if (result.value.code != HTTP_UNAUTHORIZED) return GraphExchange.Reply(result.value)
+                }
             }
             forceRefresh = true
             rejected = token
@@ -90,15 +96,21 @@ internal class MicrosoftGraph(
      * refreshed for it.
      */
     fun failureFor(reply: HttpReply): UploadResult = when {
-        reply.code == HTTP_INSUFFICIENT_STORAGE -> UploadResult.Failed(MicrosoftReasons.STORAGE_FULL)
+        reply.code == HTTP_INSUFFICIENT_STORAGE -> {
+            UploadResult.Failed(MicrosoftReasons.STORAGE_FULL)
+        }
 
-        reply.code == HTTP_TOO_MANY_REQUESTS ->
+        reply.code == HTTP_TOO_MANY_REQUESTS -> {
             UploadResult.Retry(MicrosoftReasons.RATE_LIMITED, MicrosoftJson.retryAfterMillis(reply))
+        }
 
-        reply.code >= HTTP_SERVER_ERROR ->
+        reply.code >= HTTP_SERVER_ERROR -> {
             UploadResult.Retry(MicrosoftReasons.UNAVAILABLE, MicrosoftJson.retryAfterMillis(reply))
+        }
 
-        else -> UploadResult.Failed(MicrosoftReasons.REFUSED)
+        else -> {
+            UploadResult.Failed(MicrosoftReasons.REFUSED)
+        }
     }
 
     fun authorized(token: String): Map<String, String> =

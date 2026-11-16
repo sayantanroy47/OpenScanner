@@ -27,9 +27,7 @@ class StoreFailureTest {
 
     /** The fake store, with the category seed made to throw, as a full or failing disk does. */
     private val failingSeed: ExpenseDao = object : ExpenseDao by store.expenses {
-        override suspend fun seedCategories(categories: List<ExpenseCategoryEntity>) {
-            throw IllegalStateException("disk full")
-        }
+        override suspend fun seedCategories(categories: List<ExpenseCategoryEntity>): Unit = throw IllegalStateException("disk full")
     }
 
     private val failing = ExpenseRepository(failingSeed, TestDispatchers(eager = true), now = { 1_000L })

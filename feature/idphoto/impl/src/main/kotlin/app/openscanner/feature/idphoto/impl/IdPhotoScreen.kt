@@ -54,11 +54,11 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import app.openscanner.core.designsystem.component.A4_ASPECT
 import app.openscanner.core.designsystem.component.OsBottomSheet
-import app.openscanner.core.designsystem.component.OsListRow
-import app.openscanner.core.designsystem.component.osSkeleton
 import app.openscanner.core.designsystem.component.OsIconButton
+import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.component.osSkeleton
 import app.openscanner.core.designsystem.icon.OsIcon
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -731,10 +731,11 @@ private fun messageText(message: IdPhotoMessage): Int = when (message) {
     IdPhotoMessage.FACES_UNAVAILABLE -> R.string.os_feature_idphoto_impl_faces_unavailable
 }
 
-/**
+/*
  * The picture shrunk until its long side is about [MAX_EDGE], which is plenty for a screen, and **upright**: an untouched
  * camera page's picture is its original, whose turn is in its EXIF tag, and the frame is measured on the upright picture.
  */
+
 /** The pixels of a picture as a bitmap the frame can draw (R11b-007). */
 private fun pixelsToBitmap(image: PixelImage): ImageBitmap {
     val argb = IntArray(image.width * image.height)

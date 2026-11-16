@@ -37,7 +37,8 @@ class PdfInspectionJsonTest {
 
         assertThat(json).startsWith("{")
         assertThat(json.trim()).endsWith("}")
-        for (key in listOf("file", "version", "encryption", "metadata", "conformance", "permissions", "objects", "fonts", "activeContent")) {
+        val keys = listOf("file", "version", "encryption", "metadata", "conformance", "permissions", "objects", "fonts", "activeContent")
+        for (key in keys) {
             assertThat(json).contains("\"$key\"")
         }
     }

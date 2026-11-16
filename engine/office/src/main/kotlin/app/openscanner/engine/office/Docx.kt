@@ -42,11 +42,15 @@ object DocxWriter {
                 if (!numbered) openNumbered = null
                 val rtl = block.kind != BlockKind.TABLE && OfficeText.isRightToLeft(OfficeText.plainText(block))
                 when (block.kind) {
-                    BlockKind.HEADING -> body.append(
-                        paragraph("Heading${OfficeText.headingLevel(block.level)}", null, OfficeText.runs(block), rtl),
-                    )
+                    BlockKind.HEADING -> {
+                        body.append(
+                            paragraph("Heading${OfficeText.headingLevel(block.level)}", null, OfficeText.runs(block), rtl),
+                        )
+                    }
 
-                    BlockKind.PARAGRAPH -> body.append(paragraph(null, null, OfficeText.runs(block), rtl))
+                    BlockKind.PARAGRAPH -> {
+                        body.append(paragraph(null, null, OfficeText.runs(block), rtl))
+                    }
 
                     BlockKind.LIST_ITEM -> {
                         val list = if (numbered) {
@@ -61,7 +65,9 @@ object DocxWriter {
                         body.append(paragraph("ListParagraph", list to level, OfficeText.runs(block), rtl))
                     }
 
-                    BlockKind.TABLE -> body.append(table(block.rows, textWidth))
+                    BlockKind.TABLE -> {
+                        body.append(table(block.rows, textWidth))
+                    }
 
                     BlockKind.FIGURE -> {
                         val picture = page.pictures[blockIndex]
@@ -78,7 +84,9 @@ object DocxWriter {
                         }
                     }
 
-                    BlockKind.HEADER, BlockKind.FOOTER -> Unit
+                    BlockKind.HEADER, BlockKind.FOOTER -> {
+                        Unit
+                    }
                 }
             }
             val section = sectionProperties(page)
@@ -195,7 +203,8 @@ object DocxWriter {
         val columns = page.layout.columns.coerceIn(1, MAX_COLUMNS)
         return "<w:sectPr><w:type w:val=\"nextPage\"/>" +
             "<w:pgSz w:w=\"${twips(page.widthPt)}\" w:h=\"${twips(page.heightPt)}\"/>" +
-            "<w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>" +
+            "<w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" " +
+            "w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>" +
             "<w:cols w:num=\"$columns\" w:space=\"720\"/></w:sectPr>"
     }
 
@@ -207,9 +216,12 @@ object DocxWriter {
         "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
         "<Default Extension=\"png\" ContentType=\"image/png\"/>" +
         "<Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>" +
-        "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>" +
-        "<Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>" +
-        "<Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>" +
+        "<Override PartName=\"/word/document.xml\" " +
+        "ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>" +
+        "<Override PartName=\"/word/styles.xml\" " +
+        "ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>" +
+        "<Override PartName=\"/word/numbering.xml\" " +
+        "ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>" +
         "<Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>" +
         "<Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>" +
         "</Types>"
@@ -220,7 +232,10 @@ object DocxWriter {
         out.append("<Relationship Id=\"rId1\" Type=\"$REL_BASE/styles\" Target=\"styles.xml\"/>")
         out.append("<Relationship Id=\"rId2\" Type=\"$REL_BASE/numbering\" Target=\"numbering.xml\"/>")
         pictures.forEachIndexed { i, picture ->
-            out.append("<Relationship Id=\"rId${FIRST_IMAGE_RELATION + i}\" Type=\"$REL_BASE/image\" Target=\"media/image${i + 1}.${picture.extension}\"/>")
+            out.append(
+                "<Relationship Id=\"rId${FIRST_IMAGE_RELATION + i}\" Type=\"$REL_BASE/image\" " +
+                    "Target=\"media/image${i + 1}.${picture.extension}\"/>",
+            )
         }
         out.append("</Relationships>")
         return out.toString()

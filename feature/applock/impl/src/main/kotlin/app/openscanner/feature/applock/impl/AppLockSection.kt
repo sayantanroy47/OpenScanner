@@ -50,7 +50,8 @@ class AppLockSection : SettingsSection {
     /** After Privacy (210), so the two privacy sections sit together. */
     override val order: Int = 220
 
-    override val searchKeywords: List<String> = listOf("lock", "PIN", "biometric", "fingerprint", "face", "screenshot", "recents", "security")
+    override val searchKeywords: List<String> =
+        listOf("lock", "PIN", "biometric", "fingerprint", "face", "screenshot", "recents", "security")
 
     /** The Privacy and security room (R.13): who can open the app, and what the task switcher shows. */
     override val group: SettingsGroup = SettingsGroup.PRIVACY
@@ -151,7 +152,6 @@ internal fun AppLockSettingsContent(
     ) {
         when (val panel = state.panel) {
             is SettingsPanel.Verify -> VerifyPanel(panel = panel, onAction = onAction)
-
             is SettingsPanel.ChoosePin -> ChoosePinPanel(panel = panel, onAction = onAction)
             SettingsPanel.None -> SettingsRows(state = state, onAction = onAction, highlightEntryId = highlightEntryId)
         }

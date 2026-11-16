@@ -56,7 +56,7 @@ class Fb2Test {
           </body>
           <binary id="cover.png" content-type="image/png">BINARY_BASE64</binary>
         </FictionBook>
-    """.trimIndent().replace("BINARY_BASE64", Base64.getMimeEncoder().encodeToString(picture)).toByteArray(Charsets.UTF_8)
+        """.trimIndent().replace("BINARY_BASE64", Base64.getMimeEncoder().encodeToString(picture)).toByteArray(Charsets.UTF_8)
 
     @Test
     fun the_title_comes_from_the_description_and_the_annotation_is_not_body_text() {

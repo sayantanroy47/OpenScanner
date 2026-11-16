@@ -291,7 +291,10 @@ class RuleEvaluatorTest {
             all = true,
             items = listOf(
                 RuleCondition.SourceModeIs(SourceMode.RECEIPT),
-                RuleCondition.Group(all = false, items = listOf(RuleCondition.TextContains(terms = "shop"), RuleCondition.TextContains(terms = "croma"))),
+                RuleCondition.Group(
+                    all = false,
+                    items = listOf(RuleCondition.TextContains(terms = "shop"), RuleCondition.TextContains(terms = "croma")),
+                ),
             ),
         )
         assertThat(RuleEvaluator.evaluate(nested, receipt)).isEqualTo(Verdict.MATCH)

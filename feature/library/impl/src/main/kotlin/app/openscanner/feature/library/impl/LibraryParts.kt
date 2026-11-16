@@ -334,7 +334,11 @@ internal fun SelectionBar(
                         text = {
                             Text(
                                 stringResource(
-                                    if (pinnedAll) R.string.os_feature_library_impl_unpin_action else R.string.os_feature_library_impl_pin_action,
+                                    if (pinnedAll) {
+                                        R.string.os_feature_library_impl_unpin_action
+                                    } else {
+                                        R.string.os_feature_library_impl_pin_action
+                                    },
                                 ),
                             )
                         },

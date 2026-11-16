@@ -61,12 +61,13 @@ class SearchProvider(
             // A search superseded while it runs (the person typed on) is cancelled. A cancellation is not a failure, so it is
             // rethrown: the search stops instead of reporting an error for a query nobody is waiting for.
             val hits = try {
-                if (FtsQuery.isShort(trimmed))
+                if (FtsQuery.isShort(trimmed)) {
                     // The scan matches its text literally, one word at a time, so each word is given as it is read: "Mr." is "Mr".
                     scanPass(FtsQuery.termsOf(trimmed), limit, scope)
-                else
+                } else {
                     wordPass(trimmed, limit, scope) +
                         substringPass(trimmed, limit, scope)
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (failure: Exception) {
@@ -264,13 +265,22 @@ internal fun markedSnippet(marked: String): Snippet {
     var start = -1
     for (character in marked) {
         when {
-            character == MATCH_START -> start = text.length
+            character == MATCH_START -> {
+                start = text.length
+            }
+
             character == MATCH_END -> {
                 if (start in 0 until text.length) highlights += start until text.length
                 start = -1
             }
-            character.isWhitespace() -> if (text.isNotEmpty() && text.last() != ' ') text.append(' ')
-            else -> text.append(character)
+
+            character.isWhitespace() -> {
+                if (text.isNotEmpty() && text.last() != ' ') text.append(' ')
+            }
+
+            else -> {
+                text.append(character)
+            }
         }
     }
     if (text.isNotEmpty() && text.last() == ' ') text.setLength(text.length - 1)

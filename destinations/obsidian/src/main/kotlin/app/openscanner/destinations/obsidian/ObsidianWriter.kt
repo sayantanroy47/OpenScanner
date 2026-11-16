@@ -44,7 +44,11 @@ internal object ObsidianWriter {
             UploadResult.Failed(ReasonKeys.FOLDER_GONE)
         } catch (io: IOException) {
             // A full phone is not cured by trying again: the person frees space and sends again.
-            if (isOutOfSpace(io)) UploadResult.Failed(ReasonKeys.FOLDER_STORAGE_FULL) else UploadResult.Retry(ReasonKeys.FOLDER_WRITE_FAILED)
+            if (isOutOfSpace(io)) {
+                UploadResult.Failed(ReasonKeys.FOLDER_STORAGE_FULL)
+            } else {
+                UploadResult.Retry(ReasonKeys.FOLDER_WRITE_FAILED)
+            }
         }
     }
 
@@ -85,12 +89,14 @@ internal object ObsidianWriter {
         val taken = candidates.filter { it.name == wanted }
         val name = when {
             taken.isEmpty() -> wanted
+
             request.conflict == ConflictPolicy.SKIP -> return UploadResult.Stored(
                 remoteId = ObsidianNote.relativePath(segments, noteName),
                 remoteSize = taken.first().size,
             )
 
             request.conflict == ConflictPolicy.REPLACE -> wanted
+
             else -> freeName(store, attachments, wanted)
         }
         val replaced = if (request.conflict == ConflictPolicy.REPLACE) taken else emptyList()

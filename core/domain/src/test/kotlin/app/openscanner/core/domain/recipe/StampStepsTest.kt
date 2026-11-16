@@ -38,7 +38,8 @@ class StampStepsTest {
         assertThat(PageStamps.formatProblem("  ")).isEqualTo("format is empty")
         assertThat(PageStamps.formatProblem("No number")).isEqualTo("format must contain {page}")
         assertThat(PageStamps.formatProblem("{page} {date}")).isEqualTo("format has an unknown token {date}")
-        assertThat(PageStamps.formatProblem("{page}".repeat(20))).isEqualTo("format is longer than ${PageStamps.MAX_FORMAT_LENGTH} characters")
+        assertThat(PageStamps.formatProblem("{page}".repeat(20)))
+            .isEqualTo("format is longer than ${PageStamps.MAX_FORMAT_LENGTH} characters")
         assertThat(PageStamps.formatProblem("{page}/{pages}")).isNull()
     }
 

@@ -305,11 +305,17 @@ private fun TrashNotices(notice: TrashNotice?, onAction: (TrashAction) -> Unit) 
         val shown = notice ?: return@LaunchedEffect
         val message = when (shown.kind) {
             TrashNotice.Kind.PUT_BACK -> resources.getString(R.string.os_feature_trash_impl_put_back_message, shown.title)
+
             TrashNotice.Kind.PUT_BACK_FAILED -> resources.getString(R.string.os_feature_trash_impl_put_back_failed, shown.title)
+
             TrashNotice.Kind.DELETED_FOREVER -> resources.getString(R.string.os_feature_trash_impl_deleted_forever_message, shown.title)
+
             TrashNotice.Kind.DELETE_FAILED -> resources.getString(R.string.os_feature_trash_impl_delete_failed, shown.title)
+
             TrashNotice.Kind.EMPTY_FAILED -> resources.getString(R.string.os_feature_trash_impl_empty_failed)
+
             TrashNotice.Kind.TRASH_AGAIN_FAILED -> resources.getString(R.string.os_feature_trash_impl_trash_again_failed)
+
             TrashNotice.Kind.EMPTIED -> resources.getQuantityString(
                 R.plurals.os_feature_trash_impl_emptied_message,
                 shown.count,
@@ -339,12 +345,14 @@ private fun kindLabel(entry: TrashEntry): String = when (entry) {
     is TrashEntry.DocumentEntry -> stringResource(
         if (entry.discardedScan) R.string.os_feature_trash_impl_kind_scan else R.string.os_feature_trash_impl_kind_document,
     )
+
     is TrashEntry.ItemEntry -> stringResource(entry.labelRes ?: R.string.os_feature_trash_impl_kind_other)
 }
 
 /** The kind's icon. Kinds are `TrashKinds` strings; an unknown one (a feature gone from this build) gets the bin. */
 private fun kindIcon(entry: TrashEntry): ImageVector = when (entry) {
     is TrashEntry.DocumentEntry -> OsIcons.Camera
+
     is TrashEntry.ItemEntry -> when (entry.item.kind) {
         TrashKinds.PAGE -> OsIcons.Page
         TrashKinds.RULE, TrashKinds.RECIPE -> OsIcons.Sliders

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.pdf.viewer
 
+import kotlinx.coroutines.CancellationException
 import kotlin.math.max
 import kotlin.math.min
-import kotlinx.coroutines.CancellationException
 
 /**
  * Finds the content of a page, so the trim view can show it without its margins (FR-VWR-012, non-destructive: the file is never

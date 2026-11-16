@@ -16,8 +16,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -261,11 +261,18 @@ internal fun DeskCard(
     // "Just scanned" only for a scan made today; an older scan opened again today says when it was last changed, with its day, so the
     // card's two times never disagree with "Just" (D3-028).
     val justScanned = when {
-        !continueHere && !unfinished -> null
+        !continueHere && !unfinished -> {
+            null
+        }
+
         // The time it was scanned, not the time it was last edited: an edit made later does not move the scan's time.
-        madeToday(document.createdAt, today, zone) ->
+        madeToday(document.createdAt, today, zone) -> {
             stringResource(R.string.os_feature_library_impl_just_scanned, deskTime(document.createdAt, zone))
-        else -> stringResource(R.string.os_feature_library_impl_changed_at, deskDayAndTime(document.updatedAt, zone))
+        }
+
+        else -> {
+            stringResource(R.string.os_feature_library_impl_changed_at, deskDayAndTime(document.updatedAt, zone))
+        }
     }
     val differs: String? = when {
         !shared -> null
@@ -290,10 +297,13 @@ internal fun DeskCard(
         null
     } else {
         when (document.processingState) {
-            ProcessingState.QUEUED, ProcessingState.PROCESSING, ProcessingState.FAILED ->
+            ProcessingState.QUEUED, ProcessingState.PROCESSING, ProcessingState.FAILED -> {
                 stringResource(document.processingState.statusLabelRes())
+            }
 
-            else -> null
+            else -> {
+                null
+            }
         }
     }
     val description = listOfNotNull(
@@ -330,7 +340,14 @@ internal fun DeskCard(
                             true
                         },
                     )
-                    onAddPages?.let { addPages -> add(CustomAccessibilityAction(addPagesLabel) { addPages(); true }) }
+                    onAddPages?.let { addPages ->
+                        add(
+                            CustomAccessibilityAction(addPagesLabel) {
+                                addPages()
+                                true
+                            },
+                        )
+                    }
                 }
             },
     ) {

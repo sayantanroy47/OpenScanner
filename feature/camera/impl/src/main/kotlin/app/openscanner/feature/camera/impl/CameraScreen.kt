@@ -8,21 +8,21 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,9 +47,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -57,7 +57,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
-import kotlinx.coroutines.flow.first
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,17 +66,14 @@ import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.camera.CameraModeSettings
 import app.openscanner.core.datastore.scanning.ScanningSettings
 import app.openscanner.core.designsystem.component.CameraChrome
 import app.openscanner.core.designsystem.component.LevelBubble
+import app.openscanner.core.designsystem.component.OsBottomSheet
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
-import app.openscanner.core.designsystem.component.OsBottomSheet
-import app.openscanner.core.datastore.camera.CameraModeSettings
-import app.openscanner.feature.onboarding.api.FirstRunEvent
-import app.openscanner.feature.onboarding.api.FirstRunFlow
-import app.openscanner.feature.onboarding.api.FirstRunStep
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
@@ -110,7 +106,11 @@ import app.openscanner.feature.camera.contract.TextGrabber
 import app.openscanner.feature.camera.impl.barcode.BarcodeResultSheet
 import app.openscanner.feature.camera.impl.facade.CameraFacade
 import app.openscanner.feature.camera.impl.facade.LensOption
+import app.openscanner.feature.onboarding.api.FirstRunEvent
+import app.openscanner.feature.onboarding.api.FirstRunFlow
+import app.openscanner.feature.onboarding.api.FirstRunStep
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import java.time.ZoneId
 import kotlin.math.roundToInt
 
@@ -1421,10 +1421,12 @@ private fun NoticedCodeChip(
         app.openscanner.engine.barcode.BarcodeContentParser.parse(code.text, code.symbology)
     }
     val label = when (content) {
-        is app.openscanner.engine.barcode.BarcodeContent.Url -> stringResource(
-            R.string.os_feature_camera_impl_notice_link,
-            app.openscanner.feature.camera.impl.barcode.browserHostOf(content),
-        )
+        is app.openscanner.engine.barcode.BarcodeContent.Url -> {
+            stringResource(
+                R.string.os_feature_camera_impl_notice_link,
+                app.openscanner.feature.camera.impl.barcode.browserHostOf(content),
+            )
+        }
 
         is app.openscanner.engine.barcode.BarcodeContent.WiFi -> {
             stringResource(R.string.os_feature_camera_impl_notice_wifi, content.ssid)

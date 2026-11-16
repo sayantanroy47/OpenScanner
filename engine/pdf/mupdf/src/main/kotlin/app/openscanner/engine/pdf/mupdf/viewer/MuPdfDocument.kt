@@ -7,8 +7,6 @@ import app.openscanner.engine.pdf.annot.PdfAnnotationDocument
 import app.openscanner.engine.pdf.annot.PdfAnnotationException
 import app.openscanner.engine.pdf.annot.PdfTextQuads
 import app.openscanner.engine.pdf.cache.BudgetCache
-import app.openscanner.engine.pdf.viewer.PdfAdvancedDocument
-import app.openscanner.engine.pdf.viewer.PdfAttachment
 import app.openscanner.engine.pdf.form.FormDesignKind
 import app.openscanner.engine.pdf.form.FormFieldOption
 import app.openscanner.engine.pdf.form.FormFieldScripts
@@ -18,15 +16,17 @@ import app.openscanner.engine.pdf.form.PdfDrawnBox
 import app.openscanner.engine.pdf.form.PdfFormDesignDocument
 import app.openscanner.engine.pdf.form.PdfFormDocument
 import app.openscanner.engine.pdf.form.PdfFormField
+import app.openscanner.engine.pdf.viewer.PdfAdvancedDocument
+import app.openscanner.engine.pdf.viewer.PdfAttachment
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfInspection
 import app.openscanner.engine.pdf.viewer.PdfLayer
 import app.openscanner.engine.pdf.viewer.PdfLink
-import app.openscanner.engine.pdf.viewer.PdfPageUsage
 import app.openscanner.engine.pdf.viewer.PdfOpenException
 import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfPageText
+import app.openscanner.engine.pdf.viewer.PdfPageUsage
 import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.PdfSource
@@ -40,10 +40,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -664,41 +664,41 @@ internal class MuPdfDocument private constructor(
             annots: PdfAnnotNative,
             forms: PdfFormNative,
         ): MuPdfDocument = withContext(actor) {
-                val handle = when (source) {
-                    is PdfSource.FilePath -> native.open(source.path.absolutePath)
-                    is PdfSource.Descriptor -> native.openDescriptor(source.fd)
-                }
-                if (handle == 0L) throw PdfOpenException(PdfOpenFailure.UNREADABLE, "MuPDF could not start")
-                if (!native.isOpen(handle)) {
-                    val message = native.lastError(handle)
+            val handle = when (source) {
+                is PdfSource.FilePath -> native.open(source.path.absolutePath)
+                is PdfSource.Descriptor -> native.openDescriptor(source.fd)
+            }
+            if (handle == 0L) throw PdfOpenException(PdfOpenFailure.UNREADABLE, "MuPDF could not start")
+            if (!native.isOpen(handle)) {
+                val message = native.lastError(handle)
+                native.close(handle)
+                throw PdfOpenException(PdfOpenFailure.UNREADABLE, message)
+            }
+            if (native.needsPassword(handle)) {
+                val given = password.orEmpty()
+                if (given.isEmpty()) {
                     native.close(handle)
-                    throw PdfOpenException(PdfOpenFailure.UNREADABLE, message)
+                    throw PdfOpenException(PdfOpenFailure.PASSWORD_REQUIRED)
                 }
-                if (native.needsPassword(handle)) {
-                    val given = password.orEmpty()
-                    if (given.isEmpty()) {
-                        native.close(handle)
-                        throw PdfOpenException(PdfOpenFailure.PASSWORD_REQUIRED)
-                    }
-                    if (!native.authenticate(handle, given)) {
-                        native.close(handle)
-                        throw PdfOpenException(PdfOpenFailure.WRONG_PASSWORD)
-                    }
-                }
-                val count = native.pageCount(handle)
-                if (count < 0) {
-                    val message = native.lastError(handle)
+                if (!native.authenticate(handle, given)) {
                     native.close(handle)
-                    throw PdfOpenException(PdfOpenFailure.UNREADABLE, message)
+                    throw PdfOpenException(PdfOpenFailure.WRONG_PASSWORD)
                 }
-                if (count == 0) {
-                    native.close(handle)
-                    throw PdfOpenException(PdfOpenFailure.NO_PAGES)
-                }
-                // Only a file the app can name can be written back in place; a descriptor opened from another app cannot.
-                val path = (source as? PdfSource.FilePath)?.path?.absolutePath
-                MuPdfDocument(native, handle, actor, count, tools, annots, path, forms)
-                    .also { it.registration = EngineMemory.register(it) }
+            }
+            val count = native.pageCount(handle)
+            if (count < 0) {
+                val message = native.lastError(handle)
+                native.close(handle)
+                throw PdfOpenException(PdfOpenFailure.UNREADABLE, message)
+            }
+            if (count == 0) {
+                native.close(handle)
+                throw PdfOpenException(PdfOpenFailure.NO_PAGES)
+            }
+            // Only a file the app can name can be written back in place; a descriptor opened from another app cannot.
+            val path = (source as? PdfSource.FilePath)?.path?.absolutePath
+            MuPdfDocument(native, handle, actor, count, tools, annots, path, forms)
+                .also { it.registration = EngineMemory.register(it) }
         }
     }
 }

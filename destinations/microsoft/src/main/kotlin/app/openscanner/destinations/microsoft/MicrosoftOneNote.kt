@@ -93,8 +93,14 @@ internal class MicrosoftOneNote(
             )
         }
         when (listing) {
-            is GraphExchange.Stop -> return Step.Stop(listing.result)
-            is GraphExchange.Lost -> return Step.Stop(UploadResult.Retry(MicrosoftReasons.NETWORK))
+            is GraphExchange.Stop -> {
+                return Step.Stop(listing.result)
+            }
+
+            is GraphExchange.Lost -> {
+                return Step.Stop(UploadResult.Retry(MicrosoftReasons.NETWORK))
+            }
+
             is GraphExchange.Reply -> {
                 if (!listing.reply.isSuccess) return Step.Stop(graph.failureFor(listing.reply))
                 MicrosoftJson.collectionOf(listing.reply)
@@ -115,9 +121,14 @@ internal class MicrosoftOneNote(
         }
         return when (created) {
             is GraphExchange.Stop -> Step.Stop(created.result)
+
             is GraphExchange.Lost -> Step.Stop(UploadResult.Retry(MicrosoftReasons.NETWORK))
+
             is GraphExchange.Reply -> when {
-                !created.reply.isSuccess -> Step.Stop(graph.failureFor(created.reply))
+                !created.reply.isSuccess -> {
+                    Step.Stop(graph.failureFor(created.reply))
+                }
+
                 else -> {
                     val id = MicrosoftJson.objectOf(created.reply).string("id")
                     if (id == null) Step.Stop(UploadResult.Retry(MicrosoftReasons.BAD_REPLY)) else Step.Ok(id)
@@ -142,7 +153,9 @@ internal class MicrosoftOneNote(
         }
         return when (exchange) {
             is GraphExchange.Stop -> Step.Stop(exchange.result)
+
             is GraphExchange.Lost -> Step.Stop(UploadResult.Retry(MicrosoftReasons.NETWORK))
+
             is GraphExchange.Reply -> if (!exchange.reply.isSuccess) {
                 // The section is gone (a chosen one deleted in OneNote, or the remembered default): say so, and let the next attempt
                 // find the default again.
@@ -188,11 +201,15 @@ internal class MicrosoftOneNote(
         }
         return when (exchange) {
             is GraphExchange.Stop -> Step.Stop(exchange.result)
+
             is GraphExchange.Lost -> Step.Stop(UploadResult.Retry(MicrosoftReasons.NETWORK))
+
             is GraphExchange.Reply -> when {
                 exchange.reply.isSuccess -> Step.Ok(exchange.reply.text.contains(reference))
+
                 // The page went between the listing and this read: it cannot be this upload.
                 exchange.reply.code == HTTP_NOT_FOUND -> Step.Ok(false)
+
                 else -> Step.Stop(graph.failureFor(exchange.reply))
             }
         }
@@ -208,7 +225,7 @@ internal class MicrosoftOneNote(
                 "\r\n--$boundary\r\n" +
                 "Content-Disposition: form-data; name=\"fileBlock\"\r\n" +
                 "Content-Type: ${request.mimeType}\r\n\r\n"
-            ).toByteArray(Charsets.UTF_8)
+        ).toByteArray(Charsets.UTF_8)
         val tail = "\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8)
         val media = HttpBody.fileRange(request.mimeType, request.file, 0, total)
         val body = HttpBody("multipart/form-data; boundary=$boundary", head.size + total + tail.size) { out ->
@@ -227,7 +244,9 @@ internal class MicrosoftOneNote(
         return when (exchange) {
             // The page may have been made and only the reply lost; the duplicate check on the next attempt finds it.
             is GraphExchange.Lost -> UploadResult.Retry(MicrosoftReasons.NETWORK)
+
             is GraphExchange.Stop -> exchange.result
+
             is GraphExchange.Reply -> when {
                 exchange.reply.isSuccess -> {
                     val id = MicrosoftJson.objectOf(exchange.reply).string("id")
@@ -241,8 +260,13 @@ internal class MicrosoftOneNote(
                     UploadResult.Retry(MicrosoftReasons.LOCATION_GONE)
                 }
 
-                exchange.reply.code == HTTP_PAYLOAD_TOO_LARGE -> UploadResult.Failed(MicrosoftReasons.ONENOTE_TOO_LARGE)
-                else -> graph.failureFor(exchange.reply)
+                exchange.reply.code == HTTP_PAYLOAD_TOO_LARGE -> {
+                    UploadResult.Failed(MicrosoftReasons.ONENOTE_TOO_LARGE)
+                }
+
+                else -> {
+                    graph.failureFor(exchange.reply)
+                }
             }
         }
     }

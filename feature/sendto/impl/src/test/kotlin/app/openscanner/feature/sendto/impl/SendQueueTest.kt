@@ -169,6 +169,7 @@ class SendQueueTest {
     // --- what a worker does ---------------------------------------------------------------
 
     @Test
+    @Suppress("ktlint:standard:max-line-length")
     fun `a stored result marks the send sent with its remote id, and the hash of the file is what the destination was given`() = runBlocking {
         val queue = queue()
         queue.request(docId, DestinationIds.FOLDER)
@@ -436,6 +437,7 @@ class SendQueueTest {
     }
 
     @Test
+    @Suppress("ktlint:standard:max-line-length")
     fun `after a restart every unfinished send is scheduled without replacing running work, and sign-in waits are left alone`() = runBlocking {
         val queue = queue()
         queue.request(docId, DestinationIds.FOLDER)

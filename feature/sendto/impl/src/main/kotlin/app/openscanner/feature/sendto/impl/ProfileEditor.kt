@@ -3,6 +3,7 @@ package app.openscanner.feature.sendto.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.OsLog
 import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.trash.TrashKindHandler
 import app.openscanner.core.data.trash.TrashRepository
@@ -23,7 +24,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
-import app.openscanner.core.common.OsLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

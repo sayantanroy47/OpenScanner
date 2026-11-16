@@ -30,10 +30,15 @@ object WorkbenchRange {
         for (item in items) {
             val pages = when (item) {
                 "all" -> (1..pageCount).toList()
+
                 "odd" -> (1..pageCount).filter { it % 2 == 1 }
+
                 "even" -> (1..pageCount).filter { it % 2 == 0 }
+
                 "first" -> listOf(1)
+
                 "last" -> listOf(pageCount)
+
                 else -> when (val parsed = parseItem(item, pageCount)) {
                     is Result.Pages -> parsed.indices.map { it + 1 }
                     is Result.Invalid -> return parsed

@@ -3,8 +3,8 @@ package app.openscanner.feature.pdfstructure.impl
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,8 +37,8 @@ import app.openscanner.core.designsystem.component.OsBottomSheet
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsListRow
-import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsLoadingGate
+import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsSkeletonPageStack
 import app.openscanner.core.designsystem.component.OsSwitchRow
@@ -180,58 +180,75 @@ fun PdfStructureContent(
     }
 
     when {
-        state.pdfMissing -> OsWorkbenchListFrame(title = title, onBack = onBack, modifier = modifier) { contentModifier ->
-            OsEmptyState(
-                title = stringResource(R.string.os_feature_pdfstructure_impl_missing_title),
-                message = stringResource(R.string.os_feature_pdfstructure_impl_missing_message),
-                modifier = contentModifier.padding(OsSpacing.xl),
-            )
+        state.pdfMissing -> {
+            OsWorkbenchListFrame(title = title, onBack = onBack, modifier = modifier) { contentModifier ->
+                OsEmptyState(
+                    title = stringResource(R.string.os_feature_pdfstructure_impl_missing_title),
+                    message = stringResource(R.string.os_feature_pdfstructure_impl_missing_message),
+                    modifier = contentModifier.padding(OsSpacing.xl),
+                )
+            }
         }
 
         // A protected file asks for its password here, as Split and Protect do (R10c-011), instead of a dead end.
-        state.passwordRequired -> OsWorkbenchListFrame(title = title, onBack = onBack, modifier = modifier) { contentModifier ->
-            StructurePasswordGate(
-                wrong = state.wrongPassword,
-                onOpen = { onAction(PdfStructureAction.Unlock(it)) },
-                modifier = contentModifier,
-            )
+        state.passwordRequired -> {
+            OsWorkbenchListFrame(title = title, onBack = onBack, modifier = modifier) { contentModifier ->
+                StructurePasswordGate(
+                    wrong = state.wrongPassword,
+                    onOpen = { onAction(PdfStructureAction.Unlock(it)) },
+                    modifier = contentModifier,
+                )
+            }
         }
 
-        state.unreadable -> OsWorkbenchListFrame(title = title, onBack = onBack, modifier = modifier) { contentModifier ->
-            OsEmptyState(
-                title = stringResource(R.string.os_feature_pdfstructure_impl_unreadable_title),
-                message = stringResource(R.string.os_feature_pdfstructure_impl_unreadable_message),
-                modifier = contentModifier.padding(OsSpacing.xl),
-            )
+        state.unreadable -> {
+            OsWorkbenchListFrame(title = title, onBack = onBack, modifier = modifier) { contentModifier ->
+                OsEmptyState(
+                    title = stringResource(R.string.os_feature_pdfstructure_impl_unreadable_title),
+                    message = stringResource(R.string.os_feature_pdfstructure_impl_unreadable_message),
+                    modifier = contentModifier.padding(OsSpacing.xl),
+                )
+            }
         }
 
         // Loading never shows the empty state: the skeleton shows only before the document has been read.
-        state.loading && state.pageCount == 0 -> OsWorkbenchListFrame(title = title, onBack = onBack, modifier = modifier) { contentModifier ->
-            OsLoadingGate(
-                loading = true,
-                skeleton = { OsSkeletonPageStack(Modifier.fillMaxWidth().padding(OsSpacing.md)) },
-                modifier = contentModifier,
-            ) { }
+        state.loading && state.pageCount == 0 -> {
+            OsWorkbenchListFrame(title = title, onBack = onBack, modifier = modifier) { contentModifier ->
+                OsLoadingGate(
+                    loading = true,
+                    skeleton = { OsSkeletonPageStack(Modifier.fillMaxWidth().padding(OsSpacing.md)) },
+                    modifier = contentModifier,
+                ) { }
+            }
         }
 
         else -> {
             val running = state.progress != null
             val primaryLabel = when (state.section) {
                 PdfStructureSection.SEARCHABLE -> stringResource(R.string.os_feature_pdfstructure_impl_searchable_start)
+
                 PdfStructureSection.BOOKMARKS -> stringResource(
-                    if (state.proposal != null) R.string.os_feature_pdfstructure_impl_bookmarks_use else R.string.os_feature_pdfstructure_impl_bookmarks_save,
+                    if (state.proposal !=
+                        null
+                    )
+                        R.string.os_feature_pdfstructure_impl_bookmarks_use
+                    else
+                        R.string.os_feature_pdfstructure_impl_bookmarks_save,
                 )
+
                 PdfStructureSection.LABELS -> stringResource(R.string.os_feature_pdfstructure_impl_labels_save)
             }
             val primaryEnabled = !state.loading && (state.section != PdfStructureSection.SEARCHABLE || (!running && state.pageCount > 0))
             val onPrimary: () -> Unit = {
                 when (state.section) {
                     PdfStructureSection.SEARCHABLE -> onAction(PdfStructureAction.StartSearchable)
+
                     PdfStructureSection.BOOKMARKS -> if (state.proposal != null) {
                         onAction(PdfStructureAction.UseProposal)
                     } else {
                         onAction(PdfStructureAction.SaveBookmarks)
                     }
+
                     PdfStructureSection.LABELS -> onAction(PdfStructureAction.SaveLabels)
                 }
             }
@@ -249,11 +266,13 @@ fun PdfStructureContent(
                     trailing = { SubtleText(stringResource(sectionTitle(state.section))) },
                 )
                 when (state.section) {
-                    PdfStructureSection.SEARCHABLE -> OsListRow(
-                        title = stringResource(R.string.os_feature_pdfstructure_impl_searchable_mode),
-                        onClick = { chooseMode = true },
-                        trailing = { SubtleText(stringResource(modeText(state.mode))) },
-                    )
+                    PdfStructureSection.SEARCHABLE -> {
+                        OsListRow(
+                            title = stringResource(R.string.os_feature_pdfstructure_impl_searchable_mode),
+                            onClick = { chooseMode = true },
+                            trailing = { SubtleText(stringResource(modeText(state.mode))) },
+                        )
+                    }
 
                     PdfStructureSection.BOOKMARKS -> {
                         OsTextField(
@@ -270,7 +289,12 @@ fun PdfStructureContent(
                         )
                         OsSecondaryButton(
                             text = stringResource(
-                                if (renaming == null) R.string.os_feature_pdfstructure_impl_bookmark_add_action else R.string.os_feature_pdfstructure_impl_bookmark_rename_action,
+                                if (renaming ==
+                                    null
+                                )
+                                    R.string.os_feature_pdfstructure_impl_bookmark_add_action
+                                else
+                                    R.string.os_feature_pdfstructure_impl_bookmark_rename_action,
                             ),
                             onClick = {
                                 val index = renaming
@@ -353,6 +377,7 @@ fun PdfStructureContent(
             val advancedBlock: @Composable ColumnScope.() -> Unit = {
                 when (state.section) {
                     PdfStructureSection.SEARCHABLE -> SidecarSwitches(state = state, onAction = onAction)
+
                     PdfStructureSection.BOOKMARKS -> OutlineEditor(
                         state = state,
                         // A move, indent or delete changes which bookmark each index names, so a rename begun before it is dropped.
@@ -365,6 +390,7 @@ fun PdfStructureContent(
                             bookmarkTitle = entry.title
                         },
                     )
+
                     PdfStructureSection.LABELS -> NumberingEditor(
                         state = state,
                         onAction = onAction,
@@ -680,11 +706,21 @@ private fun BookmarkRow(
             onClick = onRename,
         )
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            BookmarkChip(R.string.os_feature_pdfstructure_impl_bookmark_nest) { onAction(PdfStructureAction.EditBookmark(BookmarkEdit.Nest(index))) }
-            BookmarkChip(R.string.os_feature_pdfstructure_impl_bookmark_outdent) { onAction(PdfStructureAction.EditBookmark(BookmarkEdit.Outdent(index))) }
-            BookmarkChip(R.string.os_feature_pdfstructure_impl_bookmark_up) { onAction(PdfStructureAction.EditBookmark(BookmarkEdit.MoveUp(index))) }
-            BookmarkChip(R.string.os_feature_pdfstructure_impl_bookmark_down) { onAction(PdfStructureAction.EditBookmark(BookmarkEdit.MoveDown(index))) }
-            BookmarkChip(R.string.os_feature_pdfstructure_impl_bookmark_delete) { onAction(PdfStructureAction.EditBookmark(BookmarkEdit.Delete(index))) }
+            BookmarkChip(R.string.os_feature_pdfstructure_impl_bookmark_nest) {
+                onAction(PdfStructureAction.EditBookmark(BookmarkEdit.Nest(index)))
+            }
+            BookmarkChip(R.string.os_feature_pdfstructure_impl_bookmark_outdent) {
+                onAction(PdfStructureAction.EditBookmark(BookmarkEdit.Outdent(index)))
+            }
+            BookmarkChip(R.string.os_feature_pdfstructure_impl_bookmark_up) {
+                onAction(PdfStructureAction.EditBookmark(BookmarkEdit.MoveUp(index)))
+            }
+            BookmarkChip(R.string.os_feature_pdfstructure_impl_bookmark_down) {
+                onAction(PdfStructureAction.EditBookmark(BookmarkEdit.MoveDown(index)))
+            }
+            BookmarkChip(R.string.os_feature_pdfstructure_impl_bookmark_delete) {
+                onAction(PdfStructureAction.EditBookmark(BookmarkEdit.Delete(index)))
+            }
         }
     }
 }

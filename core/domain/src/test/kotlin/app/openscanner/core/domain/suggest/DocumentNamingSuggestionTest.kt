@@ -43,6 +43,7 @@ class DocumentNamingSuggestionTest {
     }
 
     @Test
+    @Suppress("ktlint:standard:max-line-length")
     fun `a name built only from values at the threshold is applied, and its change is in the history with the title it replaced`() = runTest {
         val doc = world.document(labelled, title = "Scan 14:03")
         assertThat(world.naming(NamingPolicy(template = "{date:yyyy-MM-dd} {issuer}")).run(doc)).isTrue()

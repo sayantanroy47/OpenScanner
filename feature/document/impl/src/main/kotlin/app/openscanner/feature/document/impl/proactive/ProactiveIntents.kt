@@ -28,16 +28,34 @@ internal object ProactiveIntents {
     fun forEntityAction(action: EntityAction, calendarTitle: String): Intent? = when (action) {
         // A number read from the page can hold a `#` or `*` (a service code). Left raw, `#` would start a fragment and the dialler
         // would dial a shorter number, so `#` is percent-encoded. `+` and `*` stay readable: the dialler decodes both forms alike.
-        is EntityAction.Call -> Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(action.number, "+*")))
+        is EntityAction.Call -> {
+            Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(action.number, "+*")))
+        }
+
         is EntityAction.SaveContact -> {
             val phone = ContactPhone(action.number, PhoneLabel.OTHER)
             ContactIntent.insert(ContactDraft(phones = listOf(phone)))
         }
-        is EntityAction.Email -> Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", action.address, null))
-        is EntityAction.Open -> Intent(Intent.ACTION_VIEW, Uri.parse(action.url))
-        is EntityAction.ShowOnMap -> Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(action.address)}"))
-        is EntityAction.AddToCalendar -> allDayEvent(calendarTitle, action.date)
-        is EntityAction.Copy -> null
+
+        is EntityAction.Email -> {
+            Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", action.address, null))
+        }
+
+        is EntityAction.Open -> {
+            Intent(Intent.ACTION_VIEW, Uri.parse(action.url))
+        }
+
+        is EntityAction.ShowOnMap -> {
+            Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(action.address)}"))
+        }
+
+        is EntityAction.AddToCalendar -> {
+            allDayEvent(calendarTitle, action.date)
+        }
+
+        is EntityAction.Copy -> {
+            null
+        }
     }
 
     /** An all-day calendar event on [date], for the calendar app to save if the person does (FR-AI-011). */

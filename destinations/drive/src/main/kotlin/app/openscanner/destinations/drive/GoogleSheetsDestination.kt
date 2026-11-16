@@ -23,33 +23,35 @@ import dev.zacsweers.metro.binding
  */
 @ContributesIntoSet(AppScope::class, binding<UploadDestination>())
 @SingleIn(AppScope::class)
-class GoogleSheetsDestination @Inject constructor(
-    drive: DriveDestination,
-    content: DocumentContent,
-) : GoogleConvertedDestination(drive, content) {
-    override val id: String = DestinationIds.GOOGLE_SHEETS
+class GoogleSheetsDestination
+    @Inject
+    constructor(
+        drive: DriveDestination,
+        content: DocumentContent,
+    ) : GoogleConvertedDestination(drive, content) {
+        override val id: String = DestinationIds.GOOGLE_SHEETS
 
-    override val order: Int = ORDER
+        override val order: Int = ORDER
 
-    override val icon: ImageVector get() = OsIcons.Share
+        override val icon: ImageVector get() = OsIcons.Share
 
-    override fun label(context: Context): String = context.getString(R.string.os_destinations_drive_google_sheets_label)
+        override fun label(context: Context): String = context.getString(R.string.os_destinations_drive_google_sheets_label)
 
-    override val convertedMimeType: String = SHEET_MIME
+        override val convertedMimeType: String = SHEET_MIME
 
-    override val bodyMimeType: String = "text/csv"
+        override val bodyMimeType: String = "text/csv"
 
-    override val noContentReason: String = DriveReasons.SHEETS_NO_TABLE
+        override val noContentReason: String = DriveReasons.SHEETS_NO_TABLE
 
-    override suspend fun bodyOf(id: DocumentId, document: Document): ByteArray? {
-        val tables = content.pageTables(id).flatten()
-            .filter { table -> table.rows > 0 && table.columns > 0 }
-        if (tables.isEmpty()) return null
-        return GoogleSheetBody.csv(tables.map { table -> table.grid() }).toByteArray(Charsets.UTF_8)
+        override suspend fun bodyOf(id: DocumentId, document: Document): ByteArray? {
+            val tables = content.pageTables(id).flatten()
+                .filter { table -> table.rows > 0 && table.columns > 0 }
+            if (tables.isEmpty()) return null
+            return GoogleSheetBody.csv(tables.map { table -> table.grid() }).toByteArray(Charsets.UTF_8)
+        }
+
+        private companion object {
+            const val ORDER = 32
+            const val SHEET_MIME = "application/vnd.google-apps.spreadsheet"
+        }
     }
-
-    private companion object {
-        const val ORDER = 32
-        const val SHEET_MIME = "application/vnd.google-apps.spreadsheet"
-    }
-}

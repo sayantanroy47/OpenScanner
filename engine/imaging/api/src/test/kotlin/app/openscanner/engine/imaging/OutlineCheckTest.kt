@@ -88,4 +88,3 @@ class OutlineCheckTest {
         assertThat(OutlineCheck.isDoubtful(still, page, page, page, firstSpread = null)).isFalse()
     }
 }
-

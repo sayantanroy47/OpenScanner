@@ -16,8 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -130,7 +130,9 @@ private fun OrganizeContent(
         )
 
         working != null -> working
+
         extractWorking != null -> extractWorking
+
         state.extractedDocumentId != null -> WorkbenchJob.Done(
             title = stringResource(R.string.os_feature_pagetools_impl_organize_extracted_title),
             whereItWent = stringResource(R.string.os_feature_pagetools_impl_organize_extracted),
@@ -141,7 +143,11 @@ private fun OrganizeContent(
         state.justSaved -> WorkbenchJob.Done(
             title = stringResource(R.string.os_feature_pagetools_impl_organize_saved_title),
             whereItWent = if (state.placementsTaken > 0) {
-                pluralStringResource(R.plurals.os_feature_pagetools_impl_organize_saved_signatures_taken, state.placementsTaken, state.placementsTaken)
+                pluralStringResource(
+                    R.plurals.os_feature_pagetools_impl_organize_saved_signatures_taken,
+                    state.placementsTaken,
+                    state.placementsTaken,
+                )
             } else {
                 stringResource(R.string.os_feature_pagetools_impl_organize_saved)
             },
@@ -201,34 +207,36 @@ private fun OrganizeContent(
         meta = state.title.ifEmpty { null },
         job = job,
         belowPage = if (ready && count > 0) {
-            ({
-                OrganizeStrip(
-                    state = state,
-                    at = at,
-                    pictureOf = pictureOf,
-                    turns = turns,
-                    onFocus = { focus = it },
-                    onPickUp = {
-                        onAction(PageOrganizeAction.PickUp(it))
-                        focus = it
-                    },
-                    onDropAt = {
-                        onAction(PageOrganizeAction.DropAt(it))
-                        focus = it
-                    },
-                    onDragMove = { from, delta ->
-                        onAction(PageOrganizeAction.Move(from, delta))
-                        // The page moved is the one in front, so the desk follows it.
-                        focus = (from + delta).coerceIn(0, (count - 1).coerceAtLeast(0))
-                    },
-                    onDragStart = { onAction(PageOrganizeAction.BeginDrag) },
-                    onDragEnd = { position ->
-                        onAction(PageOrganizeAction.EndDrag)
-                        // A long press that moved no page leaves that page picked up; dropping it where it is puts it back.
-                        onAction(PageOrganizeAction.DropAt(position))
-                    },
-                )
-            })
+            (
+                {
+                    OrganizeStrip(
+                        state = state,
+                        at = at,
+                        pictureOf = pictureOf,
+                        turns = turns,
+                        onFocus = { focus = it },
+                        onPickUp = {
+                            onAction(PageOrganizeAction.PickUp(it))
+                            focus = it
+                        },
+                        onDropAt = {
+                            onAction(PageOrganizeAction.DropAt(it))
+                            focus = it
+                        },
+                        onDragMove = { from, delta ->
+                            onAction(PageOrganizeAction.Move(from, delta))
+                            // The page moved is the one in front, so the desk follows it.
+                            focus = (from + delta).coerceIn(0, (count - 1).coerceAtLeast(0))
+                        },
+                        onDragStart = { onAction(PageOrganizeAction.BeginDrag) },
+                        onDragEnd = { position ->
+                            onAction(PageOrganizeAction.EndDrag)
+                            // A long press that moved no page leaves that page picked up; dropping it where it is puts it back.
+                            onAction(PageOrganizeAction.DropAt(position))
+                        },
+                    )
+                }
+            )
         } else {
             null
         },
@@ -288,21 +296,27 @@ private fun OrganizeDesk(
     turns: (OutputPage) -> Int,
 ) {
     when (state.status) {
-        OrganizeStatus.FAILED -> OsFailure(
-            title = stringResource(R.string.os_feature_pagetools_impl_compress_open_failed),
-            reason = stringResource(errorTextRes(state.errorKey.orEmpty())),
-            fixLabel = stringResource(R.string.os_feature_pagetools_impl_back),
-            onFix = onBack,
-            modifier = Modifier.fillMaxSize(),
-        )
+        OrganizeStatus.FAILED -> {
+            OsFailure(
+                title = stringResource(R.string.os_feature_pagetools_impl_compress_open_failed),
+                reason = stringResource(errorTextRes(state.errorKey.orEmpty())),
+                fixLabel = stringResource(R.string.os_feature_pagetools_impl_back),
+                onFix = onBack,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
-        OrganizeStatus.LOADING, OrganizeStatus.PASSWORD_REQUIRED, OrganizeStatus.WRONG_PASSWORD -> OsSkeletonPageStack(
-            modifier = Modifier.fillMaxSize(),
-        )
+        OrganizeStatus.LOADING, OrganizeStatus.PASSWORD_REQUIRED, OrganizeStatus.WRONG_PASSWORD -> {
+            OsSkeletonPageStack(
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
         OrganizeStatus.READY, OrganizeStatus.SAVING -> {
             val source = page?.sourceIndex ?: -1
-            val description = if (page == null) null else {
+            val description = if (page == null) {
+                null
+            } else {
                 if (page.isBlank) {
                     stringResource(R.string.os_feature_pagetools_impl_organize_blank)
                 } else {
@@ -409,7 +423,11 @@ private fun ColumnScope.OrganizeOptions(
     }
     Text(
         text = stringResource(
-            if (state.dirty) R.string.os_feature_pagetools_impl_organize_unsaved else R.string.os_feature_pagetools_impl_organize_no_changes,
+            if (state.dirty) {
+                R.string.os_feature_pagetools_impl_organize_unsaved
+            } else {
+                R.string.os_feature_pagetools_impl_organize_no_changes
+            },
         ),
         style = MaterialTheme.typography.bodySmall,
         color = OsTheme.colors.inkMuted,

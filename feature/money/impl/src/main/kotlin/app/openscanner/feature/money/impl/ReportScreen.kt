@@ -38,11 +38,11 @@ import app.openscanner.core.designsystem.component.OsSegmentedControl
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.money.LedgerFormat
 import app.openscanner.core.ui.OsWorkbenchListFrame
-import java.io.File
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
 
 /** The MIME type a report of [format] is shared as. */
 internal fun mimeOf(format: LedgerFormat): String = when (format) {

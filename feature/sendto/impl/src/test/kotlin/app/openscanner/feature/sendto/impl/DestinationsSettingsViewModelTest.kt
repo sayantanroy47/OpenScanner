@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
-import app.openscanner.feature.sendto.api.DestinationPolicy
 import android.content.Context
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation3.runtime.NavBackStack
@@ -19,6 +18,7 @@ import app.openscanner.core.security.EgressConsent
 import app.openscanner.core.security.EgressConsentWriter
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.feature.sendto.api.DestinationIds
+import app.openscanner.feature.sendto.api.DestinationPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first

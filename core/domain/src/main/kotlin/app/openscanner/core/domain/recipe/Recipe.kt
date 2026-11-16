@@ -129,7 +129,10 @@ object PdfRecipeCodec {
             val params = (step?.get("params") as? JsonObject) ?: JsonObject(emptyMap())
             val executor = type?.let { registry.executorOrNull(it) }
             when {
-                type == null || executor == null -> problems += RecipeProblem.UnknownStep(index, type.orEmpty())
+                type == null || executor == null -> {
+                    problems += RecipeProblem.UnknownStep(index, type.orEmpty())
+                }
+
                 else -> {
                     val reason = executor.validate(params)
                     if (reason != null) {

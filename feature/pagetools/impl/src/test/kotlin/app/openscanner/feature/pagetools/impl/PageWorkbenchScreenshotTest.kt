@@ -3,8 +3,8 @@ package app.openscanner.feature.pagetools.impl
 
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.testing.OsScreenshotRule
-import app.openscanner.core.testing.ThemeVariant
 import app.openscanner.core.testing.TestViewModelFactory
+import app.openscanner.core.testing.ThemeVariant
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
 import org.junit.Rule
 import org.junit.Test

@@ -171,9 +171,18 @@ class HomeTilesViewModel(
 
     private suspend fun applyTileAction(action: HomeTilesAction) {
         when (action) {
-            is HomeTilesAction.Move -> tiles.move(action.tile.id, action.delta)
-            is HomeTilesAction.Unpin -> tiles.unpin(action.tile.kind, action.tile.targetId)
-            is HomeTilesAction.Repin -> tiles.pinAt(action.tile.kind, action.tile.targetId, action.tile.position)
+            is HomeTilesAction.Move -> {
+                tiles.move(action.tile.id, action.delta)
+            }
+
+            is HomeTilesAction.Unpin -> {
+                tiles.unpin(action.tile.kind, action.tile.targetId)
+            }
+
+            is HomeTilesAction.Repin -> {
+                tiles.pinAt(action.tile.kind, action.tile.targetId, action.tile.position)
+            }
+
             is HomeTilesAction.ToggleFolder -> {
                 val pinned = state.value.pinnedFolders.contains(action.folder.value)
                 if (pinned) {
@@ -183,7 +192,9 @@ class HomeTilesViewModel(
                 }
             }
 
-            HomeTilesAction.ToggleArranging -> arranging.value = !arranging.value
+            HomeTilesAction.ToggleArranging -> {
+                arranging.value = !arranging.value
+            }
         }
     }
 

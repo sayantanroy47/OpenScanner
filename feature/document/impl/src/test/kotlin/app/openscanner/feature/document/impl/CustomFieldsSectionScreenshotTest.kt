@@ -34,8 +34,22 @@ class CustomFieldsSectionScreenshotTest(
 
     private val definitions = listOf(
         CustomFieldDef(id = "f-text", docType = "receipt", name = "Policy no", kind = FieldKind.TEXT, choices = emptyList(), sortOrder = 0),
-        CustomFieldDef(id = "f-number", docType = "receipt", name = "Quantity", kind = FieldKind.NUMBER, choices = emptyList(), sortOrder = 1),
-        CustomFieldDef(id = "f-date", docType = "receipt", name = "Expiry date", kind = FieldKind.DATE, choices = emptyList(), sortOrder = 2),
+        CustomFieldDef(
+            id = "f-number",
+            docType = "receipt",
+            name = "Quantity",
+            kind = FieldKind.NUMBER,
+            choices = emptyList(),
+            sortOrder = 1,
+        ),
+        CustomFieldDef(
+            id = "f-date",
+            docType = "receipt",
+            name = "Expiry date",
+            kind = FieldKind.DATE,
+            choices = emptyList(),
+            sortOrder = 2,
+        ),
         CustomFieldDef(id = "f-money", docType = "receipt", name = "Amount", kind = FieldKind.MONEY, choices = emptyList(), sortOrder = 3),
         CustomFieldDef(
             id = "f-choice",

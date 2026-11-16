@@ -134,7 +134,9 @@ object AutomationCommandParser {
                 AutomationCommand.Query(text)
             }
 
-            else -> return refuse("action")
+            else -> {
+                return refuse("action")
+            }
         }
         return ParseResult.Parsed(ParsedRequest(command, validRequestId, validReply))
     }

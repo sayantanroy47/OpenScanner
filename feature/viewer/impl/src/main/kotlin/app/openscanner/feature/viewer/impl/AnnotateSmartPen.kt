@@ -185,25 +185,34 @@ internal object SmartPen {
                     lineEnding = if (shape.kind == RecognisedKind.ARROW) PdfLineEnding.OPEN_ARROW else PdfLineEnding.NONE,
                 )
             }
-            RecognisedKind.RECTANGLE -> PdfAnnotation(
-                id = 0,
-                page = page,
-                kind = AnnotationKind.RECTANGLE,
-                rect = shape.rect,
-                color = color,
-                opacity = opacity,
-                borderWidth = width,
-            )
-            RecognisedKind.ELLIPSE -> PdfAnnotation(
-                id = 0,
-                page = page,
-                kind = AnnotationKind.ELLIPSE,
-                rect = shape.rect,
-                color = color,
-                opacity = opacity,
-                borderWidth = width,
-            )
-            RecognisedKind.STRIKE_THROUGH -> null
+
+            RecognisedKind.RECTANGLE -> {
+                PdfAnnotation(
+                    id = 0,
+                    page = page,
+                    kind = AnnotationKind.RECTANGLE,
+                    rect = shape.rect,
+                    color = color,
+                    opacity = opacity,
+                    borderWidth = width,
+                )
+            }
+
+            RecognisedKind.ELLIPSE -> {
+                PdfAnnotation(
+                    id = 0,
+                    page = page,
+                    kind = AnnotationKind.ELLIPSE,
+                    rect = shape.rect,
+                    color = color,
+                    opacity = opacity,
+                    borderWidth = width,
+                )
+            }
+
+            RecognisedKind.STRIKE_THROUGH -> {
+                null
+            }
         }
     }
 

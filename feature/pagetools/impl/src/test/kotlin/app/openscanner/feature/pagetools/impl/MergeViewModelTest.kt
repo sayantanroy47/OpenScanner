@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.pagetools.impl
 
-import app.openscanner.core.common.OsError
 import androidx.lifecycle.SavedStateHandle
+import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.PdfOpenResult
@@ -27,7 +27,8 @@ class MergeViewModelTest {
             add(testDocument("a", "Alpha"))
             add(testDocument("b", "Beta"))
             add(testDocument("c", "Gamma"))
-            inspectAnswer = { _, password -> if (password == "locked-pw") PdfOpenResult.Opened(testInfo(4)) else PdfOpenResult.Opened(testInfo(2)) }
+            inspectAnswer =
+                { _, password -> if (password == "locked-pw") PdfOpenResult.Opened(testInfo(4)) else PdfOpenResult.Opened(testInfo(2)) }
         }
     }
 

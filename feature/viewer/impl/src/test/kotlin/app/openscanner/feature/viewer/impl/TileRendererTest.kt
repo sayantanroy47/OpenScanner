@@ -226,7 +226,12 @@ class TileRendererTest {
 
             override suspend fun renderTile(request: TileRequest): RenderedTile? {
                 attempts++
-                return if (attempts == 1) null else RenderedTile(request.width, request.height, ByteArray(request.width * request.height * 4))
+                return if (attempts ==
+                    1
+                )
+                    null
+                else
+                    RenderedTile(request.width, request.height, ByteArray(request.width * request.height * 4))
             }
         }
         val renderer = renderer(flaky, this) {}

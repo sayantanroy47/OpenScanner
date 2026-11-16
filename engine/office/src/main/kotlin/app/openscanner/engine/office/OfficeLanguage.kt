@@ -48,10 +48,14 @@ object OfficeLanguage {
         val dominant = counts.maxByOrNull { it.value }?.key ?: return null
         return when (dominant) {
             Character.UnicodeScript.LATIN, Character.UnicodeScript.COMMON, Character.UnicodeScript.INHERITED -> null
+
             // Japanese is written with kana beside its Han characters, Chinese with Han alone.
             Character.UnicodeScript.HAN -> if (kanaCount(counts) > 0) "ja" else "zh"
+
             Character.UnicodeScript.CYRILLIC -> cyrillicLanguage(text)
+
             Character.UnicodeScript.ARABIC -> arabicScriptLanguage(text)
+
             else -> SCRIPT_LANGUAGES[dominant]
         }
     }

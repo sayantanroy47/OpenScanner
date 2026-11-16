@@ -12,7 +12,6 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 /** Where a migration import is (FR-LIB-018). */
 enum class MigrationPhase {
@@ -143,22 +143,46 @@ class MigrationImportViewModel(
 
     fun onAction(action: MigrationImportAction) {
         when (action) {
-            is MigrationImportAction.PickedFolder -> scan { scanner.scanTree(action.uri) }
-            is MigrationImportAction.PickedZip -> scan { scanner.scanZip(action.uri) }
-            is MigrationImportAction.KeepInNewFolder -> mutable.update { it.copy(keepInNewFolder = action.keep) }
-            MigrationImportAction.Start -> start()
-            MigrationImportAction.IncludeImported -> mutable.update { current ->
-                val job = current.job
-                if (current.phase == MigrationPhase.SUMMARY && job != null) current.copy(job = job.includingImported()) else current
+            is MigrationImportAction.PickedFolder -> {
+                scan { scanner.scanTree(action.uri) }
             }
+
+            is MigrationImportAction.PickedZip -> {
+                scan { scanner.scanZip(action.uri) }
+            }
+
+            is MigrationImportAction.KeepInNewFolder -> {
+                mutable.update { it.copy(keepInNewFolder = action.keep) }
+            }
+
+            MigrationImportAction.Start -> {
+                start()
+            }
+
+            MigrationImportAction.IncludeImported -> {
+                mutable.update { current ->
+                    val job = current.job
+                    if (current.phase == MigrationPhase.SUMMARY && job != null) current.copy(job = job.includingImported()) else current
+                }
+            }
+
             MigrationImportAction.Reset -> {
                 watching?.cancel()
                 scheduler.forgetImport()
                 mutable.update { MigrationImportUiState() }
             }
-            MigrationImportAction.Resume -> resume()
-            MigrationImportAction.Discard -> discard()
-            MigrationImportAction.Stop -> stop()
+
+            MigrationImportAction.Resume -> {
+                resume()
+            }
+
+            MigrationImportAction.Discard -> {
+                discard()
+            }
+
+            MigrationImportAction.Stop -> {
+                stop()
+            }
         }
     }
 
@@ -263,10 +287,14 @@ class MigrationImportViewModel(
     private fun MigrationImportUiState.withProgress(progress: WorkProgress<MigrationOutcome>): MigrationImportUiState =
         when (progress) {
             WorkProgress.Queued -> copy(phase = MigrationPhase.RUNNING)
+
             is WorkProgress.Running -> copy(phase = MigrationPhase.RUNNING, done = progress.done, total = progress.total)
+
             is WorkProgress.Finished -> copy(phase = MigrationPhase.DONE, outcome = progress.outcome)
+
             // An import is stopped through its stop request, not by cancelling its work; a cancelled one ended without a result.
             WorkProgress.Failed, WorkProgress.Cancelled -> copy(phase = MigrationPhase.FAILED)
+
             is WorkProgress.Stopped -> copy(
                 phase = MigrationPhase.STOPPED,
                 stop = progress.reason,

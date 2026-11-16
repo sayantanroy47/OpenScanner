@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
-import app.openscanner.feature.sendto.api.DestinationPolicy
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.send.UploadQueueRepository
@@ -11,6 +10,7 @@ import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.feature.sendto.api.DestinationIds
+import app.openscanner.feature.sendto.api.DestinationPolicy
 import app.openscanner.feature.sendto.api.UploadDestination
 import app.openscanner.feature.sendto.api.UploadResult
 import kotlinx.coroutines.Dispatchers

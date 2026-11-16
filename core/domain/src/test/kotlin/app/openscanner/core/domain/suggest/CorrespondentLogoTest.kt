@@ -73,6 +73,7 @@ class CorrespondentLogoTest {
     }
 
     @Test
+    @Suppress("ktlint:standard:max-line-length")
     fun `the letterhead of a document is kept on its correspondent when that correspondent has none, so the next one is recognised`() = runTest {
         val doc = world.document(listOf(ocrLine("Hello", top = 0.5f)), title = "Scan 14:03")
         val acme = world.correspondents.ensure("Acme Ltd")!!

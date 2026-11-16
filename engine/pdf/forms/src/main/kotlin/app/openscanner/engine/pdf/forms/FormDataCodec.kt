@@ -3,8 +3,8 @@ package app.openscanner.engine.pdf.forms
 
 import org.w3c.dom.Element
 import org.w3c.dom.Node
-import java.io.ByteArrayOutputStream
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
@@ -81,7 +81,9 @@ object FdfFormat {
     /** The values a `/V` entry holds, and whether they are names; null for a value a form can not hold. */
     private fun valuesOf(value: PdfValue): Pair<List<String>, Boolean>? = when (value) {
         is PdfValue.Text -> listOf(pdfText(value.bytes)) to false
+
         is PdfValue.Name -> listOf(value.text) to true
+
         is PdfValue.Arr -> value.items.mapNotNull { item ->
             when (item) {
                 is PdfValue.Text -> pdfText(item.bytes)
@@ -403,8 +405,13 @@ internal class PdfSyntaxReader(private val data: ByteArray) {
                     out.write(code)
                 }
 
-                '\\'.code -> escape(out)
-                else -> out.write(code)
+                '\\'.code -> {
+                    escape(out)
+                }
+
+                else -> {
+                    out.write(code)
+                }
             }
         }
     }
@@ -414,13 +421,34 @@ internal class PdfSyntaxReader(private val data: ByteArray) {
         if (pos >= data.size) throw FormDataException("A string in the file is not closed")
         val code = byteAt(pos++)
         when (code) {
-            'n'.code -> out.write(10)
-            'r'.code -> out.write(13)
-            't'.code -> out.write(9)
-            'b'.code -> out.write(8)
-            'f'.code -> out.write(12)
-            10 -> Unit
-            13 -> if (byteAt(pos) == 10) pos++
+            'n'.code -> {
+                out.write(10)
+            }
+
+            'r'.code -> {
+                out.write(13)
+            }
+
+            't'.code -> {
+                out.write(9)
+            }
+
+            'b'.code -> {
+                out.write(8)
+            }
+
+            'f'.code -> {
+                out.write(12)
+            }
+
+            10 -> {
+                Unit
+            }
+
+            13 -> {
+                if (byteAt(pos) == 10) pos++
+            }
+
             in '0'.code..'7'.code -> {
                 var value = code - '0'.code
                 var digits = 1
@@ -431,7 +459,9 @@ internal class PdfSyntaxReader(private val data: ByteArray) {
                 out.write(value and 0xFF)
             }
 
-            else -> out.write(code)
+            else -> {
+                out.write(code)
+            }
         }
     }
 

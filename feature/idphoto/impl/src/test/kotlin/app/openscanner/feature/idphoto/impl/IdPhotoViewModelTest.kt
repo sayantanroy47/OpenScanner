@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.idphoto.impl
 
+import androidx.lifecycle.SavedStateHandle
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.idphoto.IdPhotoExporter
@@ -19,7 +20,6 @@ import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.imaging.PixelCodec
-import androidx.lifecycle.SavedStateHandle
 import app.openscanner.engine.imaging.PixelImage
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers

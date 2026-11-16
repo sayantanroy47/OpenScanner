@@ -51,10 +51,10 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -76,13 +76,13 @@ import app.openscanner.engine.pdf.annot.PdfLineEnding
 import app.openscanner.engine.pdf.annot.PdfPoint
 import app.openscanner.engine.pdf.annot.PdfQuad
 import app.openscanner.engine.pdf.viewer.PdfRect
-import app.openscanner.feature.viewer.impl.R as ViewerR
+import kotlinx.coroutines.CoroutineScope
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlinx.coroutines.CoroutineScope
+import app.openscanner.feature.viewer.impl.R as ViewerR
 
 /**
  * Maps a pointer to the page it is on and where, in page points. Null when it is not over a page. A trimmed page is laid out from the
@@ -290,48 +290,48 @@ internal fun AnnotateOverlay(
                     }
                 },
         ) {
-        val layout = latest.layout ?: return@Canvas
-        if (!latest.annotate.active) return@Canvas
-        val annotate = latest.annotate
-        val scale = layout.pixelsPerPoint
-        // The gesture in progress, or the one just released while the page is drawn again from the file.
-        val draft = annotate.draft ?: annotate.settling
-        val selection = annotate.selection
-        val inkOnWet = wet.active && annotate.draft is AnnotateDraft.Ink
+            val layout = latest.layout ?: return@Canvas
+            if (!latest.annotate.active) return@Canvas
+            val annotate = latest.annotate
+            val scale = layout.pixelsPerPoint
+            // The gesture in progress, or the one just released while the page is drawn again from the file.
+            val draft = annotate.draft ?: annotate.settling
+            val selection = annotate.selection
+            val inkOnWet = wet.active && annotate.draft is AnnotateDraft.Ink
 
-        // Every link on the pages in view is outlined, so a link added in annotate mode can be seen and found again (FR-ANN-013).
-        // The selected link keeps the selection's own outline and handle, drawn below.
-        for (link in annotate.links) {
-            if (selection != null && link.page == selection.page && link.id == selection.id) continue
-            val frame = frameOf(latest, link.page) ?: continue
-            drawLinkArea(latest, frame, link.rect, accent)
-        }
+            // Every link on the pages in view is outlined, so a link added in annotate mode can be seen and found again (FR-ANN-013).
+            // The selected link keeps the selection's own outline and handle, drawn below.
+            for (link in annotate.links) {
+                if (selection != null && link.page == selection.page && link.id == selection.id) continue
+                val frame = frameOf(latest, link.page) ?: continue
+                drawLinkArea(latest, frame, link.rect, accent)
+            }
 
-        if (draft != null && !inkOnWet) drawDraft(latest, draft, scale)
+            if (draft != null && !inkOnWet) drawDraft(latest, draft, scale)
 
-        if (selection != null && draft !is AnnotateDraft.Moving && draft !is AnnotateDraft.Resizing) {
-            val frame = frameOf(latest, selection.page)
-            if (frame != null) {
-                val box = AnnotateGeometry.boundsOf(selection)
-                drawOutline(latest, frame, box, accent)
-                if (selection.kind in AnnotateTool.RESIZABLE_KINDS) drawHandle(latest, frame, selection.rect, accent)
+            if (selection != null && draft !is AnnotateDraft.Moving && draft !is AnnotateDraft.Resizing) {
+                val frame = frameOf(latest, selection.page)
+                if (frame != null) {
+                    val box = AnnotateGeometry.boundsOf(selection)
+                    drawOutline(latest, frame, box, accent)
+                    if (selection.kind in AnnotateTool.RESIZABLE_KINDS) drawHandle(latest, frame, selection.rect, accent)
+                }
             }
-        }
-        if (draft is AnnotateDraft.Moving) {
-            val frame = frameOf(latest, draft.page)
-            if (frame != null) {
-                val box = AnnotateGeometry.boundsOf(draft.annotation)
-                val moved = PdfRect(box.left + draft.dx, box.top + draft.dy, box.right + draft.dx, box.bottom + draft.dy)
-                drawOutline(latest, frame, moved, accent)
+            if (draft is AnnotateDraft.Moving) {
+                val frame = frameOf(latest, draft.page)
+                if (frame != null) {
+                    val box = AnnotateGeometry.boundsOf(draft.annotation)
+                    val moved = PdfRect(box.left + draft.dx, box.top + draft.dy, box.right + draft.dx, box.bottom + draft.dy)
+                    drawOutline(latest, frame, moved, accent)
+                }
             }
-        }
-        if (draft is AnnotateDraft.Resizing) {
-            val frame = frameOf(latest, draft.page)
-            if (frame != null) {
-                drawOutline(latest, frame, draft.rect, accent)
-                drawHandle(latest, frame, draft.rect, accent)
+            if (draft is AnnotateDraft.Resizing) {
+                val frame = frameOf(latest, draft.page)
+                if (frame != null) {
+                    drawOutline(latest, frame, draft.rect, accent)
+                    drawHandle(latest, frame, draft.rect, accent)
+                }
             }
-        }
         }
     }
 }
@@ -373,13 +373,23 @@ private fun DrawScope.drawDraft(state: PdfViewerState, draft: AnnotateDraft, sca
                 style = Stroke(width = draft.width * scale, cap = StrokeCap.Round, join = StrokeJoin.Round),
             )
         }
-        is AnnotateDraft.Shape -> drawShape(state, frame, draft, scale)
+
+        is AnnotateDraft.Shape -> {
+            drawShape(state, frame, draft, scale)
+        }
+
         is AnnotateDraft.Markup -> {
             val color = state.annotate.color.toColor()
             draft.quads.forEach { quad -> drawMarkup(state, frame, draft.kind, quad, color) }
         }
-        is AnnotateDraft.Poly -> drawPoly(state, frame, draft, scale)
-        is AnnotateDraft.Moving, is AnnotateDraft.Resizing -> Unit
+
+        is AnnotateDraft.Poly -> {
+            drawPoly(state, frame, draft, scale)
+        }
+
+        is AnnotateDraft.Moving, is AnnotateDraft.Resizing -> {
+            Unit
+        }
     }
 }
 
@@ -419,6 +429,7 @@ private fun DrawScope.drawShape(
                 style = Stroke(width = width, pathEffect = dash),
             )
         }
+
         AnnotationKind.ELLIPSE -> {
             val left = minOf(from.x, to.x)
             val top = minOf(from.y, to.y)
@@ -429,6 +440,7 @@ private fun DrawScope.drawShape(
                 style = Stroke(width = width, pathEffect = dash),
             )
         }
+
         AnnotationKind.LINE -> {
             drawLine(color = color, start = from, end = to, strokeWidth = width, cap = StrokeCap.Round, pathEffect = dash)
             // The ends are the ones the line is written with, so the preview shows what is saved: the finish at the tip,
@@ -436,6 +448,7 @@ private fun DrawScope.drawShape(
             if (state.annotate.lineEnd == PdfLineEnding.OPEN_ARROW) drawArrowHead(from, to, color, width)
             if (state.annotate.lineStart == PdfLineEnding.OPEN_ARROW) drawArrowHead(to, from, color, width)
         }
+
         AnnotationKind.FREE_TEXT -> {
             val left = minOf(from.x, to.x)
             val top = minOf(from.y, to.y)
@@ -446,7 +459,10 @@ private fun DrawScope.drawShape(
                 style = Stroke(width = DRAFT_STROKE_PX),
             )
         }
-        else -> Unit
+
+        else -> {
+            Unit
+        }
     }
 }
 
@@ -498,12 +514,17 @@ private fun DrawScope.drawMarkup(
             // The highlight is drawn at the opacity the person chose, as it is stored, not at the tool's default (A7b-013).
             drawPath(path = path, color = color.copy(alpha = state.annotate.opacity))
         }
-        AnnotationKind.UNDERLINE -> drawLine(color, ll, lr, strokeWidth = DRAFT_STROKE_PX)
+
+        AnnotationKind.UNDERLINE -> {
+            drawLine(color, ll, lr, strokeWidth = DRAFT_STROKE_PX)
+        }
+
         AnnotationKind.STRIKE_OUT -> {
             val mid = Offset((ll.x + ul.x) / 2f, (ll.y + ul.y) / 2f)
             val midRight = Offset((lr.x + ur.x) / 2f, (lr.y + ur.y) / 2f)
             drawLine(color, mid, midRight, strokeWidth = DRAFT_STROKE_PX)
         }
+
         AnnotationKind.SQUIGGLY -> {
             val step = (height / 4f).coerceAtLeast(2f)
             val path = Path()
@@ -517,7 +538,10 @@ private fun DrawScope.drawMarkup(
             }
             drawPath(path = path, color = color, style = Stroke(width = DRAFT_STROKE_PX))
         }
-        else -> Unit
+
+        else -> {
+            Unit
+        }
     }
 }
 
@@ -616,141 +640,141 @@ internal fun AnnotateToolbar(
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
             // The rows above the controls scroll within a limited height, so the bar stays usable on a small phone.
             Column(modifier = Modifier.fillMaxWidth().heightIn(max = TOOLBAR_SCROLL_MAX).verticalScroll(rememberScrollState())) {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // First in the row, where it is seen: at the end of the tools it was off the screen (D3-017).
-                OsChip(
-                    text = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_finger),
-                    selected = ui.fingerDraws,
-                    onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.ToggleFingerDraws)) },
-                    modifier = Modifier.padding(end = 6.dp),
-                )
-                for (tool in AnnotateTool.entries) {
-                    OsChip(
-                        text = stringResource(toolLabel(tool)),
-                        selected = ui.tool == tool,
-                        onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.SelectTool(tool))) },
-                        modifier = Modifier.padding(end = 6.dp),
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ui.recent.colors.forEachIndexed { index, color ->
-                    ColourSwatch(
-                        color = color,
-                        selected = color == ui.color,
-                        index = index + 1,
-                        onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.SetColor(color))) },
-                    )
-                }
-                ui.recent.widths.forEach { width ->
-                    WidthDot(
-                        width = width,
-                        selected = width == ui.width,
-                        label = stringResource(widthLabel(width)),
-                        onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.SetWidth(width))) },
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OPACITY_STEPS.forEach { value ->
-                    OsChip(
-                        text = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_opacity, (value * 100).toInt()),
-                        selected = abs(ui.opacity - value) < OPACITY_EPSILON,
-                        onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.SetOpacity(value))) },
-                        modifier = Modifier.padding(end = 6.dp),
-                    )
-                }
-            }
-            if (showsLineEnds(ui.tool, ui.selection?.kind)) {
-                AnnotateLineEndRows(lineStart = ui.lineStart, lineEnd = ui.lineEnd, onAction = onAction)
-            }
-            if (showsDashed(ui.tool, ui.selection?.kind)) {
-                AnnotateDashedChip(dashed = ui.dashed, onAction = onAction)
-            }
-            if (ui.tool.isClosedShape) {
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // First in the row, where it is seen: at the end of the tools it was off the screen (D3-017).
                     OsChip(
-                        text = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_no_fill),
-                        selected = ui.fill == null,
-                        onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.SetFill(null))) },
+                        text = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_finger),
+                        selected = ui.fingerDraws,
+                        onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.ToggleFingerDraws)) },
                         modifier = Modifier.padding(end = 6.dp),
                     )
-                    ui.recent.colors.forEachIndexed { index, color ->
-                        ColourSwatch(
-                            color = color,
-                            selected = color == ui.fill,
-                            index = index + 1,
-                            onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.SetFill(color))) },
+                    for (tool in AnnotateTool.entries) {
+                        OsChip(
+                            text = stringResource(toolLabel(tool)),
+                            selected = ui.tool == tool,
+                            onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.SelectTool(tool))) },
+                            modifier = Modifier.padding(end = 6.dp),
                         )
                     }
                 }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OsIconButton(
-                    icon = OsIcons.Pin,
-                    contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_save_favourite),
-                    onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.SaveFavourite)) },
-                )
-                ui.recent.favourites.forEachIndexed { index, preset ->
-                    OsChip(
-                        text = stringResource(toolLabel(preset.tool)),
-                        selected = false,
-                        onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.UseFavourite(index))) },
-                        modifier = Modifier.padding(end = 4.dp),
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ui.recent.colors.forEachIndexed { index, color ->
+                        ColourSwatch(
+                            color = color,
+                            selected = color == ui.color,
+                            index = index + 1,
+                            onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.SetColor(color))) },
+                        )
+                    }
+                    ui.recent.widths.forEach { width ->
+                        WidthDot(
+                            width = width,
+                            selected = width == ui.width,
+                            label = stringResource(widthLabel(width)),
+                            onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.SetWidth(width))) },
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OPACITY_STEPS.forEach { value ->
+                        OsChip(
+                            text = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_opacity, (value * 100).toInt()),
+                            selected = abs(ui.opacity - value) < OPACITY_EPSILON,
+                            onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.SetOpacity(value))) },
+                            modifier = Modifier.padding(end = 6.dp),
+                        )
+                    }
+                }
+                if (showsLineEnds(ui.tool, ui.selection?.kind)) {
+                    AnnotateLineEndRows(lineStart = ui.lineStart, lineEnd = ui.lineEnd, onAction = onAction)
+                }
+                if (showsDashed(ui.tool, ui.selection?.kind)) {
+                    AnnotateDashedChip(dashed = ui.dashed, onAction = onAction)
+                }
+                if (ui.tool.isClosedShape) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OsChip(
+                            text = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_no_fill),
+                            selected = ui.fill == null,
+                            onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.SetFill(null))) },
+                            modifier = Modifier.padding(end = 6.dp),
+                        )
+                        ui.recent.colors.forEachIndexed { index, color ->
+                            ColourSwatch(
+                                color = color,
+                                selected = color == ui.fill,
+                                index = index + 1,
+                                onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.SetFill(color))) },
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     OsIconButton(
-                        icon = OsIcons.Remove,
-                        contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_remove_favourite, index + 1),
-                        onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.RemoveFavourite(index))) },
+                        icon = OsIcons.Pin,
+                        contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_save_favourite),
+                        onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.SaveFavourite)) },
+                    )
+                    ui.recent.favourites.forEachIndexed { index, preset ->
+                        OsChip(
+                            text = stringResource(toolLabel(preset.tool)),
+                            selected = false,
+                            onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.UseFavourite(index))) },
+                            modifier = Modifier.padding(end = 4.dp),
+                        )
+                        OsIconButton(
+                            icon = OsIcons.Remove,
+                            contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_remove_favourite, index + 1),
+                            onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.RemoveFavourite(index))) },
+                        )
+                    }
+                }
+                if (ui.tool == AnnotateTool.IMAGE) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OsChip(
+                            text = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_choose_picture),
+                            selected = ui.picture != null,
+                            onClick = onPickImage,
+                        )
+                    }
+                }
+                if (ui.tool == AnnotateTool.STAMP) {
+                    AnnotateStampChooser(stamp = ui.stamp, onAction = onAction)
+                }
+                if (ui.tool == AnnotateTool.VOICE) {
+                    Text(
+                        text = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_voice_hint),
+                        style = AppType.pageCounter,
+                        color = OsTheme.colors.inkMuted,
+                        modifier = Modifier.padding(vertical = 6.dp),
                     )
                 }
-            }
-            if (ui.tool == AnnotateTool.IMAGE) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OsChip(
-                        text = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_choose_picture),
-                        selected = ui.picture != null,
-                        onClick = onPickImage,
+                // A voice comment selected on the page can be played back here (FR-ANN-010).
+                ui.selection?.takeIf { it.kind == AnnotationKind.FILE_ATTACHMENT }?.attachment?.let { attachment ->
+                    AnnotateVoicePlayback(attachment = attachment)
+                }
+                if (ui.draft is AnnotateDraft.Poly) {
+                    OsTextButton(
+                        text = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_finish),
+                        color = OsTheme.colors.accent,
+                        onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.FinishShape)) },
                     )
                 }
-            }
-            if (ui.tool == AnnotateTool.STAMP) {
-                AnnotateStampChooser(stamp = ui.stamp, onAction = onAction)
-            }
-            if (ui.tool == AnnotateTool.VOICE) {
-                Text(
-                    text = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_voice_hint),
-                    style = AppType.pageCounter,
-                    color = OsTheme.colors.inkMuted,
-                    modifier = Modifier.padding(vertical = 6.dp),
-                )
-            }
-            // A voice comment selected on the page can be played back here (FR-ANN-010).
-            ui.selection?.takeIf { it.kind == AnnotationKind.FILE_ATTACHMENT }?.attachment?.let { attachment ->
-                AnnotateVoicePlayback(attachment = attachment)
-            }
-            if (ui.draft is AnnotateDraft.Poly) {
-                OsTextButton(
-                    text = stringResource(ViewerR.string.os_feature_viewer_impl_annotate_finish),
-                    color = OsTheme.colors.accent,
-                    onClick = { onAction(PdfViewerAction.Annotate(AnnotateAction.FinishShape)) },
-                )
-            }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -851,26 +875,81 @@ internal fun AnnotateMessageBar(
 ) {
     val text = stringResource(
         when (message) {
-            AnnotateMessage.SAVED -> ViewerR.string.os_feature_viewer_impl_annotate_message_saved
-            AnnotateMessage.SAVE_FAILED -> ViewerR.string.os_feature_viewer_impl_annotate_message_save_failed
-            AnnotateMessage.WRITE_REFUSED -> ViewerR.string.os_feature_viewer_impl_annotate_message_refused
-            AnnotateMessage.NOTHING_TO_SAVE -> ViewerR.string.os_feature_viewer_impl_annotate_message_nothing
-            AnnotateMessage.STAMP_NOT_REMOVABLE -> ViewerR.string.os_feature_viewer_impl_annotate_message_stamp_kept
-            AnnotateMessage.LINK_ADDRESS_INVALID -> ViewerR.string.os_feature_viewer_impl_annotate_link_invalid
-            AnnotateMessage.COMMENT_SCRIPT_NOT_DRAWABLE -> ViewerR.string.os_feature_viewer_impl_annotate_script_not_drawable
-            AnnotateMessage.PICTURE_UNREADABLE -> ViewerR.string.os_feature_viewer_impl_annotate_message_picture
-            AnnotateMessage.NO_LINKS_FOUND -> ViewerR.string.os_feature_viewer_impl_annotate_message_no_links
-            AnnotateMessage.NOTHING_TO_REMOVE ->
+            AnnotateMessage.SAVED -> {
+                ViewerR.string.os_feature_viewer_impl_annotate_message_saved
+            }
+
+            AnnotateMessage.SAVE_FAILED -> {
+                ViewerR.string.os_feature_viewer_impl_annotate_message_save_failed
+            }
+
+            AnnotateMessage.WRITE_REFUSED -> {
+                ViewerR.string.os_feature_viewer_impl_annotate_message_refused
+            }
+
+            AnnotateMessage.NOTHING_TO_SAVE -> {
+                ViewerR.string.os_feature_viewer_impl_annotate_message_nothing
+            }
+
+            AnnotateMessage.STAMP_NOT_REMOVABLE -> {
+                ViewerR.string.os_feature_viewer_impl_annotate_message_stamp_kept
+            }
+
+            AnnotateMessage.LINK_ADDRESS_INVALID -> {
+                ViewerR.string.os_feature_viewer_impl_annotate_link_invalid
+            }
+
+            AnnotateMessage.COMMENT_SCRIPT_NOT_DRAWABLE -> {
+                ViewerR.string.os_feature_viewer_impl_annotate_script_not_drawable
+            }
+
+            AnnotateMessage.PICTURE_UNREADABLE -> {
+                ViewerR.string.os_feature_viewer_impl_annotate_message_picture
+            }
+
+            AnnotateMessage.NO_LINKS_FOUND -> {
+                ViewerR.string.os_feature_viewer_impl_annotate_message_no_links
+            }
+
+            AnnotateMessage.NOTHING_TO_REMOVE -> {
                 ViewerR.string.os_feature_viewer_impl_annotate_message_nothing_to_remove
-            AnnotateMessage.SOME_KEPT -> ViewerR.string.os_feature_viewer_impl_annotate_message_some_kept
-            AnnotateMessage.IMPORT_EMPTY -> ViewerR.string.os_feature_viewer_impl_annotate_message_import_empty
-            AnnotateMessage.IMPORTED -> ViewerR.string.os_feature_viewer_impl_annotate_message_imported
-            AnnotateMessage.IMPORTED_PARTLY -> ViewerR.string.os_feature_viewer_impl_annotate_message_imported_partly
-            AnnotateMessage.FLATTENED -> ViewerR.string.os_feature_viewer_impl_annotate_message_flattened
-            AnnotateMessage.FLATTEN_REFUSED -> ViewerR.string.os_feature_viewer_impl_annotate_message_flatten_refused
-            AnnotateMessage.VOICE_EMPTY -> ViewerR.string.os_feature_viewer_impl_annotate_message_voice_empty
-            AnnotateMessage.NO_TEXT_TO_MARK -> ViewerR.string.os_feature_viewer_impl_annotate_message_no_text
-            AnnotateMessage.NOTHING_TO_FLATTEN -> ViewerR.string.os_feature_viewer_impl_annotate_message_nothing_to_flatten
+            }
+
+            AnnotateMessage.SOME_KEPT -> {
+                ViewerR.string.os_feature_viewer_impl_annotate_message_some_kept
+            }
+
+            AnnotateMessage.IMPORT_EMPTY -> {
+                ViewerR.string.os_feature_viewer_impl_annotate_message_import_empty
+            }
+
+            AnnotateMessage.IMPORTED -> {
+                ViewerR.string.os_feature_viewer_impl_annotate_message_imported
+            }
+
+            AnnotateMessage.IMPORTED_PARTLY -> {
+                ViewerR.string.os_feature_viewer_impl_annotate_message_imported_partly
+            }
+
+            AnnotateMessage.FLATTENED -> {
+                ViewerR.string.os_feature_viewer_impl_annotate_message_flattened
+            }
+
+            AnnotateMessage.FLATTEN_REFUSED -> {
+                ViewerR.string.os_feature_viewer_impl_annotate_message_flatten_refused
+            }
+
+            AnnotateMessage.VOICE_EMPTY -> {
+                ViewerR.string.os_feature_viewer_impl_annotate_message_voice_empty
+            }
+
+            AnnotateMessage.NO_TEXT_TO_MARK -> {
+                ViewerR.string.os_feature_viewer_impl_annotate_message_no_text
+            }
+
+            AnnotateMessage.NOTHING_TO_FLATTEN -> {
+                ViewerR.string.os_feature_viewer_impl_annotate_message_nothing_to_flatten
+            }
         },
     )
     GlassSurface(
@@ -974,23 +1053,37 @@ private fun widthLabel(width: Float): Int {
 internal fun kindLabel(annotation: PdfAnnotation): String = stringResource(
     when (annotation.kind) {
         AnnotationKind.NOTE -> ViewerR.string.os_feature_viewer_impl_annotate_kind_note
+
         AnnotationKind.FREE_TEXT -> ViewerR.string.os_feature_viewer_impl_annotate_kind_text
+
         AnnotationKind.LINE -> if (annotation.lineEnding == PdfLineEnding.NONE) {
             ViewerR.string.os_feature_viewer_impl_annotate_kind_line
         } else {
             ViewerR.string.os_feature_viewer_impl_annotate_kind_arrow
         }
+
         AnnotationKind.RECTANGLE -> ViewerR.string.os_feature_viewer_impl_annotate_kind_box
+
         AnnotationKind.ELLIPSE -> ViewerR.string.os_feature_viewer_impl_annotate_kind_oval
+
         AnnotationKind.HIGHLIGHT -> ViewerR.string.os_feature_viewer_impl_annotate_kind_highlight
+
         AnnotationKind.UNDERLINE -> ViewerR.string.os_feature_viewer_impl_annotate_kind_underline
+
         AnnotationKind.STRIKE_OUT -> ViewerR.string.os_feature_viewer_impl_annotate_kind_strike
+
         AnnotationKind.SQUIGGLY -> ViewerR.string.os_feature_viewer_impl_annotate_kind_squiggly
+
         AnnotationKind.INK -> ViewerR.string.os_feature_viewer_impl_annotate_kind_ink
+
         AnnotationKind.POLYGON -> ViewerR.string.os_feature_viewer_impl_annotate_kind_polygon
+
         AnnotationKind.POLYLINE -> ViewerR.string.os_feature_viewer_impl_annotate_kind_polyline
+
         AnnotationKind.STAMP -> ViewerR.string.os_feature_viewer_impl_annotate_kind_picture
+
         AnnotationKind.LINK -> ViewerR.string.os_feature_viewer_impl_annotate_kind_link
+
         AnnotationKind.FILE_ATTACHMENT -> ViewerR.string.os_feature_viewer_impl_annotate_kind_voice
     },
 )

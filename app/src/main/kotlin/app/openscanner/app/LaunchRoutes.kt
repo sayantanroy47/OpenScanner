@@ -92,9 +92,13 @@ object LaunchRoutes {
             if (document == null || isLive(document)) route else route.copy(documentId = null)
         }
 
-        is DocumentRoute -> if (isLive(route.documentId)) route else LibraryRoute
+        is DocumentRoute -> {
+            if (isLive(route.documentId)) route else LibraryRoute
+        }
 
-        else -> route
+        else -> {
+            route
+        }
     }
 
     /**

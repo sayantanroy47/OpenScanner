@@ -178,7 +178,12 @@ class ColourCopyStep(private val documents: RuleDocuments) : CopyDocumentStep(Au
 @Inject
 class PinCopyStep(private val documents: RuleDocuments) : CopyDocumentStep(AutomationStepTypes.PIN) {
     override fun validate(params: JsonObject): String? =
-        if (params["pinned"] != null && (params["pinned"] as? JsonPrimitive)?.booleanOrNull == null) "pinned must be true or false" else null
+        if (params["pinned"] != null &&
+            (params["pinned"] as? JsonPrimitive)?.booleanOrNull == null
+        )
+            "pinned must be true or false"
+        else
+            null
 
     override suspend fun act(copy: DocumentId, step: AutomationStep): StepOutcome {
         documents.setPinned(copy, (step as? AutomationStep.SetPinned)?.pinned ?: true)

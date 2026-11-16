@@ -223,6 +223,7 @@ object OutlineRescue {
                 val i = strong.indexOf(true)
                 made += stops(look, quad, (i + 1) % 4, (i + 2) % 4, i, (i + 3) % 4, FAN_TURN, reach)
             }
+
             2 -> {
                 if (strong[0] == strong[2]) {
                     val first = strong.indexOf(false)
@@ -248,6 +249,7 @@ object OutlineRescue {
                     }
                 }
             }
+
             else -> {
                 val side = strong.indexOf(false)
                 made += stops(look, quad, (side + 3) % 4, side, (side + 2) % 4, (side + 1) % 4, SLIDE_TURN, reach)
@@ -396,7 +398,10 @@ object OutlineRescue {
             val turn = ax * by - ay * bx
             if (abs(turn) < 1e-6f) return false
             val s = if (turn > 0f) 1 else -1
-            if (sign == 0) sign = s else if (s != sign) return false
+            if (sign == 0)
+                sign = s
+            else if (s != sign)
+                return false
         }
         if (area(quad) < MIN_AREA * width * height) return false
         for (i in 0 until 4) {
@@ -447,7 +452,10 @@ object OutlineRescue {
         init {
             for (i in 0 until width * height) {
                 val c = colour.argb[i]
-                val lab = lab(c shr StillColour.RED and StillColour.BYTE, c shr StillColour.GREEN and StillColour.BYTE, c and StillColour.BYTE)
+                val lab = lab(
+                    c shr StillColour.RED and StillColour.BYTE, c shr StillColour.GREEN and StillColour.BYTE,
+                    c and StillColour.BYTE,
+                )
                 l[i] = lab[0]
                 a[i] = lab[1]
                 b[i] = lab[2]

@@ -124,15 +124,25 @@ class ImagesToPdfViewModel
         fun onAction(action: ImagesToPdfAction) {
             when (action) {
                 is ImagesToPdfAction.Picked -> pick(action.uris)
+
                 is ImagesToPdfAction.Move -> edit { it.moved(action.index, action.step) }
+
                 is ImagesToPdfAction.Remove -> remove(action.index)
+
                 ImagesToPdfAction.UndoRemove -> undoRemove()
+
                 is ImagesToPdfAction.SetPageSize -> options { it.copy(pageSize = action.size) }
+
                 is ImagesToPdfAction.SetOrientation -> options { it.copy(orientation = action.orientation) }
+
                 is ImagesToPdfAction.SetMargin -> options { it.copy(margin = action.margin) }
+
                 is ImagesToPdfAction.SetQuality -> options { it.copy(quality = action.quality) }
+
                 ImagesToPdfAction.Create -> create()
+
                 ImagesToPdfAction.Stop -> stop()
+
                 // A finished PDF took its pictures with it (their copies were deleted once it was queued), so the plan starts empty
                 // again rather than listing pictures whose files are gone, which a second "Make PDF" would then skip as unreadable.
                 ImagesToPdfAction.Reset -> state.update {

@@ -97,7 +97,9 @@ class LearningSimulationTest {
     fun `forgetting a filing takes away what it taught, so the answer can change back`() = runTest {
         val words = vocabulary.getValue("Tax")
         repeat(3) { index -> world.classifier.learn(DocumentId("tax-$index"), SuggestionKinds.FOLDER, "Tax", words) }
-        repeat(3) { index -> world.classifier.learn(DocumentId("med-$index"), SuggestionKinds.FOLDER, "Medical", vocabulary.getValue("Medical")) }
+        repeat(3) { index ->
+            world.classifier.learn(DocumentId("med-$index"), SuggestionKinds.FOLDER, "Medical", vocabulary.getValue("Medical"))
+        }
         assertThat(world.classifier.model(SuggestionKinds.FOLDER).predict(words)?.label).isEqualTo("Tax")
         repeat(3) { index -> world.classifier.forget(DocumentId("tax-$index"), SuggestionKinds.FOLDER) }
         assertThat(world.classifier.model(SuggestionKinds.FOLDER).labels).containsExactly("Medical")

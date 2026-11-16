@@ -93,10 +93,6 @@ import app.openscanner.feature.viewer.api.AndroidSpeaker
 import app.openscanner.feature.viewer.api.ReadAloudController
 import app.openscanner.feature.viewer.api.ReadAloudStatus
 import app.openscanner.feature.viewer.api.ReadAloudUi
-import app.openscanner.feature.viewer.impl.R as ViewerR
-import java.io.ByteArrayOutputStream
-import java.io.IOException
-import java.io.InputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -104,8 +100,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
 import kotlin.math.abs
 import kotlin.math.min
+import app.openscanner.feature.viewer.impl.R as ViewerR
 
 /** The tools the viewer offers from its tools sheet (M4 phase 4.4). */
 enum class ViewerProTool {
@@ -338,6 +338,7 @@ private fun ToolSheet(
             Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 when (tool) {
                     ViewerProTool.REFLOW -> ReflowTool(ui = ui, tools = tools)
+
                     ViewerProTool.TABLES -> TablesTool(
                         ui = ui,
                         tools = tools,
@@ -349,14 +350,19 @@ private fun ToolSheet(
                             }
                         },
                     )
+
                     ViewerProTool.LAYERS -> LayersTool(layers = state.layers, onAction = onAction)
+
                     ViewerProTool.ATTACHMENTS -> AttachmentsTool(
                         ui = ui,
                         tools = tools,
                         onChanged = { onAction(PdfViewerAction.DocumentChanged) },
                     )
+
                     ViewerProTool.INSPECTOR -> InspectorTool(ui = ui, documentTitle = state.title)
+
                     ViewerProTool.SEARCH -> Unit
+
                     ViewerProTool.TRIM -> TrimTool(trim = state.trimMargins, onAction = onAction)
                 }
             }
@@ -495,11 +501,13 @@ private fun ReadAloudBar(speech: ReadAloudController?, speaking: ReadAloudUi, re
                     onClick = { speech?.pause() },
                     enabled = ready,
                 )
+
                 ReadAloudStatus.PAUSED -> OsSecondaryButton(
                     text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_resume),
                     onClick = { speech?.resume() },
                     enabled = ready,
                 )
+
                 else -> OsSecondaryButton(
                     text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_read_play),
                     // The reflow items are one per block, in the same order, so the first visible item is the block the
@@ -593,17 +601,21 @@ private fun TablesTool(ui: ViewerToolsUi, tools: ViewerToolsViewModel, onReadPag
                 style = BODY_STYLE,
                 color = OsTheme.colors.inkMuted,
             )
+
             ui.tableFailed -> Text(
                 text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_failed),
                 style = BODY_STYLE,
                 color = OsTheme.colors.inkMuted,
             )
+
             table == null -> Unit
+
             table.isEmpty -> Text(
                 text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_empty),
                 style = BODY_STYLE,
                 color = OsTheme.colors.inkMuted,
             )
+
             else -> TableSummary(
                 table = table,
                 page = ui.tablePage,
@@ -1037,16 +1049,19 @@ private fun ColumnScope.SearchTool(ui: ViewerToolsUi, tools: ViewerToolsViewMode
             style = BODY_STYLE,
             color = OsTheme.colors.inkMuted,
         )
+
         regex.running -> Text(
             text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_running),
             style = BODY_STYLE,
             color = OsTheme.colors.inkMuted,
         )
+
         regex.stopped -> Text(
             text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_stopped),
             style = BODY_STYLE,
             color = OsTheme.colors.inkMuted,
         )
+
         regex.hits.isEmpty() && regex.pattern.isNotBlank() -> Text(
             text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_search_none),
             style = BODY_STYLE,

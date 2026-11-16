@@ -88,22 +88,22 @@ class SemanticIndex(
      */
     suspend fun topK(query: FloatArray, k: Int, accept: (documentId: String) -> Boolean = { true }): List<VectorHit> =
         withContext(dispatchers.io) {
-        require(query.size == dimension) { "query has ${query.size} values, the index holds $dimension" }
-        if (!aiAllowed()) return@withContext emptyList()
-        lock.withLock {
-            val embedded = dao.embeddedCount(model)
-            val current = built
-            val index = if (current != null && builtFrom == embedded) {
-                current
-            } else {
-                build(embedded).also {
-                    built = it
-                    builtFrom = embedded
+            require(query.size == dimension) { "query has ${query.size} values, the index holds $dimension" }
+            if (!aiAllowed()) return@withContext emptyList()
+            lock.withLock {
+                val embedded = dao.embeddedCount(model)
+                val current = built
+                val index = if (current != null && builtFrom == embedded) {
+                    current
+                } else {
+                    build(embedded).also {
+                        built = it
+                        builtFrom = embedded
+                    }
                 }
+                index.topK(query, k, accept)
             }
-            index.topK(query, k, accept)
         }
-    }
 
     /** Reads every embedded chunk of [model] into a fresh matrix, in batches so the rows never sit in memory twice. */
     private suspend fun build(expected: Int): VectorIndex {

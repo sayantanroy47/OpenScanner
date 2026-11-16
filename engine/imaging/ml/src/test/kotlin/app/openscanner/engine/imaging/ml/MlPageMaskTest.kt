@@ -178,4 +178,3 @@ class MlPageMaskTest {
         assertThat(ml.stillSpread(Quad.FULL)).isNull()
     }
 }
-

@@ -2,8 +2,8 @@
 package app.openscanner.engine.office
 
 import app.openscanner.engine.ocr.layout.BlockKind
-import app.openscanner.engine.ocr.layout.PageLayout
 import app.openscanner.engine.ocr.layout.LayoutSegment
+import app.openscanner.engine.ocr.layout.PageLayout
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -69,10 +69,12 @@ class OfficeSheetsTest {
 
     @Test
     fun a_document_with_no_table_is_a_single_text_sheet() {
-        val withoutTable = OfficeSheets.of(Fixtures.document().let { document ->
-            // The fixture's first page has a table; the second page has only text.
-            OfficeDocument(title = "Appendix", pages = listOf(document.pages[1]), created = Fixtures.CREATED)
-        })
+        val withoutTable = OfficeSheets.of(
+            Fixtures.document().let { document ->
+                // The fixture's first page has a table; the second page has only text.
+                OfficeDocument(title = "Appendix", pages = listOf(document.pages[1]), created = Fixtures.CREATED)
+            },
+        )
 
         assertThat(withoutTable.map { it.name }).containsExactly(OfficeSheets.TEXT_SHEET)
         assertThat(withoutTable.single().rows).containsExactly(listOf(Cell.Text("Appendix")), listOf(Cell.Text("Appendix text.")))

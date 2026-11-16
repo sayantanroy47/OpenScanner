@@ -12,8 +12,8 @@ import app.openscanner.engine.pdf.PdfCompositionSource
 import app.openscanner.engine.pdf.PdfCropRegion
 import app.openscanner.engine.pdf.PdfInfo
 import app.openscanner.engine.pdf.PdfPageInfo
-import app.openscanner.engine.pdf.PdfPlacement
 import app.openscanner.engine.pdf.PdfPiece
+import app.openscanner.engine.pdf.PdfPlacement
 import app.openscanner.engine.pdf.PdfSource
 import app.openscanner.engine.pdf.PdfSourcePage
 
@@ -47,7 +47,9 @@ sealed interface WorkbenchLayout {
     /** [columns] by [rows] pages on each sheet, the sheet being the size of the first page (FR-PDF-015). */
     data class NUp(val columns: Int, val rows: Int, val marginPt: Float = 24f, val gutterPt: Float = 12f) : WorkbenchLayout {
         init {
-            require(columns in 1..Imposition.MAX_GRID && rows in 1..Imposition.MAX_GRID) { "an N-up sheet is 1 to ${Imposition.MAX_GRID} pages each way" }
+            require(columns in 1..Imposition.MAX_GRID && rows in 1..Imposition.MAX_GRID) {
+                "an N-up sheet is 1 to ${Imposition.MAX_GRID} pages each way"
+            }
             require(marginPt >= 0f && gutterPt >= 0f) { "margins and gutters are not negative" }
         }
     }
@@ -377,8 +379,22 @@ object WorkbenchPlanner {
         pieceOf: (WorkbenchSource, Int) -> Int,
     ): List<Sheet> {
         val first = job.pages.firstNotNullOfOrNull { page -> page.documentId?.let { id -> Pair(byId.getValue(id), page) } }
-        val sheetW = first?.let { (source, page) -> frameOf(source.info.pages[page.pageIndex], page.rotation ?: source.info.pages[page.pageIndex].rotation).width } ?: BLANK_PAGE_WIDTH_PT
-        val sheetH = first?.let { (source, page) -> frameOf(source.info.pages[page.pageIndex], page.rotation ?: source.info.pages[page.pageIndex].rotation).height } ?: BLANK_PAGE_HEIGHT_PT
+        val sheetW =
+            first?.let { (source, page) ->
+                frameOf(
+                    source.info.pages[page.pageIndex],
+                    page.rotation ?: source.info.pages[page.pageIndex].rotation,
+                ).width
+            }
+                ?: BLANK_PAGE_WIDTH_PT
+        val sheetH =
+            first?.let { (source, page) ->
+                frameOf(
+                    source.info.pages[page.pageIndex],
+                    page.rotation ?: source.info.pages[page.pageIndex].rotation,
+                ).height
+            }
+                ?: BLANK_PAGE_HEIGHT_PT
         val cellW = (sheetW - 2 * layout.marginPt - (layout.columns - 1) * layout.gutterPt) / layout.columns
         val cellH = (sheetH - 2 * layout.marginPt - (layout.rows - 1) * layout.gutterPt) / layout.rows
         return Imposition.nUp(job.pages.size, layout.columns, layout.rows).map { places ->
@@ -406,8 +422,22 @@ object WorkbenchPlanner {
         pieceOf: (WorkbenchSource, Int) -> Int,
     ): List<Sheet> {
         val first = job.pages.firstNotNullOfOrNull { page -> page.documentId?.let { id -> Pair(byId.getValue(id), page) } }
-        val pageW = first?.let { (source, page) -> frameOf(source.info.pages[page.pageIndex], page.rotation ?: source.info.pages[page.pageIndex].rotation).width } ?: BLANK_PAGE_WIDTH_PT
-        val pageH = first?.let { (source, page) -> frameOf(source.info.pages[page.pageIndex], page.rotation ?: source.info.pages[page.pageIndex].rotation).height } ?: BLANK_PAGE_HEIGHT_PT
+        val pageW =
+            first?.let { (source, page) ->
+                frameOf(
+                    source.info.pages[page.pageIndex],
+                    page.rotation ?: source.info.pages[page.pageIndex].rotation,
+                ).width
+            }
+                ?: BLANK_PAGE_WIDTH_PT
+        val pageH =
+            first?.let { (source, page) ->
+                frameOf(
+                    source.info.pages[page.pageIndex],
+                    page.rotation ?: source.info.pages[page.pageIndex].rotation,
+                ).height
+            }
+                ?: BLANK_PAGE_HEIGHT_PT
         val faceW = 2 * pageW
         val leftHalf = Box(0f, 0f, pageW, pageH)
         val rightHalf = Box(pageW, 0f, faceW, pageH)
@@ -447,7 +477,13 @@ object WorkbenchPlanner {
         val text = mark.text
         if (text != null) {
             for ((cx, cy) in centres) {
-                content.text(text, mark.fontSize, WatermarkLayout.about(cx, cy, mark.rotationDegrees, TextMetrics.width(text, mark.fontSize, mark.font), mark.fontSize), alpha = 0, font = mark.font)
+                content.text(
+                    text,
+                    mark.fontSize,
+                    WatermarkLayout.about(cx, cy, mark.rotationDegrees, TextMetrics.width(text, mark.fontSize, mark.font), mark.fontSize),
+                    alpha = 0,
+                    font = mark.font,
+                )
             }
         } else if (imagePiece != null && mark.image != null) {
             val (w, h) = markSize(mark)

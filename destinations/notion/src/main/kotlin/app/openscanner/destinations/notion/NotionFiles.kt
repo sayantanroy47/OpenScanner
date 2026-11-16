@@ -91,7 +91,13 @@ internal class NotionFiles(
         }
         val done = client.step(EgressPurpose.DESTINATION_UPLOAD, token, "POST", "/file_uploads/$id/complete")
         return when (done) {
-            is Outcome.Value -> if (done.value.string("status") == STATUS_UPLOADED) Outcome.Value(id) else Outcome.Stop(UploadResult.Retry(NotionReasons.BAD_REPLY))
+            is Outcome.Value -> if (done.value.string("status") ==
+                STATUS_UPLOADED
+            )
+                Outcome.Value(id)
+            else
+                Outcome.Stop(UploadResult.Retry(NotionReasons.BAD_REPLY))
+
             is Outcome.Stop -> Outcome.Stop(done.result)
         }
     }
@@ -99,7 +105,13 @@ internal class NotionFiles(
     /** The upload is usable once Notion reports it `uploaded`; any other status means the send is not done. */
     private fun uploaded(sent: Outcome<JsonObject>, id: String): Outcome<String> = when (sent) {
         is Outcome.Stop -> Outcome.Stop(sent.result)
-        is Outcome.Value -> if (sent.value.string("status") == STATUS_UPLOADED) Outcome.Value(id) else Outcome.Stop(UploadResult.Retry(NotionReasons.BAD_REPLY))
+
+        is Outcome.Value -> if (sent.value.string("status") ==
+            STATUS_UPLOADED
+        )
+            Outcome.Value(id)
+        else
+            Outcome.Stop(UploadResult.Retry(NotionReasons.BAD_REPLY))
     }
 
     /**

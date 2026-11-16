@@ -155,12 +155,14 @@ class ArchivalImagesTest {
             assertThat(decoded.width).isEqualTo(WIDTH)
             assertThat(decoded.height).isEqualTo(HEIGHT)
             val expected = colourOf(page)
-            for (y in 0 until HEIGHT) for (x in 0 until WIDTH) {
-                val at = (y * WIDTH + x) * RgbPage.CHANNELS
-                val pixel = decoded.getPixel(x, y)
-                assertThat(Color.red(pixel)).isEqualTo(expected[at].toInt() and 0xFF)
-                assertThat(Color.green(pixel)).isEqualTo(expected[at + 1].toInt() and 0xFF)
-                assertThat(Color.blue(pixel)).isEqualTo(expected[at + 2].toInt() and 0xFF)
+            for (y in 0 until HEIGHT) {
+                for (x in 0 until WIDTH) {
+                    val at = (y * WIDTH + x) * RgbPage.CHANNELS
+                    val pixel = decoded.getPixel(x, y)
+                    assertThat(Color.red(pixel)).isEqualTo(expected[at].toInt() and 0xFF)
+                    assertThat(Color.green(pixel)).isEqualTo(expected[at + 1].toInt() and 0xFF)
+                    assertThat(Color.blue(pixel)).isEqualTo(expected[at + 2].toInt() and 0xFF)
+                }
             }
             decoded.recycle()
         }

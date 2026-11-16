@@ -11,10 +11,10 @@ import app.openscanner.engine.ocr.OcrOutcome
 import app.openscanner.engine.ocr.OcrRequest
 import app.openscanner.engine.ocr.TextRecognizer
 import app.openscanner.engine.pdf.DocumentRasterizer
-import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.PdfAttachment
-import app.openscanner.engine.pdf.PdfPageInfo
+import app.openscanner.engine.pdf.PdfExporter
 import app.openscanner.engine.pdf.PdfPageImage
+import app.openscanner.engine.pdf.PdfPageInfo
 import app.openscanner.engine.pdf.PdfWord
 import app.openscanner.engine.pdf.PdfWriteResult
 import app.openscanner.engine.pdf.RasterizedPage
@@ -66,11 +66,13 @@ private class FakePixels(private val ink: Boolean) : PixelCodec {
         val side = 100
         val rgb = ByteArray(side * side * 3) { 0xFF.toByte() }
         if (ink) {
-            for (y in 30 until 70) for (x in 30 until 70) {
-                val at = (y * side + x) * 3
-                rgb[at] = 0
-                rgb[at + 1] = 0
-                rgb[at + 2] = 0
+            for (y in 30 until 70) {
+                for (x in 30 until 70) {
+                    val at = (y * side + x) * 3
+                    rgb[at] = 0
+                    rgb[at + 1] = 0
+                    rgb[at + 2] = 0
+                }
             }
         }
         return PixelImage(side, side, rgb)
@@ -182,7 +184,11 @@ class PageRasterWriterTest {
 
     @Test
     fun `a page that cannot be rendered for classification is content, so nothing is removed by mistake`() = runTest {
-        val kinds = writer(rasterizer = FakeRasterizer(pageCount = 2, failing = setOf(1))).classify(file, listOf(1), detectSeparators = false)
+        val kinds = writer(rasterizer = FakeRasterizer(pageCount = 2, failing = setOf(1))).classify(
+            file,
+            listOf(1),
+            detectSeparators = false,
+        )
 
         assertThat(kinds).containsExactly(PageKind.CONTENT)
     }
@@ -193,7 +199,14 @@ class PageRasterWriterTest {
     fun `every page is written, in order, from its own picture`() = runTest {
         val exporter = FakeExporter()
 
-        val result = writer(exporter = exporter).write(file, listOf(2, 0), RasterOptions(dpi = 200, deskew = false, ocr = false), "out.pdf", "t", sourcePages)
+        val result = writer(exporter = exporter).write(
+            file,
+            listOf(2, 0),
+            RasterOptions(dpi = 200, deskew = false, ocr = false),
+            "out.pdf",
+            "t",
+            sourcePages,
+        )
 
         assertThat(result).isInstanceOf(PdfWriteResult.Written::class.java)
         assertThat(exporter.written.map { (it as PdfPageImage.Jpeg).bytes.single() }).containsExactly(2.toByte(), 0.toByte()).inOrder()
@@ -203,7 +216,14 @@ class PageRasterWriterTest {
     fun `the page size follows the picture and the resolution, in points`() = runTest {
         val exporter = FakeExporter()
 
-        writer(exporter = exporter).write(file, listOf(1), RasterOptions(dpi = 144, deskew = false, ocr = false), "out.pdf", "t", sourcePages)
+        writer(exporter = exporter).write(
+            file,
+            listOf(1),
+            RasterOptions(dpi = 144, deskew = false, ocr = false),
+            "out.pdf",
+            "t",
+            sourcePages,
+        )
 
         val page = exporter.written.single() as PdfPageImage.Jpeg
         // The rasteriser gives 11 by 20 pixels for page 1; at 144 dpi that is 11 * 72 / 144 = 5.5 points wide.
@@ -259,7 +279,10 @@ class PageRasterWriterTest {
     fun `without deskew the straightening is not called`() = runTest {
         var straightened = 0
 
-        writer(straighten = { straightened++; it })
+        writer(straighten = {
+            straightened++
+            it
+        })
             .write(file, listOf(0), RasterOptions(dpi = 200, deskew = false, ocr = false), "out.pdf", "t", sourcePages)
 
         assertThat(straightened).isEqualTo(0)
@@ -269,7 +292,14 @@ class PageRasterWriterTest {
     fun `without OCR the exporter is given no text layer`() = runTest {
         val exporter = FakeExporter()
 
-        writer(exporter = exporter).write(file, listOf(0), RasterOptions(dpi = 200, deskew = false, ocr = false), "out.pdf", "t", sourcePages)
+        writer(exporter = exporter).write(
+            file,
+            listOf(0),
+            RasterOptions(dpi = 200, deskew = false, ocr = false),
+            "out.pdf",
+            "t",
+            sourcePages,
+        )
 
         assertThat(exporter.textAsked).isFalse()
     }

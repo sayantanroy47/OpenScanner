@@ -89,10 +89,14 @@ internal class DriveClient(
         resumeToken?.let { sessionOf(it, upload.contentHash) }?.let { session ->
             when (val status = status(session, total)) {
                 is Status.Done -> return status.result
+
                 is Status.At -> return transfer(session, upload, total, status.offset).withSession(upload.contentHash)
+
                 is Status.Stop -> return status.result
+
                 // A dropped status query leaves the session as it was; the queue keeps the token and asks again later.
                 Status.Lost -> return UploadResult.Retry(DriveReasons.NETWORK)
+
                 // Drive forgot the session (they last about a week). Start again; the hash check below still applies.
                 Status.Expired -> Unit
             }
@@ -181,8 +185,14 @@ internal class DriveClient(
             )
         }
         return when (exchange) {
-            is Exchange.Stop -> Step.Stop(exchange.result)
-            is Exchange.Lost -> Step.Stop(UploadResult.Retry(DriveReasons.NETWORK))
+            is Exchange.Stop -> {
+                Step.Stop(exchange.result)
+            }
+
+            is Exchange.Lost -> {
+                Step.Stop(UploadResult.Retry(DriveReasons.NETWORK))
+            }
+
             is Exchange.Reply -> {
                 val id = DriveJson.objectOf(exchange.reply).string("id")
                 when {
@@ -199,7 +209,10 @@ internal class DriveClient(
         val query = "appProperties has { key='$HASH_PROPERTY' and value='${quoted(hash)}' } and " +
             "'${quoted(folder)}' in parents and trashed=false"
         return when (val found = firstMatch(query, "files(id,size)")) {
-            is Step.Stop -> found
+            is Step.Stop -> {
+                found
+            }
+
             is Step.Ok -> {
                 val match: JsonObject? = found.value
                 val id = match?.string("id")
@@ -283,8 +296,14 @@ internal class DriveClient(
                 )
             }
             when (exchange) {
-                is Exchange.Stop -> return Step.Stop(exchange.result)
-                is Exchange.Lost -> return Step.Stop(UploadResult.Retry(DriveReasons.NETWORK))
+                is Exchange.Stop -> {
+                    return Step.Stop(exchange.result)
+                }
+
+                is Exchange.Lost -> {
+                    return Step.Stop(UploadResult.Retry(DriveReasons.NETWORK))
+                }
+
                 is Exchange.Reply -> {
                     if (!exchange.reply.isSuccess) return Step.Stop(failureFor(exchange.reply))
                     val json = DriveJson.objectOf(exchange.reply)
@@ -324,7 +343,9 @@ internal class DriveClient(
         }
         return when (exchange) {
             is Exchange.Stop -> Step.Stop(exchange.result)
+
             is Exchange.Lost -> Step.Stop(UploadResult.Retry(DriveReasons.NETWORK))
+
             is Exchange.Reply -> if (exchange.reply.isSuccess) {
                 Step.Ok(DriveJson.objectOf(exchange.reply).array("files")?.firstOrNull() as? JsonObject)
             } else {
@@ -342,7 +363,7 @@ internal class DriveClient(
         val head = (
             "--$boundary\r\nContent-Type: $JSON_TYPE\r\n\r\n" + metadataFor(upload, place, folder) +
                 "\r\n--$boundary\r\nContent-Type: ${upload.media.mimeType}\r\n\r\n"
-            ).toByteArray(Charsets.UTF_8)
+        ).toByteArray(Charsets.UTF_8)
         val tail = "\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8)
         val media = upload.media.part(0, total)
         val body = HttpBody("multipart/related; boundary=$boundary", head.size + total + tail.size) { out ->
@@ -360,8 +381,10 @@ internal class DriveClient(
         }
         return when (exchange) {
             is Exchange.Stop -> exchange.result
+
             // The file may have been created and only the reply lost; the next attempt's hash check finds it.
             is Exchange.Lost -> UploadResult.Retry(DriveReasons.NETWORK)
+
             is Exchange.Reply -> when {
                 exchange.reply.isSuccess -> stored(exchange.reply)
                 exchange.reply.code == HTTP_NOT_FOUND -> folderGone()
@@ -420,15 +443,22 @@ internal class DriveClient(
         while (true) {
             if (askStatus) {
                 when (val status = status(session, total)) {
-                    is Status.Done -> return status.result
+                    is Status.Done -> {
+                        return status.result
+                    }
+
                     is Status.At -> {
                         offset = status.offset
                         askStatus = false
                     }
 
-                    Status.Expired -> return UploadResult.Retry(DriveReasons.SESSION_EXPIRED)
+                    Status.Expired -> {
+                        return UploadResult.Retry(DriveReasons.SESSION_EXPIRED)
+                    }
 
-                    is Status.Stop -> return stopped(status.result, session, offset)
+                    is Status.Stop -> {
+                        return stopped(status.result, session, offset)
+                    }
 
                     Status.Lost -> {
                         if (++failures > maxTransferFailures) return UploadResult.Partial(session, offset)
@@ -456,7 +486,9 @@ internal class DriveClient(
                 )
             }
             when (exchange) {
-                is Exchange.Stop -> return stopped(exchange.result, session, offset)
+                is Exchange.Stop -> {
+                    return stopped(exchange.result, session, offset)
+                }
 
                 is Exchange.Lost -> {
                     askStatus = true
@@ -467,7 +499,9 @@ internal class DriveClient(
                 is Exchange.Reply -> {
                     val reply = exchange.reply
                     when {
-                        reply.isSuccess -> return stored(reply)
+                        reply.isSuccess -> {
+                            return stored(reply)
+                        }
 
                         reply.code == HTTP_RESUME_INCOMPLETE -> {
                             val held = heldBytes(reply)
@@ -479,18 +513,23 @@ internal class DriveClient(
                             upload.onProgress(offset)
                         }
 
-                        reply.code == HTTP_NOT_FOUND || reply.code == HTTP_GONE ->
+                        reply.code == HTTP_NOT_FOUND || reply.code == HTTP_GONE -> {
                             return UploadResult.Retry(DriveReasons.SESSION_EXPIRED)
+                        }
 
                         reply.code >= HTTP_SERVER_ERROR -> {
                             // A service that named a wait is not asked again now: the attempt ends and the queue waits for it.
-                            DriveJson.retryAfterMillis(reply)?.let { wait -> return UploadResult.Partial(session, offset, afterMillis = wait) }
+                            DriveJson.retryAfterMillis(reply)?.let { wait ->
+                                return UploadResult.Partial(session, offset, afterMillis = wait)
+                            }
                             askStatus = true
                             if (++failures > maxTransferFailures) return UploadResult.Partial(session, offset)
                             backoff(failures)
                         }
 
-                        else -> return stopped(failureFor(reply), session, offset)
+                        else -> {
+                            return stopped(failureFor(reply), session, offset)
+                        }
                     }
                 }
             }
@@ -508,8 +547,14 @@ internal class DriveClient(
             )
         }
         return when (exchange) {
-            is Exchange.Stop -> Status.Stop(exchange.result)
-            is Exchange.Lost -> Status.Lost
+            is Exchange.Stop -> {
+                Status.Stop(exchange.result)
+            }
+
+            is Exchange.Lost -> {
+                Status.Lost
+            }
+
             is Exchange.Reply -> {
                 val reply = exchange.reply
                 when {
@@ -569,22 +614,35 @@ internal class DriveClient(
         reply.code == HTTP_FORBIDDEN -> {
             val reasons = DriveJson.errorReasons(reply)
             when {
-                reasons.any { it in STORAGE_REASONS } -> UploadResult.Failed(DriveReasons.STORAGE_FULL)
-                reasons.any { it in RATE_REASONS } ->
-                    UploadResult.Retry(DriveReasons.RATE_LIMITED, DriveJson.retryAfterMillis(reply))
+                reasons.any { it in STORAGE_REASONS } -> {
+                    UploadResult.Failed(DriveReasons.STORAGE_FULL)
+                }
 
-                reasons.any { it in PERMISSION_REASONS } -> UploadResult.NeedsSignIn
-                else -> UploadResult.Failed(DriveReasons.REFUSED)
+                reasons.any { it in RATE_REASONS } -> {
+                    UploadResult.Retry(DriveReasons.RATE_LIMITED, DriveJson.retryAfterMillis(reply))
+                }
+
+                reasons.any { it in PERMISSION_REASONS } -> {
+                    UploadResult.NeedsSignIn
+                }
+
+                else -> {
+                    UploadResult.Failed(DriveReasons.REFUSED)
+                }
             }
         }
 
-        reply.code == HTTP_TOO_MANY_REQUESTS ->
+        reply.code == HTTP_TOO_MANY_REQUESTS -> {
             UploadResult.Retry(DriveReasons.RATE_LIMITED, DriveJson.retryAfterMillis(reply))
+        }
 
-        reply.code >= HTTP_SERVER_ERROR ->
+        reply.code >= HTTP_SERVER_ERROR -> {
             UploadResult.Retry(DriveReasons.UNAVAILABLE, DriveJson.retryAfterMillis(reply))
+        }
 
-        else -> UploadResult.Failed(DriveReasons.REFUSED)
+        else -> {
+            UploadResult.Failed(DriveReasons.REFUSED)
+        }
     }
 
     private fun stored(reply: HttpReply): UploadResult {

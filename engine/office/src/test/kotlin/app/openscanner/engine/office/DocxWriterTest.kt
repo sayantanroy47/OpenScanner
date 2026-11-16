@@ -28,7 +28,9 @@ class DocxWriterTest {
                 "$style|" + Fixtures.textOf(child)
             }
 
-            else -> child.localName
+            else -> {
+                child.localName
+            }
         }
     }
 
@@ -147,7 +149,11 @@ class DocxWriterTest {
             index = 0,
             widthPt = 595f,
             heightPt = 842f,
-            layout = PageLayout(0, listOf(LayoutBlock(BlockKind.PARAGRAPH, listOf(Fixtures.line("Tom & Jerry <3 \u0001 ok", 0.1f, 0.1f, 0.5f, 0.12f)))), 1),
+            layout = PageLayout(
+                0,
+                listOf(LayoutBlock(BlockKind.PARAGRAPH, listOf(Fixtures.line("Tom & Jerry <3 \u0001 ok", 0.1f, 0.1f, 0.5f, 0.12f)))),
+                1,
+            ),
         )
         val docx = Fixtures.unzip(DocxWriter.write(OfficeDocument("A & B", listOf(page), Fixtures.CREATED)))
         val document = Fixtures.parse(docx.getValue("word/document.xml"))

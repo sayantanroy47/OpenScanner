@@ -37,12 +37,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import app.openscanner.core.common.OsDates
-import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsTextButton
+import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.domain.proactive.ActionKind
 import app.openscanner.core.domain.proactive.DueKind
 import app.openscanner.core.domain.proactive.DueRecord

@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.navigation
 
+import androidx.compose.ui.unit.dp
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.SourceMode
 import com.google.common.truth.Truth.assertThat
-import androidx.compose.ui.unit.dp
-import kotlin.time.Instant
 import org.junit.Test
+import kotlin.time.Instant
 
 /** The "Do more" ranking table (R.6, T2): which tools lead for which kind of document, read on the JVM. */
 class DoMoreRankingTest {

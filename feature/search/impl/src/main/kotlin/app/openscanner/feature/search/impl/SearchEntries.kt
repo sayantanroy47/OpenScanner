@@ -20,8 +20,8 @@ import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.search.NaturalSearch
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.search.SmartFolders
-import app.openscanner.core.domain.search.TimelineMonth
 import app.openscanner.core.domain.search.Timeline
+import app.openscanner.core.domain.search.TimelineMonth
 import app.openscanner.core.model.HomeTileKind
 import app.openscanner.core.model.PageId
 import app.openscanner.core.navigation.AppNavigator
@@ -31,21 +31,21 @@ import app.openscanner.core.navigation.SearchRoute
 import app.openscanner.core.navigation.ShelfRoute
 import app.openscanner.core.navigation.SmartFolderRoute
 import app.openscanner.core.navigation.TimelineRoute
-import app.openscanner.core.navigation.ViewerRoute
 import app.openscanner.core.navigation.ToolDescriptor
+import app.openscanner.core.navigation.ViewerRoute
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.core.ui.osScreenViewModel
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.time.ZoneId
 
 /**
  * The search destination (ADR-0014).

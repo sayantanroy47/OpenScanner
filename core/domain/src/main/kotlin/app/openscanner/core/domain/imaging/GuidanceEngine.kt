@@ -400,13 +400,14 @@ class GuidanceEngine(
         return min(clippingScore, meanScore)
     }
 
-    /**
+    /*
      * Movement, as the mean absolute difference against the previous frame.
      *
      * A difference rather than optical flow: the question is only "did the scene stop changing", and a
      * per-pixel difference answers it for a fraction of the cost. The first frame of a session scores 0,
      * so a capture can never fire before the engine has seen two frames.
      */
+
     /**
      * The engine's own copy of [frame], for the next frame's steadiness. The frame's bytes belong to a pooled buffer the lane
      * hands back as soon as this frame is scored, and the camera may refill that same array with a newer frame before the next

@@ -94,7 +94,9 @@ class BarcodeHistoryViewModel(
 
     /** Deletes one entry to Trash. [title] names its Trash row without its text ("Code read 12 Oct"). */
     fun delete(id: String, title: String) {
-        viewModelScope.launchSafely("BarcodeHistoryScreen.delete") { moveToTrash(listOf(id), ownerRef = id, title = title) { history.delete(id) } }
+        viewModelScope.launchSafely("BarcodeHistoryScreen.delete") {
+            moveToTrash(listOf(id), ownerRef = id, title = title) { history.delete(id) }
+        }
     }
 
     /** Deletes every entry to Trash, as one row that Put back restores whole. */
@@ -303,9 +305,13 @@ private fun summaryOf(scan: BarcodeScan): String {
         } else {
             stringResource(R.string.os_feature_camera_impl_barcode_wifi, content.ssid)
         }
+
         is BarcodeContent.Url -> content.url
+
         is BarcodeContent.Contact -> content.name ?: stringResource(R.string.os_feature_camera_impl_barcode_contact)
+
         is BarcodeContent.Payment -> stringResource(R.string.os_feature_camera_impl_barcode_payment)
+
         else -> content.raw
     }
 }

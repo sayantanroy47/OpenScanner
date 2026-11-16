@@ -21,8 +21,8 @@ import app.openscanner.core.designsystem.theme.OsTheme
 
 /*
  * Mouse and trackpad (FR-UX-008: ChromeOS, DeX). A touch screen never hovers, so these rules are invisible on a phone
-  * and only change what a pointer sees: the hand over anything clickable, and a faint tint on the card or button under
-  * it.
+ * and only change what a pointer sees: the hand over anything clickable, and a faint tint on the card or button under
+ * it.
  */
 
 /** The hover tint for a card or button: the ink colour at a low alpha, so it reads on paper and on glass alike. */

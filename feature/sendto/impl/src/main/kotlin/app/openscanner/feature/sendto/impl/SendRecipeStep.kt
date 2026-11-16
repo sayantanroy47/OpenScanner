@@ -5,8 +5,8 @@ import app.openscanner.core.domain.recipe.RecipeStepExecutor
 import app.openscanner.core.domain.recipe.StepContext
 import app.openscanner.core.domain.recipe.StepOutcome
 import app.openscanner.core.model.DocumentId
-import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive

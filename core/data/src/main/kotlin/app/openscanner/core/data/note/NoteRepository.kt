@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data.note
 
-import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.database.NoteDao
 import app.openscanner.core.database.NoteEntity

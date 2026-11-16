@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
-
-
+import app.openscanner.core.domain.pdf.ContentEditOutcome
+import app.openscanner.core.domain.pdf.PdfToolActions
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
@@ -13,8 +13,6 @@ import app.openscanner.engine.pdf.PdfReadResult
 import app.openscanner.engine.pdf.PdfRgb
 import app.openscanner.engine.pdf.annot.PdfImage
 import app.openscanner.engine.pdf.viewer.PdfOpenFailure
-import app.openscanner.core.domain.pdf.ContentEditOutcome
-import app.openscanner.core.domain.pdf.PdfToolActions
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.UnconfinedTestDispatcher

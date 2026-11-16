@@ -161,7 +161,8 @@ class FormDesignRulesTest {
     @Test
     fun `a radio group name with a dot or one taken is refused`() {
         val options = listOf(FormRadioOption(PdfRect(100f, 100f, 112f, 112f), "A"), FormRadioOption(PdfRect(200f, 100f, 212f, 112f), "B"))
-        assertThat(FormDesignRules.checkRadioGroup("a.b", options, page, emptySet()).problems).containsExactly(FormDesignProblem.NAME_HAS_DOT)
+        assertThat(FormDesignRules.checkRadioGroup("a.b", options, page, emptySet()).problems)
+            .containsExactly(FormDesignProblem.NAME_HAS_DOT)
         assertThat(FormDesignRules.checkRadioGroup("choice", options, page, setOf("choice")).problems)
             .containsExactly(FormDesignProblem.NAME_TAKEN)
     }

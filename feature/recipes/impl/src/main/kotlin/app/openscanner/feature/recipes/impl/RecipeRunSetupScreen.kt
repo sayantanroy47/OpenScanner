@@ -119,7 +119,11 @@ fun RecipeRunSetupContent(
             )
             Text(
                 text = stringResource(
-                    if (state.makesCopies) R.string.os_feature_recipes_impl_setup_copies else R.string.os_feature_recipes_impl_setup_in_place,
+                    if (state.makesCopies) {
+                        R.string.os_feature_recipes_impl_setup_copies
+                    } else {
+                        R.string.os_feature_recipes_impl_setup_in_place
+                    },
                 ),
                 color = OsTheme.colors.inkFaint,
                 style = MaterialTheme.typography.bodyMedium,
@@ -128,7 +132,11 @@ fun RecipeRunSetupContent(
             if (state.skipped > 0) {
                 Text(
                     text = pluralStringResource(
-                        if (state.makesCopies) R.plurals.os_feature_recipes_impl_setup_skipped else R.plurals.os_feature_recipes_impl_setup_gone,
+                        if (state.makesCopies) {
+                            R.plurals.os_feature_recipes_impl_setup_skipped
+                        } else {
+                            R.plurals.os_feature_recipes_impl_setup_gone
+                        },
                         state.skipped,
                         state.skipped,
                     ),
@@ -170,7 +178,11 @@ fun RecipeRunSetupContent(
             if (state.noDocuments) {
                 Text(
                     text = stringResource(
-                        if (state.makesCopies) R.string.os_feature_recipes_impl_setup_no_documents else R.string.os_feature_recipes_impl_setup_no_any,
+                        if (state.makesCopies) {
+                            R.string.os_feature_recipes_impl_setup_no_documents
+                        } else {
+                            R.string.os_feature_recipes_impl_setup_no_any
+                        },
                     ),
                     color = OsTheme.colors.ink,
                     style = MaterialTheme.typography.bodyMedium,

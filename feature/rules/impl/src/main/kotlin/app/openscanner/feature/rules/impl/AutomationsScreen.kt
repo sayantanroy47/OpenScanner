@@ -105,8 +105,14 @@ fun AutomationsDestination(documentIds: List<String>, onBack: () -> Unit) {
         val file = state.pendingExport
         when {
             // Closing the picker without a file is not a failure: nothing is said (A11c-040).
-            uri == null -> viewModel.exportCancelled()
-            file == null -> viewModel.exportFinished(written = false)
+            uri == null -> {
+                viewModel.exportCancelled()
+            }
+
+            file == null -> {
+                viewModel.exportFinished(written = false)
+            }
+
             else -> {
                 scope.launch {
                     viewModel.exportFinished(withContext(Dispatchers.IO) { writeAutomationFile(context, uri, file.text) })
@@ -210,12 +216,14 @@ fun AutomationsContent(
                 }
                 when {
                     state.loading -> items(SKELETON_ROWS) { OsSkeletonRow(leading = false) }
+
                     state.rows.isEmpty() -> item(key = "empty") {
                         OsEmptyState(
                             title = stringResource(R.string.os_feature_rules_impl_empty_title),
                             message = stringResource(R.string.os_feature_rules_impl_empty_message),
                         )
                     }
+
                     else -> itemsIndexed(items = state.rows, key = { _, row -> row.automation.id.value }) { index, row ->
                         AutomationCard(
                             row = row,
@@ -366,7 +374,11 @@ private fun OtherAppsCard(sentence: List<Span>, on: Boolean, onOpen: () -> Unit,
     ) {
         SentenceText(
             sentence,
-            Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.os_feature_rules_impl_other_apps_open), onClick = onOpen),
+            Modifier.clickable(
+                role = Role.Button,
+                onClickLabel = stringResource(R.string.os_feature_rules_impl_other_apps_open),
+                onClick = onOpen,
+            ),
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -424,6 +436,7 @@ private fun statsText(stats: AutomationStats, automation: Automation): String {
     val last = stats.lastAt
     return when {
         last == null -> stringResource(R.string.os_feature_rules_impl_not_run_yet)
+
         else -> stringResource(
             R.string.os_feature_rules_impl_stats,
             pluralStringResource(R.plurals.os_feature_rules_impl_ran_times, stats.runs, stats.runs),

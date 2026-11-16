@@ -205,9 +205,17 @@ class ArchivalImagesViewModel
                     // the pages written before the stop, which are whole, and the card says how many were kept.
                     state.update {
                         when {
-                            it.phase != ConvertPhase.Working -> it
-                            current.options.format == ArchivalFormat.PNG -> it.copy(phase = ConvertPhase.Done, saved = it.progressDone, stopped = true)
-                            else -> it.copy(phase = ConvertPhase.Cancelled)
+                            it.phase != ConvertPhase.Working -> {
+                                it
+                            }
+
+                            current.options.format == ArchivalFormat.PNG -> {
+                                it.copy(phase = ConvertPhase.Done, saved = it.progressDone, stopped = true)
+                            }
+
+                            else -> {
+                                it.copy(phase = ConvertPhase.Cancelled)
+                            }
                         }
                     }
                     throw cancelled

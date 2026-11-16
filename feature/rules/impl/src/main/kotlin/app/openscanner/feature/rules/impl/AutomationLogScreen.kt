@@ -94,11 +94,13 @@ fun AutomationLogContent(
     ) { inner ->
         when {
             state.loading -> Column(inner.padding(horizontal = 18.dp)) { repeat(LOADING_ROWS) { OsSkeletonRow(leading = false) } }
+
             state.lines.isEmpty() -> OsEmptyState(
                 title = stringResource(R.string.os_feature_rules_impl_log_empty_title),
                 message = stringResource(R.string.os_feature_rules_impl_log_empty_message),
                 modifier = inner.padding(16.dp),
             )
+
             else -> LazyColumn(inner.fillMaxSize()) {
                 items(items = state.lines, key = { it.key }) { line ->
                     when (line) {
@@ -109,6 +111,7 @@ fun AutomationLogContent(
                             onDismiss = { onDismiss(line.entry) },
                             onOpenRun = onOpenRun,
                         )
+
                         is AutomationLogLine.CopiesMade -> OsListRow(
                             title = line.run.recipeName.ifBlank { stringResource(R.string.os_feature_rules_impl_log_copies_unnamed) },
                             subtitle = stringResource(
@@ -164,7 +167,10 @@ private fun EntryRow(
                     OsTextButton(text = stringResource(R.string.os_feature_rules_impl_log_apply), onClick = onApply)
                     OsTextButton(text = stringResource(R.string.os_feature_rules_impl_log_dismiss), onClick = onDismiss)
                 }
-                entry.undoable -> OsTextButton(text = stringResource(R.string.os_feature_rules_impl_log_undo), onClick = onUndo)
+
+                entry.undoable -> {
+                    OsTextButton(text = stringResource(R.string.os_feature_rules_impl_log_undo), onClick = onUndo)
+                }
             }
             entry.changes.filterIsInstance<CopyQueued>().firstOrNull()?.let { copy ->
                 OsTextButton(text = stringResource(R.string.os_feature_rules_impl_log_open_run), onClick = { onOpenRun(copy.runId) })

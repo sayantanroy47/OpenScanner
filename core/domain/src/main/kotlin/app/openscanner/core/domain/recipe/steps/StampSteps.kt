@@ -40,9 +40,18 @@ object PageStamps {
 
     /** Why a page-number format cannot be used, or null: it needs `{page}`, uses only known tokens, and is not too long. */
     fun formatProblem(format: String): String? = when {
-        format.isBlank() -> "format is empty"
-        format.length > MAX_FORMAT_LENGTH -> "format is longer than $MAX_FORMAT_LENGTH characters"
-        !format.contains("{page}") -> "format must contain {page}"
+        format.isBlank() -> {
+            "format is empty"
+        }
+
+        format.length > MAX_FORMAT_LENGTH -> {
+            "format is longer than $MAX_FORMAT_LENGTH characters"
+        }
+
+        !format.contains("{page}") -> {
+            "format must contain {page}"
+        }
+
         else -> {
             val unknown = TOKEN.findAll(format).map { it.groupValues[1] }.firstOrNull { it !in TOKENS }
             unknown?.let { "format has an unknown token {$it}" }

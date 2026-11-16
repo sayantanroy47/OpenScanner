@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.money.impl
 
+import androidx.lifecycle.SavedStateHandle
 import app.openscanner.core.data.money.WarrantyDraft
 import app.openscanner.core.data.money.WarrantyRepository
 import app.openscanner.core.domain.money.ReportLabels
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.WarrantyId
-import androidx.lifecycle.SavedStateHandle
 import app.openscanner.core.testing.TestDispatchers
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
@@ -16,8 +16,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
 import java.time.LocalDate
-import kotlin.time.Instant
 import java.util.Locale
+import kotlin.time.Instant
 
 /** M2 6.2-05, FR-AI-013: the warranty form — its fields and their problems, the expiry once saved, the links to documents, and the claim pack. */
 class WarrantyEditorViewModelTest {

@@ -104,9 +104,11 @@ class IsolatedPdfEngineTest {
 
     @Test
     fun `a blank page label falls back to the page number`() = runTest {
-        val factory = FakeLinkFactory(worker { request ->
-            if (request is PdfWorkerRequest.PageLabel) PdfWorkerReply.Label("") else null
-        })
+        val factory = FakeLinkFactory(
+            worker { request ->
+                if (request is PdfWorkerRequest.PageLabel) PdfWorkerReply.Label("") else null
+            },
+        )
         val document = engine(factory).open(source)
 
         assertThat(document.pageLabel(0)).isEqualTo("1")
@@ -117,14 +119,16 @@ class IsolatedPdfEngineTest {
         val outline = listOf(PdfOutlineItem("Intro", 0, PdfLinkTarget.Page(1)), PdfOutlineItem("Appendix", 1, null))
         val links = listOf(PdfLink(PdfRect(1f, 2f, 3f, 4f), PdfLinkTarget.External("https://example.test")))
         val text = PdfPageText(intArrayOf('H'.code, PdfPageText.NEWLINE), floatArrayOf(0f, 0f, 5f, 5f, 0f, 0f, 0f, 0f))
-        val factory = FakeLinkFactory(worker { request ->
-            when (request) {
-                is PdfWorkerRequest.Outline -> PdfWorkerReply.OutlineItems(outline)
-                is PdfWorkerRequest.Links -> PdfWorkerReply.LinkList(links)
-                is PdfWorkerRequest.PageText -> PdfWorkerReply.Text(text)
-                else -> null
-            }
-        })
+        val factory = FakeLinkFactory(
+            worker { request ->
+                when (request) {
+                    is PdfWorkerRequest.Outline -> PdfWorkerReply.OutlineItems(outline)
+                    is PdfWorkerRequest.Links -> PdfWorkerReply.LinkList(links)
+                    is PdfWorkerRequest.PageText -> PdfWorkerReply.Text(text)
+                    else -> null
+                }
+            },
+        )
         val document = engine(factory).open(source)
 
         assertThat(document.outline()).isEqualTo(outline)
@@ -135,9 +139,11 @@ class IsolatedPdfEngineTest {
     @Test
     fun `a rendered tile is the one the worker drew`() = runTest {
         val drawn = RenderedTile(2, 2, ByteArray(16) { it.toByte() })
-        val factory = FakeLinkFactory(worker { request ->
-            if (request is PdfWorkerRequest.Render) PdfWorkerReply.Tile(drawn) else null
-        })
+        val factory = FakeLinkFactory(
+            worker { request ->
+                if (request is PdfWorkerRequest.Render) PdfWorkerReply.Tile(drawn) else null
+            },
+        )
         val document = engine(factory).open(source)
 
         val tile = document.renderTile(tile())
@@ -167,9 +173,11 @@ class IsolatedPdfEngineTest {
             PdfWorkerFailure.REPLY_TOO_LARGE to PdfOpenFailure.UNSAFE,
         )
         for ((workerFailure, expected) in mapping) {
-            val factory = FakeLinkFactory(worker { request ->
-                if (request is PdfWorkerRequest.Open) PdfWorkerReply.Failed(workerFailure) else null
-            })
+            val factory = FakeLinkFactory(
+                worker { request ->
+                    if (request is PdfWorkerRequest.Open) PdfWorkerReply.Failed(workerFailure) else null
+                },
+            )
             val refused = assertFailsWith<PdfOpenException> { engine(factory).open(source) }
             assertThat(refused.reason).isEqualTo(expected)
         }
@@ -177,9 +185,11 @@ class IsolatedPdfEngineTest {
 
     @Test
     fun `a worker that dies while opening makes the file unsafe, and the app keeps running`() = runTest {
-        val factory = FakeLinkFactory(worker { request ->
-            if (request is PdfWorkerRequest.Open) throw app.openscanner.engine.pdf.isolated.PdfWorkerDiedException() else null
-        })
+        val factory = FakeLinkFactory(
+            worker { request ->
+                if (request is PdfWorkerRequest.Open) throw app.openscanner.engine.pdf.isolated.PdfWorkerDiedException() else null
+            },
+        )
 
         val refused = assertFailsWith<PdfOpenException> { engine(factory).open(source) }
 
@@ -188,9 +198,11 @@ class IsolatedPdfEngineTest {
 
     @Test
     fun `a worker that never answers an open is stopped and the file is unsafe`() = runTest {
-        val factory = FakeLinkFactory(worker { request ->
-            if (request is PdfWorkerRequest.Open) wedged(request) else null
-        })
+        val factory = FakeLinkFactory(
+            worker { request ->
+                if (request is PdfWorkerRequest.Open) wedged(request) else null
+            },
+        )
 
         val refused = assertFailsWith<PdfOpenException> {
             engine(factory, PdfWorkerTimeouts(open = 1_000L)).open(source)
@@ -202,9 +214,11 @@ class IsolatedPdfEngineTest {
 
     @Test
     fun `an open answered with something other than a document is unsafe`() = runTest {
-        val factory = FakeLinkFactory(worker { request ->
-            if (request is PdfWorkerRequest.Open) PdfWorkerReply.Closed else null
-        })
+        val factory = FakeLinkFactory(
+            worker { request ->
+                if (request is PdfWorkerRequest.Open) PdfWorkerReply.Closed else null
+            },
+        )
 
         val refused = assertFailsWith<PdfOpenException> { engine(factory).open(source) }
 
@@ -213,9 +227,11 @@ class IsolatedPdfEngineTest {
 
     @Test
     fun `a parser failure on a query makes the document unsafe`() = runTest {
-        val factory = FakeLinkFactory(worker { request ->
-            if (request is PdfWorkerRequest.PageSizes) PdfWorkerReply.Failed(PdfWorkerFailure.PARSER_ERROR) else null
-        })
+        val factory = FakeLinkFactory(
+            worker { request ->
+                if (request is PdfWorkerRequest.PageSizes) PdfWorkerReply.Failed(PdfWorkerFailure.PARSER_ERROR) else null
+            },
+        )
         val document = engine(factory).open(source)
 
         val failure = assertFailsWith<PdfOpenException> { document.pageSize(0) }
@@ -225,9 +241,11 @@ class IsolatedPdfEngineTest {
 
     @Test
     fun `a bad request on a query is an illegal argument, as in the in-process engine`() = runTest {
-        val factory = FakeLinkFactory(worker { request ->
-            if (request is PdfWorkerRequest.Links) PdfWorkerReply.Failed(PdfWorkerFailure.BAD_REQUEST, "bad") else null
-        })
+        val factory = FakeLinkFactory(
+            worker { request ->
+                if (request is PdfWorkerRequest.Links) PdfWorkerReply.Failed(PdfWorkerFailure.BAD_REQUEST, "bad") else null
+            },
+        )
         val document = engine(factory).open(source)
 
         assertFailsWith<IllegalArgumentException> { document.links(0) }
@@ -244,9 +262,11 @@ class IsolatedPdfEngineTest {
 
     @Test
     fun `a render the worker stopped on a cancel is a cancellation for the caller`() = runTest {
-        val factory = FakeLinkFactory(worker { request ->
-            if (request is PdfWorkerRequest.Render) PdfWorkerReply.Failed(PdfWorkerFailure.CANCELLED) else null
-        })
+        val factory = FakeLinkFactory(
+            worker { request ->
+                if (request is PdfWorkerRequest.Render) PdfWorkerReply.Failed(PdfWorkerFailure.CANCELLED) else null
+            },
+        )
         val document = engine(factory).open(source)
 
         assertFailsWith<CancellationException> { document.renderTile(tile()) }
@@ -254,9 +274,11 @@ class IsolatedPdfEngineTest {
 
     @Test
     fun `a render that stops answering is stopped, returns null, and later queries report unsafe`() = runTest {
-        val factory = FakeLinkFactory(worker { request ->
-            if (request is PdfWorkerRequest.Render) wedged(request) else null
-        })
+        val factory = FakeLinkFactory(
+            worker { request ->
+                if (request is PdfWorkerRequest.Render) wedged(request) else null
+            },
+        )
         val document = engine(factory, PdfWorkerTimeouts(render = 500L)).open(source)
 
         assertThat(document.renderTile(tile())).isNull()
@@ -313,16 +335,18 @@ class IsolatedPdfEngineTest {
     @Test
     fun `a document closed by a cancelled caller is still closed on the worker`() = runTest {
         var closeAnswered = false
-        val factory = FakeLinkFactory(worker { request ->
-            if (request is PdfWorkerRequest.Close) {
-                // A transport that stops for a cancelled caller, as the Android link does.
-                currentCoroutineContext().ensureActive()
-                closeAnswered = true
-                PdfWorkerReply.Closed
-            } else {
-                null
-            }
-        })
+        val factory = FakeLinkFactory(
+            worker { request ->
+                if (request is PdfWorkerRequest.Close) {
+                    // A transport that stops for a cancelled caller, as the Android link does.
+                    currentCoroutineContext().ensureActive()
+                    closeAnswered = true
+                    PdfWorkerReply.Closed
+                } else {
+                    null
+                }
+            },
+        )
         val document = engine(factory).open(source)
 
         launch(start = CoroutineStart.UNDISPATCHED) {
@@ -356,12 +380,16 @@ class IsolatedPdfEngineTest {
 
     @Test
     fun `a password the worker refuses is WRONG_PASSWORD, and a missing one is PASSWORD_REQUIRED`() = runTest {
-        val wrong = FakeLinkFactory(worker { request ->
-            if (request is PdfWorkerRequest.Open) PdfWorkerReply.Failed(PdfWorkerFailure.WRONG_PASSWORD) else null
-        })
-        val missing = FakeLinkFactory(worker { request ->
-            if (request is PdfWorkerRequest.Open) PdfWorkerReply.Failed(PdfWorkerFailure.PASSWORD_REQUIRED) else null
-        })
+        val wrong = FakeLinkFactory(
+            worker { request ->
+                if (request is PdfWorkerRequest.Open) PdfWorkerReply.Failed(PdfWorkerFailure.WRONG_PASSWORD) else null
+            },
+        )
+        val missing = FakeLinkFactory(
+            worker { request ->
+                if (request is PdfWorkerRequest.Open) PdfWorkerReply.Failed(PdfWorkerFailure.PASSWORD_REQUIRED) else null
+            },
+        )
 
         val refusedWrong = assertFailsWith<PdfOpenException> { engine(wrong).open(source, password = "nope") }
         val refusedMissing = assertFailsWith<PdfOpenException> { engine(missing).open(source) }

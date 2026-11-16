@@ -653,7 +653,10 @@ class SearchViewModelTest {
     fun `undoing a delete from a result lists the document again at once`() = runTest {
         val dao = FakeSearchDao(words = listOf(wordHit("p1", "d1", "Invoice"), wordHit("p2", "d2", "Invoice")))
         val restored = mutableListOf<DocumentId>()
-        val viewModel = viewModel(dao, onRestore = { id -> restored += id; OsResult.success(Unit) })
+        val viewModel = viewModel(dao, onRestore = { id ->
+            restored += id
+            OsResult.success(Unit)
+        })
         viewModel.onAction(SearchAction.SetQuery("total"))
         advanceUntilIdle()
         viewModel.onAction(SearchAction.Delete("d1"))

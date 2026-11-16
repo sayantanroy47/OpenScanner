@@ -51,7 +51,15 @@ class KitExporterTest {
     private val kitExporter by lazy {
         KitExporter(
             kits = KitRepository(kitStore.kits, db.documents, dispatchers),
-            documents = DocumentRepository(db.documents, db.pages, db.versions, temp.store, dispatchers, search = db.search, ocrResults = db.ocrResults),
+            documents = DocumentRepository(
+                db.documents,
+                db.pages,
+                db.versions,
+                temp.store,
+                dispatchers,
+                search = db.search,
+                ocrResults = db.ocrResults,
+            ),
             exports = ExportDocument(ExporterRegistry(listOf(exporter)), temp.store, pageSource, dispatchers),
             fileStore = temp.store,
             editor = editor,
@@ -61,7 +69,9 @@ class KitExporterTest {
 
     @Before
     fun seedKit() {
-        kitStore.seedKit(KitEntity(id = KIT, name = "Visa for Japan", template = null, sizeCapBytes = null, createdAt = CREATED, updatedAt = CREATED))
+        kitStore.seedKit(
+            KitEntity(id = KIT, name = "Visa for Japan", template = null, sizeCapBytes = null, createdAt = CREATED, updatedAt = CREATED),
+        )
     }
 
     @Test

@@ -3,15 +3,15 @@ package app.openscanner.core.domain.convert
 
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.domain.export.PageRange
-import app.openscanner.engine.office.OfficeExport
-import app.openscanner.engine.office.OfficeFile
-import app.openscanner.engine.office.OfficeFormat
-import app.openscanner.engine.office.OfficeLanguage
 import app.openscanner.engine.ocr.OcrOutcome
 import app.openscanner.engine.ocr.OcrRequest
 import app.openscanner.engine.ocr.RecognizerRegistry
 import app.openscanner.engine.ocr.layout.LayoutLine
 import app.openscanner.engine.ocr.layout.LayoutPage
+import app.openscanner.engine.office.OfficeExport
+import app.openscanner.engine.office.OfficeFile
+import app.openscanner.engine.office.OfficeFormat
+import app.openscanner.engine.office.OfficeLanguage
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.PageRenderer
 import app.openscanner.engine.pdf.structure.toLayoutPage
@@ -182,7 +182,11 @@ class PdfToOffice(
                                 recognised = true
                                 outcome.page
                             }
-                            PageOutcome.Blank -> null
+
+                            PageOutcome.Blank -> {
+                                null
+                            }
+
                             PageOutcome.Failed -> {
                                 failed++
                                 null
@@ -192,7 +196,11 @@ class PdfToOffice(
                     // A scanned page has no figures of its own, so its picture is never drawn. A stamped scan keeps the lines of its own
                     // layer (a Bates number, a page number) and adds the words the recogniser read that are not on them (A5-021).
                     sources += OfficeSourcePage(
-                        lines = if (stamped) LayoutPage(mergeStamped(own.lines, page?.layout?.lines.orEmpty())) else page?.layout ?: LayoutPage(emptyList()),
+                        lines = if (stamped)
+                            LayoutPage(mergeStamped(own.lines, page?.layout?.lines.orEmpty()))
+                        else
+                            page?.layout
+                                ?: LayoutPage(emptyList()),
                         widthPt = size.width,
                         heightPt = size.height,
                         picture = { null },
@@ -225,8 +233,14 @@ class PdfToOffice(
                     val page = scannedPageOf(index, size.width, size.height, outcome.result)
                     if (page.layout.lines.isEmpty()) PageOutcome.Blank else PageOutcome.Read(page)
                 }
-                OcrOutcome.NoText -> PageOutcome.Blank
-                is OcrOutcome.Failed -> PageOutcome.Failed
+
+                OcrOutcome.NoText -> {
+                    PageOutcome.Blank
+                }
+
+                is OcrOutcome.Failed -> {
+                    PageOutcome.Failed
+                }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

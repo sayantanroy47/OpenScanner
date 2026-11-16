@@ -34,7 +34,6 @@ object MigrationShelves {
         )
         """.trimIndent(),
         "CREATE INDEX IF NOT EXISTS `index_document_note_documentId` ON `document_note` (`documentId`)",
-
         // linked_document (FR-LIB-014, linked documents)
         """
         CREATE TABLE IF NOT EXISTS `linked_document` (
@@ -47,7 +46,6 @@ object MigrationShelves {
         )
         """.trimIndent(),
         "CREATE INDEX IF NOT EXISTS `index_linked_document_linkedId` ON `linked_document` (`linkedId`)",
-
         // person (FR-LIB-015)
         """
         CREATE TABLE IF NOT EXISTS `person` (
@@ -59,7 +57,6 @@ object MigrationShelves {
             PRIMARY KEY(`id`)
         )
         """.trimIndent(),
-
         // document_person (FR-LIB-015, with the expiry of each assignment)
         """
         CREATE TABLE IF NOT EXISTS `document_person` (
@@ -73,7 +70,6 @@ object MigrationShelves {
         )
         """.trimIndent(),
         "CREATE INDEX IF NOT EXISTS `index_document_person_personId` ON `document_person` (`personId`)",
-
         // kit (FR-LIB-017)
         """
         CREATE TABLE IF NOT EXISTS `kit` (
@@ -86,7 +82,6 @@ object MigrationShelves {
             PRIMARY KEY(`id`)
         )
         """.trimIndent(),
-
         // kit_item (FR-LIB-017, one checklist line)
         """
         CREATE TABLE IF NOT EXISTS `kit_item` (
@@ -104,7 +99,6 @@ object MigrationShelves {
         """.trimIndent(),
         "CREATE INDEX IF NOT EXISTS `index_kit_item_kitId` ON `kit_item` (`kitId`)",
         "CREATE INDEX IF NOT EXISTS `index_kit_item_documentId` ON `kit_item` (`documentId`)",
-
         // home_tile (FR-UX-013)
         """
         CREATE TABLE IF NOT EXISTS `home_tile` (
@@ -116,7 +110,6 @@ object MigrationShelves {
         )
         """.trimIndent(),
         "CREATE UNIQUE INDEX IF NOT EXISTS `index_home_tile_kind_targetId` ON `home_tile` (`kind`, `targetId`)",
-
         // document.sensitive (FR-LIB-016): every existing row is not sensitive.
         "ALTER TABLE `document` ADD COLUMN `sensitive` INTEGER NOT NULL DEFAULT 0",
         // document.barcodeFormat (FR-LIB-016): the symbology the reader reported for `barcode`, or null for a row captured before

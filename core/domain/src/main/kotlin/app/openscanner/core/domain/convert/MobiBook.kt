@@ -216,12 +216,19 @@ class MobiBook private constructor(
             while (i < input.size) {
                 val code = input[i++].toInt() and 0xFF
                 when (code) {
-                    0 -> out.add(0)
+                    0 -> {
+                        out.add(0)
+                    }
+
                     in 1..8 -> {
                         if (i + code > input.size) unreadable()
                         repeat(code) { out.add(input[i++].toInt()) }
                     }
-                    in 9..0x7F -> out.add(code)
+
+                    in 9..0x7F -> {
+                        out.add(code)
+                    }
+
                     in 0x80..0xBF -> {
                         if (i >= input.size) unreadable()
                         val pair = (code shl 8) or (input[i++].toInt() and 0xFF)
@@ -230,6 +237,7 @@ class MobiBook private constructor(
                         if (distance == 0 || distance > out.size) unreadable()
                         repeat(length) { out.add(out[out.size - distance]) }
                     }
+
                     else -> {
                         out.add(0x20)
                         out.add(code xor 0x80)

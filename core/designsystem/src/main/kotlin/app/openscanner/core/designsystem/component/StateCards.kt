@@ -364,6 +364,7 @@ fun timeLeftText(timeLeft: TimeLeft): String = when (timeLeft) {
         timeLeft.value,
         timeLeft.value,
     )
+
     is TimeLeft.Minutes -> pluralStringResource(
         R.plurals.os_core_designsystem_progress_minutes_left,
         timeLeft.value,

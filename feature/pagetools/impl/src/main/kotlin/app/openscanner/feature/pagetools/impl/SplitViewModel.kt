@@ -21,11 +21,11 @@ import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.Job
 
 /** The ways a PDF can be split, as the screen offers them. */
 enum class SplitChoice { RANGES, EVERY, BOOKMARKS, SIZE }
@@ -107,7 +107,10 @@ class SplitViewModel(
 
     fun onAction(action: SplitAction) {
         when (action) {
-            is SplitAction.Unlock -> open(action.password)
+            is SplitAction.Unlock -> {
+                open(action.password)
+            }
+
             is SplitAction.Choose -> {
                 edited { it.copy(choice = action.choice, errorKey = null, previewParts = null) }
                 refreshPreview()
@@ -123,10 +126,21 @@ class SplitViewModel(
                 refreshPreview()
             }
 
-            is SplitAction.SetTargetMb -> edited { it.copy(targetMbText = action.text) }
-            SplitAction.Split -> split()
-            SplitAction.Stop -> stop()
-            SplitAction.DismissMessage -> screen.update { it.copy(errorKey = null) }
+            is SplitAction.SetTargetMb -> {
+                edited { it.copy(targetMbText = action.text) }
+            }
+
+            SplitAction.Split -> {
+                split()
+            }
+
+            SplitAction.Stop -> {
+                stop()
+            }
+
+            SplitAction.DismissMessage -> {
+                screen.update { it.copy(errorKey = null) }
+            }
         }
     }
 
@@ -151,9 +165,17 @@ class SplitViewModel(
                     refreshPreview()
                 }
 
-                OpenState.PasswordRequired -> screen.update { it.copy(status = OrganizeStatus.PASSWORD_REQUIRED) }
-                OpenState.WrongPassword -> screen.update { it.copy(status = OrganizeStatus.WRONG_PASSWORD) }
-                is OpenState.Failed -> screen.update { it.copy(status = OrganizeStatus.FAILED, errorKey = result.reasonKey) }
+                OpenState.PasswordRequired -> {
+                    screen.update { it.copy(status = OrganizeStatus.PASSWORD_REQUIRED) }
+                }
+
+                OpenState.WrongPassword -> {
+                    screen.update { it.copy(status = OrganizeStatus.WRONG_PASSWORD) }
+                }
+
+                is OpenState.Failed -> {
+                    screen.update { it.copy(status = OrganizeStatus.FAILED, errorKey = result.reasonKey) }
+                }
             }
         }
     }

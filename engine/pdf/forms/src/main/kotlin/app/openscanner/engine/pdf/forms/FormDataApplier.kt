@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.pdf.forms
 
-import app.openscanner.engine.pdf.form.PdfFormField
 import app.openscanner.engine.pdf.form.FormFieldType
+import app.openscanner.engine.pdf.form.PdfFormField
 
 /** One change an import makes to a field, by the field's page and id (FR-FRM-008). */
 sealed interface FormDataAction {
@@ -50,10 +50,12 @@ object FormDataApplier {
             when (group.first().type) {
                 // A value the standard fonts cannot draw is left out and counted, as a value the form does not offer is. The writer would
                 // refuse it without a word, and the count would not say why the field stayed empty (A12-011).
-                FormFieldType.TEXT -> if (FormScripts.canDraw(value)) {
-                    group.forEach { actions += FormDataAction.SetText(it.page, it.id, value) }
-                } else {
-                    skipped += entry.name
+                FormFieldType.TEXT -> {
+                    if (FormScripts.canDraw(value)) {
+                        group.forEach { actions += FormDataAction.SetText(it.page, it.id, value) }
+                    } else {
+                        skipped += entry.name
+                    }
                 }
 
                 FormFieldType.COMBO_BOX -> {
@@ -77,8 +79,11 @@ object FormDataApplier {
                     }
                 }
 
-                FormFieldType.CHECKBOX -> group.forEach { field ->
-                    actions += FormDataAction.SetChecked(field.page, field.id, checked = value.isNotEmpty() && value == onStateOf(field))
+                FormFieldType.CHECKBOX -> {
+                    group.forEach { field ->
+                        actions +=
+                            FormDataAction.SetChecked(field.page, field.id, checked = value.isNotEmpty() && value == onStateOf(field))
+                    }
                 }
 
                 FormFieldType.RADIO -> {
@@ -94,7 +99,9 @@ object FormDataApplier {
                     }
                 }
 
-                FormFieldType.SIGNATURE, FormFieldType.BUTTON -> skipped += entry.name
+                FormFieldType.SIGNATURE, FormFieldType.BUTTON -> {
+                    skipped += entry.name
+                }
             }
         }
         return FormDataPlan(actions, unmatched.distinct(), skipped.distinct())
@@ -111,8 +118,11 @@ object FormDataApplier {
             val first = group.first()
             when (first.type) {
                 FormFieldType.TEXT -> out += FormDataEntry(name, listOf(first.value))
+
                 FormFieldType.COMBO_BOX -> out += FormDataEntry(name, if (first.value.isEmpty()) emptyList() else listOf(first.value))
+
                 FormFieldType.LIST_BOX -> out += FormDataEntry(name, first.selected)
+
                 FormFieldType.CHECKBOX -> out += FormDataEntry(
                     name,
                     listOf(if (first.checked) onStateOf(first) else OFF),

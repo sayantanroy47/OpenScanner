@@ -68,7 +68,9 @@ class MigrationSchema29Test {
         repeat(2_000) { before.insertDocument("bulk-$it", "Scan $it") }
         before.insertDocument("d-eclair", "Éclair")
         before.insertDocument("d-zebra", "Zebra")
-        before.execSQL("INSERT INTO folder (id, parentId, name, color, sortOrder, createdAt, updatedAt) VALUES ('f', NULL, 'Ärzte', NULL, 0, 1, 1)")
+        before.execSQL(
+            "INSERT INTO folder (id, parentId, name, color, sortOrder, createdAt, updatedAt) VALUES ('f', NULL, 'Ärzte', NULL, 0, 1, 1)",
+        )
         before.execSQL("INSERT INTO tag (id, name, createdAt) VALUES ('t', 'Café', 1)")
         before.execSQL("INSERT INTO expense_category (id, builtInKey, name, sortOrder, createdAt) VALUES ('c', NULL, 'Straße', 0, 1)")
         before.execSQL("INSERT INTO person (id, kind, name, createdAt, updatedAt) VALUES ('p', 'PERSON', 'Øyvind', 1, 1)")

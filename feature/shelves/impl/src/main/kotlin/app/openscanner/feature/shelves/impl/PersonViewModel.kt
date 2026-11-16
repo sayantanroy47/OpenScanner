@@ -189,25 +189,41 @@ class PersonViewModel(
     fun onAction(action: PersonAction) {
         guardedLaunch(onFailed = { failed.value = true }) {
             val result = when (action) {
-                is PersonAction.Assign -> people.assign(action.documents, personId)
-                is PersonAction.Unassign -> people.unassign(action.document, personId)
-                is PersonAction.SetExpiry -> people.setExpiry(action.document, personId, action.expiresAt)
+                is PersonAction.Assign -> {
+                    people.assign(action.documents, personId)
+                }
+
+                is PersonAction.Unassign -> {
+                    people.unassign(action.document, personId)
+                }
+
+                is PersonAction.SetExpiry -> {
+                    people.setExpiry(action.document, personId, action.expiresAt)
+                }
+
                 is PersonAction.AcceptSuggestion -> {
                     val offered = state.value.suggestions[action.document] ?: return@guardedLaunch
                     val day = offered.date.atStartOfDay(ZoneId.systemDefault()).toInstant()
                     people.setExpiry(action.document, personId, Instant.fromEpochMilliseconds(day.toEpochMilli()))
                 }
-                is PersonAction.Rename -> people.rename(personId, action.name)
+
+                is PersonAction.Rename -> {
+                    people.rename(personId, action.name)
+                }
+
                 // To Trash at once (Y1 + Y2), with Undo: the documents stay, and Put back assigns them again.
                 PersonAction.Delete -> {
                     val item = people.deleteToTrash(personId, trash)
                     trashed.value = item?.id
                     if (item != null) OsResult.success(Unit) else OsResult.failure(OsError.NotFound)
                 }
-                PersonAction.TogglePinned -> if (state.value.pinned) {
-                    tiles.unpin(HomeTileKind.PERSON, personId.value)
-                } else {
-                    tiles.pin(HomeTileKind.PERSON, personId.value)
+
+                PersonAction.TogglePinned -> {
+                    if (state.value.pinned) {
+                        tiles.unpin(HomeTileKind.PERSON, personId.value)
+                    } else {
+                        tiles.pin(HomeTileKind.PERSON, personId.value)
+                    }
                 }
 
                 PersonAction.DismissError -> {

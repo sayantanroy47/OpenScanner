@@ -153,8 +153,10 @@ class ExpenseReportTest {
     fun the_csv_export_reads_back_with_the_same_entries_and_totals() {
         val report = ExpenseReport.build(ledger, categories, october, uncategorised = "None")
 
-        val rows = CsvReader.parse(LedgerExport.csv(report, { id -> categories.firstOrNull { it.id == id }?.name ?: "None" }, bom = false)
-            .toString(Charsets.UTF_8))
+        val rows = CsvReader.parse(
+            LedgerExport.csv(report, { id -> categories.firstOrNull { it.id == id }?.name ?: "None" }, bom = false)
+                .toString(Charsets.UTF_8),
+        )
 
         assertThat(rows.first()).isEqualTo(LedgerExport.HEADER)
         assertThat(rows.drop(1).take(4).map { it[1] }).containsExactly("Rail", "Bistro", "Shop", "Hotel Tokyo").inOrder()
@@ -175,7 +177,12 @@ class ExpenseReportTest {
     /** The words of a German screen, for the tests that check the words follow the labels. */
     private val german = ReportLabels(
         reportHeading = "Ausgabenbericht", period = "Zeitraum", entries = "Einträge", totals = "Summe", date = "Datum", vendor = "Händler",
-        category = "Kategorie", amount = "Betrag", warrantyHeading = "Garantie", product = "Produkt", model = "Modell", serial = "Seriennummer",
+        category = "Kategorie",
+        amount = "Betrag",
+        warrantyHeading = "Garantie",
+        product = "Produkt",
+        model = "Modell",
+        serial = "Seriennummer",
         purchased = "Kaufdatum", months = "Monate", expires = "Endet", status = "Status", statusActive = "Gültig", statusSoon = "Bald",
         statusExpired = "Abgelaufen", item = "Posten", detail = "Angabe", receipt = "Beleg", photo = "Foto", linked = "Beigefügt",
         notLinked = "Nicht beigefügt", generated = "Erstellt am", receipts = "Belege", tax = "Steuer", currency = "Währung", note = "Notiz",

@@ -12,12 +12,10 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.rules.RuleStore
 import app.openscanner.core.data.tag.TagRepository
-import app.openscanner.core.domain.suggest.RuleMatchSuggestions
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.domain.correspondent.CorrespondentRepository
 import app.openscanner.core.domain.fields.CustomFieldRepository
+import app.openscanner.core.domain.suggest.RuleMatchSuggestions
 import app.openscanner.core.domain.suggest.SuggestionActions
 import app.openscanner.core.domain.suggest.SuggestionRepository
 import app.openscanner.core.model.PageId
@@ -36,6 +34,8 @@ import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 
 /** How many of the newest rule-log entries the inbox reads for held matches. A held match older than these is not listed. */
 private const val HELD_LOOKBACK: Int = 200

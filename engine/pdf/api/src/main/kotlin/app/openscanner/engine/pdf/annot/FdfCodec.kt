@@ -145,9 +145,11 @@ object FdfCodec {
                 lowerRight = fromPdfSpace(n[6], n[7], height),
             )
         }
-        val strokes: List<List<PdfPoint>> = ((dictionary["InkList"] as? List<*>)
-            ?.map { pointsOf(floatsOf(it), height) }
-            ?.filter { it.isNotEmpty() }).orEmpty()
+        val strokes: List<List<PdfPoint>> = (
+            (dictionary["InkList"] as? List<*>)
+                ?.map { pointsOf(floatsOf(it), height) }
+                ?.filter { it.isNotEmpty() }
+        ).orEmpty()
         val vertices = if (kind == AnnotationKind.LINE) {
             val line = floatsOf(dictionary["L"])
             if (line.size == 4) {
@@ -250,7 +252,7 @@ object FdfCodec {
     private fun nameText(name: String): String {
         val out = StringBuilder()
         for (c in name) {
-            if (c.isLetterOrDigit() && c.code < 128 || c == '-' || c == '_' || c == '.') {
+            if ((c.isLetterOrDigit() && c.code < 128) || c == '-' || c == '_' || c == '.') {
                 out.append(c)
             } else {
                 out.append('#').append(String.format(Locale.ROOT, "%02X", c.code and 0xFF))
@@ -424,12 +426,30 @@ private class FdfReader(
                     if (pos >= text.length) break
                     val escaped = text[pos++]
                     when (escaped) {
-                        'n' -> out.write(10)
-                        'r' -> out.write(13)
-                        't' -> out.write(9)
-                        'b' -> out.write(8)
-                        'f' -> out.write(12)
-                        '\n', '\r' -> Unit
+                        'n' -> {
+                            out.write(10)
+                        }
+
+                        'r' -> {
+                            out.write(13)
+                        }
+
+                        't' -> {
+                            out.write(9)
+                        }
+
+                        'b' -> {
+                            out.write(8)
+                        }
+
+                        'f' -> {
+                            out.write(12)
+                        }
+
+                        '\n', '\r' -> {
+                            Unit
+                        }
+
                         in '0'..'7' -> {
                             var code = escaped - '0'
                             var digits = 0
@@ -440,19 +460,27 @@ private class FdfReader(
                             }
                             out.write(code)
                         }
-                        else -> out.write(escaped.code)
+
+                        else -> {
+                            out.write(escaped.code)
+                        }
                     }
                 }
+
                 '(' -> {
                     depth++
                     out.write(c.code)
                 }
+
                 ')' -> {
                     depth--
                     if (depth == 0) return PdfString(out.toByteArray())
                     out.write(c.code)
                 }
-                else -> out.write(c.code)
+
+                else -> {
+                    out.write(c.code)
+                }
             }
         }
         throw AnnotationExchangeException("A literal string in the FDF is not closed")

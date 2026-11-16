@@ -19,7 +19,8 @@ class OfficeLanguageTest {
 
     @Test
     fun a_latin_text_takes_the_device_language_because_latin_is_shared_by_many_languages() {
-        assertThat(OfficeLanguage.detect("Hello, this is a plain English letter.", ocrLanguage = null, deviceTag = "en-GB")).isEqualTo("en-GB")
+        assertThat(OfficeLanguage.detect("Hello, this is a plain English letter.", ocrLanguage = null, deviceTag = "en-GB"))
+            .isEqualTo("en-GB")
     }
 
     @Test

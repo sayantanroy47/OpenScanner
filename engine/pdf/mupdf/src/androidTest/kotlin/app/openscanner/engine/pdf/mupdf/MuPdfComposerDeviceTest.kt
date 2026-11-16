@@ -6,12 +6,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.pdf.ComposedPage
+import app.openscanner.engine.pdf.PdfAssembly
 import app.openscanner.engine.pdf.PdfComposer
 import app.openscanner.engine.pdf.PdfComposition
 import app.openscanner.engine.pdf.PdfCompositionSource
 import app.openscanner.engine.pdf.PdfCropRegion
 import app.openscanner.engine.pdf.PdfEditor
-import app.openscanner.engine.pdf.PdfAssembly
 import app.openscanner.engine.pdf.PdfImageExtraction
 import app.openscanner.engine.pdf.PdfOpenResult
 import app.openscanner.engine.pdf.PdfPageImage

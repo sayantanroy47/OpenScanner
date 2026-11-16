@@ -83,14 +83,21 @@ class TransferWorkReporter(
  */
 fun transferWorkItems(phase: TransferPhase): List<WorkItem> = when (phase) {
     TransferPhase.Idle -> emptyList()
+
     TransferPhase.Preparing -> listOf(item(WorkState.Running, progress = null, actions = setOf(WorkAction.STOP)))
+
     is TransferPhase.Serving -> listOf(
         item(
             state = WorkState.Running,
-            progress = if (phase.offered.isEmpty()) null else WorkCount(phase.downloads.coerceIn(0, phase.offered.size), phase.offered.size),
+            progress = if (phase.offered.isEmpty()) {
+                null
+            } else {
+                WorkCount(phase.downloads.coerceIn(0, phase.offered.size), phase.offered.size)
+            },
             actions = setOf(WorkAction.STOP),
         ),
     )
+
     is TransferPhase.Ended -> when (phase.reason) {
         TransferEnd.STOPPED, TransferEnd.IDLE, TransferEnd.TIME_LIMIT -> emptyList()
         TransferEnd.WIFI_LOST, TransferEnd.NO_WIFI -> listOf(item(WorkState.Failed(FailReason.NO_CONNECTION), null, emptySet()))

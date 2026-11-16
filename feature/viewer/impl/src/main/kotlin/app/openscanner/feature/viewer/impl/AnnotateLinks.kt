@@ -76,7 +76,9 @@ internal object LinkAddress {
             val covered = ArrayList<Int>()
             for (index in start until start + address.length) covered += index
             val breakAt = match.range.last + 1
-            if (address.length == match.value.length && breakAt < written.length && written[breakAt] == '\n' && unfinishedAtBreak(address)) {
+            if (address.length == match.value.length && breakAt < written.length && written[breakAt] == '\n' &&
+                unfinishedAtBreak(address)
+            ) {
                 // A web address the line was broken at goes on at the start of the next line, when no space parts the two (R07a-014).
                 val begin = breakAt + 1
                 var end = begin

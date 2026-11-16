@@ -197,7 +197,9 @@ class NotesViewModel(
                     if (done.isSuccess) lastChange.value = NotesChange.Deleted(action.note)
                 }
 
-                NotesAction.DismissChange -> lastChange.value = null
+                NotesAction.DismissChange -> {
+                    lastChange.value = null
+                }
 
                 is NotesAction.AddVoice -> {
                     val kept = notes.addVoice(documentId, action.source, action.durationMs)
@@ -214,7 +216,9 @@ class NotesViewModel(
                     failed.value = !links.unlink(documentId, action.other).isSuccess
                 }
 
-                NotesAction.DismissError -> failed.value = false
+                NotesAction.DismissError -> {
+                    failed.value = false
+                }
             }
         }
     }

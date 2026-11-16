@@ -142,17 +142,21 @@ class SlackDestination internal constructor(
                     vault.delete(pendingKey)
                 }
 
-                is Answer.Unreached -> return info.result
+                is Answer.Unreached -> {
+                    return info.result
+                }
             }
         }
 
         // Step 1: Slack reserves a file and gives the address its bytes go to.
-        val ticket = when (val answer = client.call(
-            EgressPurpose.DESTINATION_UPLOAD,
-            token,
-            "files.getUploadURLExternal",
-            mapOf("filename" to request.displayName, "length" to size.toString()),
-        )) {
+        val ticket = when (
+            val answer = client.call(
+                EgressPurpose.DESTINATION_UPLOAD,
+                token,
+                "files.getUploadURLExternal",
+                mapOf("filename" to request.displayName, "length" to size.toString()),
+            )
+        ) {
             is Answer.Ok -> answer.json
             is Answer.Refused -> return SlackErrors.result(answer.error, answer.status, answer.retryAfterMillis, log)
             is Answer.Unreached -> return answer.result
@@ -167,8 +171,14 @@ class SlackDestination internal constructor(
 
         // Step 2: the bytes, to that address.
         when (val sent = client.sendBytes(EgressPurpose.DESTINATION_UPLOAD, target, request.mimeType, request.file)) {
-            is EgressResult.Blocked -> return UploadResult.Failed(ReasonKeys.EGRESS_BLOCKED)
-            is EgressResult.Failed -> return UploadResult.Retry(SlackReasons.NETWORK)
+            is EgressResult.Blocked -> {
+                return UploadResult.Failed(ReasonKeys.EGRESS_BLOCKED)
+            }
+
+            is EgressResult.Failed -> {
+                return UploadResult.Retry(SlackReasons.NETWORK)
+            }
+
             is EgressResult.Sent -> {
                 val reply = sent.value
                 if (!reply.isSuccess) {
@@ -201,17 +211,21 @@ class SlackDestination internal constructor(
         val title = NameOf.titleOf(request.displayName)
         val comment = initialComment(title, documents.textOf(request.documentId))
         val files = buildJsonArray {
-            add(buildJsonObject {
-                put("id", fileId)
-                put("title", title)
-            })
+            add(
+                buildJsonObject {
+                    put("id", fileId)
+                    put("title", title)
+                },
+            )
         }
-        return when (val done = client.call(
-            EgressPurpose.DESTINATION_UPLOAD,
-            token,
-            "files.completeUploadExternal",
-            mapOf("files" to files.toString(), "channel_id" to channel, "initial_comment" to comment),
-        )) {
+        return when (
+            val done = client.call(
+                EgressPurpose.DESTINATION_UPLOAD,
+                token,
+                "files.completeUploadExternal",
+                mapOf("files" to files.toString(), "channel_id" to channel, "initial_comment" to comment),
+            )
+        ) {
             is Answer.Ok -> {
                 vault.delete(pendingKey)
                 UploadResult.Stored(remoteId = fileId, remoteSize = size)
@@ -224,7 +238,9 @@ class SlackDestination internal constructor(
                 result
             }
 
-            is Answer.Unreached -> done.result
+            is Answer.Unreached -> {
+                done.result
+            }
         }
     }
 
@@ -249,20 +265,30 @@ class SlackDestination internal constructor(
         }
         val info = client.query(EgressPurpose.DESTINATION_AUTH, token, "conversations.info", mapOf("channel" to channel))
         val channelName = when (info) {
-            is Answer.Ok -> info.json.obj("channel")?.string("name")
+            is Answer.Ok -> {
+                info.json.obj("channel")?.string("name")
+            }
+
             is Answer.Refused -> {
                 if (info.error == "channel_not_found") return Checked.Refused(SlackReasons.CHANNEL_NOT_FOUND)
                 log("Slack did not confirm the channel (${info.error}); it is kept as given.")
                 null
             }
 
-            is Answer.Unreached -> return Checked.Refused(reasonOf(info.result), retryable = info.result is UploadResult.Retry)
+            is Answer.Unreached -> {
+                return Checked.Refused(reasonOf(info.result), retryable = info.result is UploadResult.Retry)
+            }
         }
         val account = listOfNotNull(workspace, channelName?.let { "#$it" }).joinToString(" · ").ifEmpty { null }
         return Checked.Kept(account)
     }
 
-    private fun refusalReason(error: String): String = if (error in SlackErrors.SIGN_IN) SlackReasons.TOKEN_REJECTED else SlackReasons.REFUSED
+    private fun refusalReason(error: String): String = if (error in
+        SlackErrors.SIGN_IN
+    )
+        SlackReasons.TOKEN_REJECTED
+    else
+        SlackReasons.REFUSED
 
     private fun reasonOf(result: UploadResult): String = when (result) {
         is UploadResult.Failed -> result.reasonKey

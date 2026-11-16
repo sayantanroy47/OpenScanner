@@ -48,7 +48,9 @@ class LibraryDocumentsProvider : DocumentsProvider() {
 
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor {
         val row = when (val id = ProviderIds.parse(documentId)) {
-            ProviderId.Root -> ProviderRow(ProviderIds.ROOT, rootTitle(), ProviderIds.MIME_DIR, 0L, thumbnail = false)
+            ProviderId.Root -> {
+                ProviderRow(ProviderIds.ROOT, rootTitle(), ProviderIds.MIME_DIR, 0L, thumbnail = false)
+            }
 
             is ProviderId.Folder -> {
                 val service = readable() ?: throw FileNotFoundException(lockedInfo())
@@ -62,19 +64,27 @@ class LibraryDocumentsProvider : DocumentsProvider() {
                 ProviderRows.document(document)
             }
 
-            null -> throw FileNotFoundException(documentId)
+            null -> {
+                throw FileNotFoundException(documentId)
+            }
         }
         return documentCursor(projection, listOf(row), info = null)
     }
 
     override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
         val folder: FolderId? = when (val parent = ProviderIds.parse(parentDocumentId)) {
-            ProviderId.Root -> null
+            ProviderId.Root -> {
+                null
+            }
+
             is ProviderId.Folder -> {
                 listedFolders += parentDocumentId
                 parent.id
             }
-            else -> return documentCursor(projection, emptyList(), info = null)
+
+            else -> {
+                return documentCursor(projection, emptyList(), info = null)
+            }
         }
         val service = service() ?: return documentCursor(projection, emptyList(), info = lockedInfo())
         val listing = ProviderRows.listing(locked = service.locked()) {
@@ -203,12 +213,18 @@ class LibraryDocumentsProvider : DocumentsProvider() {
 
     private fun documentValue(column: String, row: ProviderRow): Any? = when (column) {
         DocumentsContract.Document.COLUMN_DOCUMENT_ID -> row.documentId
+
         DocumentsContract.Document.COLUMN_DISPLAY_NAME -> row.displayName
+
         DocumentsContract.Document.COLUMN_MIME_TYPE -> row.mimeType
+
         DocumentsContract.Document.COLUMN_LAST_MODIFIED -> row.lastModified
+
         DocumentsContract.Document.COLUMN_FLAGS -> if (row.thumbnail) DocumentsContract.Document.FLAG_SUPPORTS_THUMBNAIL else 0
+
         // Null when unknown: the column is optional, and an empty size is better than a wrong one (A10-104).
         DocumentsContract.Document.COLUMN_SIZE -> row.sizeBytes
+
         else -> null
     }
 

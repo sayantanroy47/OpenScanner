@@ -15,11 +15,11 @@ import android.provider.DocumentsContract.Root
 import android.provider.DocumentsProvider
 import androidx.test.core.app.ApplicationProvider
 import app.openscanner.core.common.sha256Hex
+import app.openscanner.feature.sendto.api.FolderUnavailableException
 import app.openscanner.feature.sendto.api.UploadRequest
 import app.openscanner.feature.sendto.api.UploadResult
 import kotlinx.coroutines.test.runTest
 import org.junit.After
-import app.openscanner.feature.sendto.api.FolderUnavailableException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -172,7 +172,8 @@ class SafFolderStoreTest {
             resumeToken = null,
             subfolder = null,
         )
-        val uploader = FolderUploader(folderUri = { DocumentsContract.buildTreeDocumentUri(AUTHORITY, ROOT_ID).toString() }, storeFor = { store })
+        val uploader =
+            FolderUploader(folderUri = { DocumentsContract.buildTreeDocumentUri(AUTHORITY, ROOT_ID).toString() }, storeFor = { store })
 
         val first = uploader.upload(request)
         val second = uploader.upload(request)

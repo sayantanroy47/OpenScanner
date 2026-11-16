@@ -101,6 +101,7 @@ object PiiDetector {
     private val DAY_MONTH_YEAR = Regex("(?<![\\p{L}\\d])(\\d{1,2})\\.?\\s+(\\p{L}{3,12})\\.?,?\\s+(\\d{4})(?!\\d)")
     private val MONTH_DAY_YEAR = Regex("(?<![\\p{L}\\d])(\\p{L}{3,12})\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})(?!\\d)")
     // Postcodes by country, each a shape a reference number does not have. Upper case as the post office writes them.
+
     /** A British postcode in its written form, outward and inward parts with their space (`SW1A 1AA`, `M1 1AE`). */
     private val UK_POSTCODE = Regex("""(?<![A-Za-z0-9])(?:GIR 0AA|[A-PR-UWYZ][A-HK-Y]?\d[A-Z\d]? \d[ABD-HJLNP-UW-Z]{2})(?![A-Za-z0-9])""")
 

@@ -57,18 +57,30 @@ internal fun builtInCategoryRes(key: String): Int? = when (key) {
 /** The string resource naming a required field in a check, by the field's name in the read; null for a name this build does not know. */
 internal fun checkFieldRes(detail: String?): Int? = when (detail) {
     "total" -> R.string.os_feature_money_impl_check_required_total
+
     "date" -> R.string.os_feature_money_impl_check_required_date
+
     "vendor" -> R.string.os_feature_money_impl_check_required_vendor
+
     "number" -> R.string.os_feature_money_impl_check_required_number
+
     "issued" -> R.string.os_feature_money_impl_check_required_issued
+
     "currency" -> R.string.os_feature_money_impl_check_required_currency
+
     "seller" -> R.string.os_feature_money_impl_check_required_seller
+
     "buyer" -> R.string.os_feature_money_impl_check_required_buyer
+
     "grandTotal" -> R.string.os_feature_money_impl_check_required_grand_total
+
     "amountDue" -> R.string.os_feature_money_impl_check_required_amount_due
+
     "buyerReference" -> R.string.os_feature_money_impl_check_required_buyer_reference
+
     // A payment code's check names the payee account, which the read screen shows under this label too.
     "payee" -> R.string.os_feature_money_impl_read_field_payee
+
     else -> null
 }
 
@@ -85,10 +97,22 @@ internal fun sourceRes(source: FinancialSource): Int = when (source) {
 /** The line a check shows: what it checked. A required-field check names the field it was about. */
 @Composable
 internal fun checkText(check: ReadCheck): String = when (check.rule) {
-    CheckRule.LINES_SUM -> stringResource(R.string.os_feature_money_impl_check_lines_sum)
-    CheckRule.TOTAL_ADDS_UP -> stringResource(R.string.os_feature_money_impl_check_total_adds_up)
-    CheckRule.TAX_BREAKDOWN_SUMS -> stringResource(R.string.os_feature_money_impl_check_tax_breakdown)
-    CheckRule.IDENTIFIER_FORMAT -> stringResource(R.string.os_feature_money_impl_check_identifier_format)
+    CheckRule.LINES_SUM -> {
+        stringResource(R.string.os_feature_money_impl_check_lines_sum)
+    }
+
+    CheckRule.TOTAL_ADDS_UP -> {
+        stringResource(R.string.os_feature_money_impl_check_total_adds_up)
+    }
+
+    CheckRule.TAX_BREAKDOWN_SUMS -> {
+        stringResource(R.string.os_feature_money_impl_check_tax_breakdown)
+    }
+
+    CheckRule.IDENTIFIER_FORMAT -> {
+        stringResource(R.string.os_feature_money_impl_check_identifier_format)
+    }
+
     CheckRule.REQUIRED_FIELD -> {
         val field = checkFieldRes(check.detail)?.let { stringResource(it) } ?: check.detail.orEmpty()
         stringResource(R.string.os_feature_money_impl_check_required, field)

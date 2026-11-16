@@ -86,12 +86,16 @@ internal object ReadingPixels {
                     out[at + 1] = (MAX - g).toByte()
                     out[at + 2] = (MAX - b).toByte()
                 }
+
                 PdfReadingTheme.SEPIA -> {
                     out[at] = sepiaRed(r, g, b).toByte()
                     out[at + 1] = sepiaGreen(r, g, b).toByte()
                     out[at + 2] = sepiaBlue(r, g, b).toByte()
                 }
-                PdfReadingTheme.PAPER -> Unit
+
+                PdfReadingTheme.PAPER -> {
+                    Unit
+                }
             }
         }
         return RenderedTile(tile.width, tile.height, out)

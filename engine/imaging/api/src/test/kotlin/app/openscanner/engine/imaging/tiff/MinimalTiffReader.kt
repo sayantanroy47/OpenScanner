@@ -220,6 +220,7 @@ internal object TestG4Decoder {
                         fill(current, maxOf(a0, 0), b2, color)
                         a0 = b2
                     }
+
                     mode == HORIZONTAL -> {
                         val start = maxOf(a0, 0)
                         val first = readRun(reader, color)
@@ -228,6 +229,7 @@ internal object TestG4Decoder {
                         fill(current, start + first, start + first + second, color xor 1)
                         a0 = start + first + second
                     }
+
                     else -> {
                         val a1 = b1 + (mode - VERTICAL_BASE)
                         fill(current, maxOf(a0, 0), a1, color)

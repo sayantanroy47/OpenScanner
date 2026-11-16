@@ -104,19 +104,19 @@ fun SettingsGroupScreen(
                 // One status-bar inset for the row and the title together. The title's own statusBarsPadding would add a second
                 // gap under the row, so the inset is consumed here for the children (Compose does not consume it by itself).
                 Column(Modifier.statusBarsPadding().consumeWindowInsets(WindowInsets.statusBars)) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (compact) OsBackButton(onClick = onBack)
-                    Spacer(Modifier.weight(1f))
-                    OsIconButton(
-                        icon = OsIcons.Search,
-                        contentDescription = stringResource(R.string.os_feature_settings_impl_search_hint),
-                        onClick = onSearch,
-                    )
-                }
-                OsLargeTitle(title = title, modifier = Modifier.padding(horizontal = 22.dp))
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (compact) OsBackButton(onClick = onBack)
+                        Spacer(Modifier.weight(1f))
+                        OsIconButton(
+                            icon = OsIcons.Search,
+                            contentDescription = stringResource(R.string.os_feature_settings_impl_search_hint),
+                            onClick = onSearch,
+                        )
+                    }
+                    OsLargeTitle(title = title, modifier = Modifier.padding(horizontal = 22.dp))
                 }
                 // The status sentence: each section's live line, read again each time the page opens (never a stale copy).
                 val status = roomSections.mapNotNull { section -> section.summary() }

@@ -2,12 +2,12 @@
 package app.openscanner.core.domain.evidence
 
 import app.openscanner.core.data.document.DocumentRepository
-import app.openscanner.core.evidence.CounterSigner
 import app.openscanner.core.domain.export.EvidenceZipExporter
 import app.openscanner.core.domain.export.ExportException
 import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportPage
 import app.openscanner.core.domain.export.ExportSpec
+import app.openscanner.core.evidence.CounterSigner
 import app.openscanner.core.evidence.EvidenceManifest
 import app.openscanner.core.evidence.EvidenceProblem
 import app.openscanner.core.evidence.EvidenceSigner

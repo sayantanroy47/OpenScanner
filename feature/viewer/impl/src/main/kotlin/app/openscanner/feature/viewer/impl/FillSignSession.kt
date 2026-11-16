@@ -2,6 +2,7 @@
 package app.openscanner.feature.viewer.impl
 
 import app.openscanner.core.common.OsLog
+import app.openscanner.core.data.signature.SignatureAssetRecord
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.PdfOverlay
 import app.openscanner.engine.pdf.annot.PdfAnnotation
@@ -18,8 +19,8 @@ import app.openscanner.engine.pdf.forms.FlatMarks
 import app.openscanner.engine.pdf.forms.FormDates
 import app.openscanner.engine.pdf.forms.FormScripts
 import app.openscanner.engine.pdf.forms.NearbyLabels
-import app.openscanner.engine.pdf.forms.PageSelection
 import app.openscanner.engine.pdf.forms.PagePlacement
+import app.openscanner.engine.pdf.forms.PageSelection
 import app.openscanner.engine.pdf.forms.PageWord
 import app.openscanner.engine.pdf.forms.ProfileMatching
 import app.openscanner.engine.pdf.forms.RecentEntries
@@ -29,7 +30,6 @@ import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.signature.SignatureKind
-import app.openscanner.core.data.signature.SignatureAssetRecord
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -398,7 +398,11 @@ internal class FillSignSession(
                 }
                 if (hit != null) focus(hit.id) else unfocus()
             }
-            FillTool.INITIALS, FillTool.SIGNATURE -> placePicture(page, x, y, ui.tool)
+
+            FillTool.INITIALS, FillTool.SIGNATURE -> {
+                placePicture(page, x, y, ui.tool)
+            }
+
             FillTool.TEXT, FillTool.COMB_TEXT -> {
                 val kind = ui.tool.mark() ?: return
                 // A mark tapped again moves its box and keeps its text and cell count; the box is drawn with that count, so a comb
@@ -411,6 +415,7 @@ internal class FillSignSession(
                     it.copy(pendingText = PendingTextMark(page = page, rect = rect, tool = ui.tool, combCount = count, text = text))
                 }
             }
+
             FillTool.DATE -> {
                 // A date mark waits for its text like a typed mark, so the picker can change the day before it is placed.
                 val kind = ui.tool.mark() ?: return
@@ -424,6 +429,7 @@ internal class FillSignSession(
                 )
                 mutable.update { it.copy(pendingText = mark) }
             }
+
             FillTool.CHECK, FillTool.CROSS, FillTool.DOT, FillTool.LINE -> {
                 val kind = ui.tool.mark() ?: return
                 writeMarks(marksFor(ui.tool, page, FlatMarks.defaultRect(kind, x, y), CombCells.MIN_CELLS, ""))
@@ -453,7 +459,8 @@ internal class FillSignSession(
         clearFocus()
     }
 
-    /** The scanned values, read from the library the first time they are needed and kept for the rest of the session. */
+    // The scanned values are read from the library the first time they are needed and kept for the rest of the session.
+
     /**
      * Shows the focus at once. The suggestions are the profile's values, plus the scanned values once their background read is done: a read
      * still running does not hold the focus, the keyboard or the draft, and it fills the suggestions in when it ends, for the field that is
@@ -739,6 +746,7 @@ internal class FillSignSession(
                 val width = if (action.stamp == FillStamp.INITIALS) INITIALS_WIDTH_PT else SIGNATURE_WIDTH_PT
                 pictureOverlays(targets, png, PagePlacement(CORNER_X, CORNER_Y, width, width / choice.aspect), sizes)
             }
+
             FillStamp.SELF_ATTESTED, FillStamp.TRUE_COPY -> {
                 val stampWords = if (action.stamp == FillStamp.SELF_ATTESTED) SELF_ATTESTED_TEXT else TRUE_COPY_TEXT
                 textOverlays(

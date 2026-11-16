@@ -7,8 +7,8 @@ import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
 import com.google.common.truth.Truth.assertThat
-import kotlin.time.Instant
 import org.junit.Test
+import kotlin.time.Instant
 
 class ProviderRowsTest {
     private val created = Instant.fromEpochMilliseconds(1_000L)

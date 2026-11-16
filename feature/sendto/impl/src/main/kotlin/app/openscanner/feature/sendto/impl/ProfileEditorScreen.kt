@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -118,13 +118,18 @@ fun ProfileEditorScreen(profileId: Long?, onBack: () -> Unit, modifier: Modifier
                 OsTextButton(text = stringResource(R.string.os_feature_sendto_impl_profile_discard_confirm), onClick = onBack)
             },
             dismissButton = {
-                OsTextButton(text = stringResource(R.string.os_feature_sendto_impl_profile_discard_keep), onClick = { confirmDiscard = false })
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_sendto_impl_profile_discard_keep),
+                    onClick = { confirmDiscard = false },
+                )
             },
         )
     }
 
     OsScreen(
-        title = stringResource(if (state.isNew) R.string.os_feature_sendto_impl_profile_new else R.string.os_feature_sendto_impl_profile_edit),
+        title = stringResource(
+            if (state.isNew) R.string.os_feature_sendto_impl_profile_new else R.string.os_feature_sendto_impl_profile_edit,
+        ),
         modifier = modifier,
         onBack = leave,
     ) { contentModifier ->
@@ -229,10 +234,17 @@ fun ProfileEditorScreen(profileId: Long?, onBack: () -> Unit, modifier: Modifier
                     stringResource(
                         when {
                             // X3-007: a restored profile has the flag but not the secret; it does not send until a password is typed.
-                            state.passwordLost && !draft.clearPassword && draft.password.isEmpty() ->
+                            state.passwordLost && !draft.clearPassword && draft.password.isEmpty() -> {
                                 R.string.os_feature_sendto_impl_profile_password_lost
-                            draft.hasPassword && !draft.clearPassword -> R.string.os_feature_sendto_impl_profile_password_saved
-                            else -> R.string.os_feature_sendto_impl_profile_password_hint
+                            }
+
+                            draft.hasPassword && !draft.clearPassword -> {
+                                R.string.os_feature_sendto_impl_profile_password_saved
+                            }
+
+                            else -> {
+                                R.string.os_feature_sendto_impl_profile_password_hint
+                            }
                         },
                     ),
                 )
@@ -368,11 +380,19 @@ private fun ProfilePasswordField(value: String, onValueChange: (String) -> Unit,
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         )
         val toggleDescription = stringResource(
-            if (revealed) R.string.os_feature_sendto_impl_profile_password_hide_cd else R.string.os_feature_sendto_impl_profile_password_show_cd,
+            if (revealed) {
+                R.string.os_feature_sendto_impl_profile_password_hide_cd
+            } else {
+                R.string.os_feature_sendto_impl_profile_password_show_cd
+            },
         )
         OsTextButton(
             text = stringResource(
-                if (revealed) R.string.os_feature_sendto_impl_profile_password_hide else R.string.os_feature_sendto_impl_profile_password_show,
+                if (revealed) {
+                    R.string.os_feature_sendto_impl_profile_password_hide
+                } else {
+                    R.string.os_feature_sendto_impl_profile_password_show
+                },
             ),
             onClick = { revealed = !revealed },
             modifier = Modifier

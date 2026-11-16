@@ -19,12 +19,12 @@ import app.openscanner.core.domain.kit.KitExportMode
 import app.openscanner.core.domain.kit.KitExporter
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.KitId
-import app.openscanner.core.testing.trashOver
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.FakeKitStore
 import app.openscanner.core.testing.FakeMarkerPdfEditor
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.core.testing.trashOver
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -72,11 +72,27 @@ class KitViewModelTest {
     private fun viewModel(): KitViewModel = KitViewModel(
         kitId = KitId(KIT),
         kits = KitRepository(kitStore.kits, db.documents, dispatchers),
-        documents = DocumentRepository(db.documents, db.pages, db.versions, temp.store, dispatchers, search = db.search, ocrResults = db.ocrResults),
+        documents = DocumentRepository(
+            db.documents,
+            db.pages,
+            db.versions,
+            temp.store,
+            dispatchers,
+            search = db.search,
+            ocrResults = db.ocrResults,
+        ),
         tiles = HomeTileRepository(kitStore.homeTiles, dispatchers),
         exporter = KitExporter(
             kits = KitRepository(kitStore.kits, db.documents, dispatchers),
-            documents = DocumentRepository(db.documents, db.pages, db.versions, temp.store, dispatchers, search = db.search, ocrResults = db.ocrResults),
+            documents = DocumentRepository(
+                db.documents,
+                db.pages,
+                db.versions,
+                temp.store,
+                dispatchers,
+                search = db.search,
+                ocrResults = db.ocrResults,
+            ),
             exports = ExportDocument(ExporterRegistry(listOf(MarkerExporter())), temp.store, pageSource, dispatchers),
             fileStore = temp.store,
             editor = editor,
@@ -90,7 +106,9 @@ class KitViewModelTest {
 
     /** Runs [block] on a fresh screen with its state being watched, as the screen does while it is on show. */
     private fun screen(block: suspend (KitViewModel) -> Unit) = runBlocking {
-        kitStore.seedKit(KitEntity(id = KIT, name = "Visa for Japan", template = null, sizeCapBytes = null, createdAt = CREATED, updatedAt = CREATED))
+        kitStore.seedKit(
+            KitEntity(id = KIT, name = "Visa for Japan", template = null, sizeCapBytes = null, createdAt = CREATED, updatedAt = CREATED),
+        )
         val vm = viewModel()
         val watch = launch(Dispatchers.Unconfined) { vm.state.collect {} }
         try {

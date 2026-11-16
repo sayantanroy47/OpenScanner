@@ -7,8 +7,6 @@ import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.windowInsetsBottomHeight
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +22,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -880,55 +880,31 @@ private fun plural(resources: android.content.res.Resources, id: Int, count: Int
 /** What a move, merge or stitch did, in words (M1 1.18-03). */
 private fun moveNoticeText(resources: android.content.res.Resources, notice: MoveNotice): String = when (notice.kind) {
     MoveNotice.Kind.MOVED -> plural(resources, R.plurals.os_feature_document_impl_notice_moved, notice.pages)
-
     MoveNotice.Kind.SPLIT -> plural(resources, R.plurals.os_feature_document_impl_notice_split, notice.pages)
-
     MoveNotice.Kind.MERGED -> plural(resources, R.plurals.os_feature_document_impl_notice_merged, notice.pages)
-
     MoveNotice.Kind.STITCHED -> resources.getString(R.string.os_feature_document_impl_notice_stitched_one)
-
     MoveNotice.Kind.STITCH_NO_OVERLAP -> resources.getString(R.string.os_feature_document_impl_stitch_no_overlap)
-
     MoveNotice.Kind.STITCH_AMBIGUOUS -> resources.getString(R.string.os_feature_document_impl_stitch_ambiguous)
-
     MoveNotice.Kind.STITCH_FAILED -> resources.getString(R.string.os_feature_document_impl_stitch_failed)
-
     MoveNotice.Kind.GLARE_FUSED -> resources.getString(R.string.os_feature_document_impl_notice_glare_fused, notice.pages)
-
     MoveNotice.Kind.GLARE_NO_MATCH -> resources.getString(R.string.os_feature_document_impl_glare_no_match)
-
     MoveNotice.Kind.GLARE_FAILED -> resources.getString(R.string.os_feature_document_impl_glare_failed)
-
     MoveNotice.Kind.CUT_AT_SEPARATORS -> plural(resources, R.plurals.os_feature_document_impl_notice_cut, notice.pages)
-
     MoveNotice.Kind.NO_SEPARATORS -> resources.getString(R.string.os_feature_document_impl_no_separators)
-
     MoveNotice.Kind.CUT_FAILED -> resources.getString(R.string.os_feature_document_impl_cut_failed)
-
     MoveNotice.Kind.DELETE_FAILED -> resources.getString(R.string.os_feature_document_impl_pages_delete_failed)
-
     MoveNotice.Kind.MOVE_FAILED -> resources.getString(R.string.os_feature_document_impl_pages_move_failed)
-
     MoveNotice.Kind.MERGE_FAILED -> resources.getString(R.string.os_feature_document_impl_merge_failed)
-
     MoveNotice.Kind.COLORED -> resources.getString(R.string.os_feature_document_impl_notice_colored)
-
     MoveNotice.Kind.DELETED -> plural(resources, R.plurals.os_feature_document_impl_pages_deleted, notice.pages)
-
     MoveNotice.Kind.DUPLICATED -> plural(resources, R.plurals.os_feature_document_impl_notice_duplicated, notice.pages)
-
     MoveNotice.Kind.DUPLICATE_FAILED -> resources.getString(R.string.os_feature_document_impl_duplicate_failed)
-
     MoveNotice.Kind.ROTATED -> plural(resources, R.plurals.os_feature_document_impl_notice_rotated, notice.pages)
-
     MoveNotice.Kind.ROTATE_FAILED -> resources.getString(R.string.os_feature_document_impl_rotate_failed)
-
     MoveNotice.Kind.RESET -> plural(resources, R.plurals.os_feature_document_impl_notice_reset, notice.pages)
-
     MoveNotice.Kind.RESET_FAILED -> resources.getString(R.string.os_feature_document_impl_reset_failed)
     MoveNotice.Kind.PAGE_MOVED -> resources.getString(R.string.os_feature_document_impl_notice_page_moved)
     MoveNotice.Kind.RENAME_FAILED -> resources.getString(R.string.os_feature_document_impl_rename_failed)
-
     MoveNotice.Kind.FIELD_SAVED -> resources.getString(R.string.os_feature_document_impl_notice_field_saved)
     MoveNotice.Kind.FIELD_CLEARED -> resources.getString(R.string.os_feature_document_impl_notice_field_cleared)
     MoveNotice.Kind.FIELD_REFUSED -> resources.getString(R.string.os_feature_document_impl_notice_field_refused)

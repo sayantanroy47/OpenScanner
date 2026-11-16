@@ -81,7 +81,7 @@ class OcrParityHarness {
                 writer.newLine()
             }
         }
-        println("PARITY ${set.name}: ${total} ms")
+        println("PARITY ${set.name}: $total ms")
         runtime.close()
     }
 
@@ -98,7 +98,19 @@ class OcrParityHarness {
                         put("text", line.text)
                         put("block", line.blockIndex)
                         put("score", line.words.map { it.confidence }.average())
-                        put("poly", buildJsonArray { quad.forEach { add(buildJsonArray { add(JsonPrimitive(it.x * image.width)); add(JsonPrimitive(it.y * image.height)) }) } })
+                        put(
+                            "poly",
+                            buildJsonArray {
+                                quad.forEach {
+                                    add(
+                                        buildJsonArray {
+                                            add(JsonPrimitive(it.x * image.width))
+                                            add(JsonPrimitive(it.y * image.height))
+                                        },
+                                    )
+                                }
+                            },
+                        )
                     },
                 )
             }
@@ -108,7 +120,11 @@ class OcrParityHarness {
     /** The recogniser alone over quads given in PaddleOCR's corner order (top-left, top-right, bottom-right, bottom-left). */
     private fun readGivenBoxes(recogniser: CtcRecogniser, image: PixelImage, quads: JsonArray): JsonArray {
         val rects = quads.map { entry ->
-            val p = entry.jsonObject.getValue("poly").jsonArray.map { pt -> pt.jsonArray.let { Pt(it[0].jsonPrimitive.float, it[1].jsonPrimitive.float) } }
+            val p = entry.jsonObject.getValue("poly").jsonArray.map { pt ->
+                pt.jsonArray.let {
+                    Pt(it[0].jsonPrimitive.float, it[1].jsonPrimitive.float)
+                }
+            }
             rectOf(p)
         }
         val read = if (rects.isEmpty()) emptyList() else recogniser.recognise(image, rects)

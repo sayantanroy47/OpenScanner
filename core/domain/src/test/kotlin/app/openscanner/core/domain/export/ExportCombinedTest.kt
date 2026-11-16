@@ -64,8 +64,14 @@ class ExportCombinedTest {
                 doc("receipt", title = "Receipt", pageCount = 3).copy(kind = "PDF"),
             ),
         )
-        temp.store.pdfOriginal(DocumentId("lease")).apply { parentFile?.mkdirs(); writeBytes(ByteArray(4_000) { 1 }) }
-        temp.store.pdfOriginal(DocumentId("receipt")).apply { parentFile?.mkdirs(); writeBytes(ByteArray(6_000) { 2 }) }
+        temp.store.pdfOriginal(DocumentId("lease")).apply {
+            parentFile?.mkdirs()
+            writeBytes(ByteArray(4_000) { 1 })
+        }
+        temp.store.pdfOriginal(DocumentId("receipt")).apply {
+            parentFile?.mkdirs()
+            writeBytes(ByteArray(6_000) { 2 })
+        }
         val lease = repository.document(DocumentId("lease"))!!
         val receipt = repository.document(DocumentId("receipt"))!!
         return SharedDocument(lease, 2) to SharedDocument(receipt, 3)
@@ -75,7 +81,11 @@ class ExportCombinedTest {
     fun the_pages_come_in_the_order_given_with_one_outline_entry_per_document() = runTest {
         val (lease, receipt) = seedTwo()
 
-        val artifact = exports().exportCombined(listOf(receipt, lease), ExportSpec(ExportFormat.PDF), nameSuffix = " and 1 more").getOrThrow()
+        val artifact = exports().exportCombined(
+            listOf(receipt, lease),
+            ExportSpec(ExportFormat.PDF),
+            nameSuffix = " and 1 more",
+        ).getOrThrow()
 
         val assembly = editor.assemblies.single()
         assertThat(assembly.sources.map { it.pages.size }).containsExactly(3, 2).inOrder()

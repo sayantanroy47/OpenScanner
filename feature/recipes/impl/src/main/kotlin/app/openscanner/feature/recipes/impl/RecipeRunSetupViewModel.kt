@@ -29,7 +29,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/** A recent document the run can be chosen for, when "Run on…" was opened with none chosen. */
+// A recent document the run can be chosen for, when "Run on…" was opened with none chosen.
+
 /** A document the setup screen offers: [copyable] when a copy run can take it, a PDF with its file or a scan that the run exports (A14-008). */
 data class PickableDocument(val id: String, val title: String, val copyable: Boolean)
 

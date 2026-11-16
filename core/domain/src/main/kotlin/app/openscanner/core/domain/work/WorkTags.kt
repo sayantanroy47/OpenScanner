@@ -105,6 +105,7 @@ data class WorkSnapshot(
         val periodic = WorkTags.PERIODIC in tags
         val state: WorkState = when (this.state) {
             WorkSnapshotState.CANCELLED -> return null
+
             WorkSnapshotState.ENQUEUED, WorkSnapshotState.BLOCKED -> when {
                 periodic -> return null
                 this.state == WorkSnapshotState.BLOCKED -> WorkState.Queued
@@ -113,19 +114,31 @@ data class WorkSnapshot(
                 runAttemptCount > 0 -> WorkState.Waiting(WaitReason.RETRY)
                 else -> WorkState.Queued
             }
+
             WorkSnapshotState.RUNNING -> WorkState.Running
+
             WorkSnapshotState.SUCCEEDED -> WorkState.Done(finishedAt = observedAt)
+
             WorkSnapshotState.FAILED -> WorkState.Failed(FailReason.fromKey(reasonKey), detail)
         }
         val actions = buildSet {
             when (state) {
-                WorkState.Queued, WorkState.Running -> add(WorkAction.STOP)
+                WorkState.Queued, WorkState.Running -> {
+                    add(WorkAction.STOP)
+                }
+
                 is WorkState.Waiting -> {
                     add(WorkAction.STOP)
                     if (WorkAction.SEND_NOW in extraActions) add(WorkAction.SEND_NOW)
                 }
-                is WorkState.Failed -> if (WorkAction.TRY_AGAIN in extraActions) add(WorkAction.TRY_AGAIN)
-                is WorkState.Done -> Unit
+
+                is WorkState.Failed -> {
+                    if (WorkAction.TRY_AGAIN in extraActions) add(WorkAction.TRY_AGAIN)
+                }
+
+                is WorkState.Done -> {
+                    Unit
+                }
             }
         }
         val count = if (done != null && total != null && total > 0) WorkCount(done.coerceAtMost(total), total) else null

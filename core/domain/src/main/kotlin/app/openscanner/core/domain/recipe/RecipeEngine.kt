@@ -205,7 +205,10 @@ class RecipeEngine(
     private suspend fun executeLocked(runId: String, secret: String?, onItem: suspend (RecipeItem) -> Unit): RecipeRunSummary {
         val persisted = store.load(runId) ?: return RecipeRunSummary(runId, emptyList(), finished = false)
         val recipe = when (val imported = PdfRecipeCodec.decode(persisted.recipeJson, registry)) {
-            is RecipeImport.Imported -> imported.recipe
+            is RecipeImport.Imported -> {
+                imported.recipe
+            }
+
             is RecipeImport.Rejected -> {
                 // The recipe was stored by this app, so this only happens when a step it used no longer exists. Each unfinished
                 // document is failed with the reason, rather than the run silently doing nothing.
@@ -288,12 +291,14 @@ class RecipeEngine(
                         files.discard(work)
                         return failed(step.type, REASON_UNKNOWN_STEP)
                     }
+
                     outcome is StepOutcome.Succeeded -> {
                         title = outcome.title?.takeIf { it.isNotBlank() } ?: title
                         completed = index + 1
                         store.recordStep(runId, item.documentId, completed, title)
                         before.delete()
                     }
+
                     outcome is StepOutcome.Failed -> {
                         before.delete()
                         files.discard(work)
@@ -319,6 +324,7 @@ class RecipeEngine(
                     val reason = (outcome as? StepOutcome.Failed)?.reasonKey ?: REASON_UNKNOWN_STEP
                     return failed(step.type, reason)
                 }
+
                 outcome is StepOutcome.Succeeded -> {
                     completed = index + 1
                     store.recordStep(runId, item.documentId, completed, title)

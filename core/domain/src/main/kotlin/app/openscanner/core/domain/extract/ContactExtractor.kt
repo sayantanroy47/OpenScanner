@@ -105,8 +105,10 @@ object ContactExtractor {
             // A street left over from an address line (`+44 20 7946 0958 Baker Street`) is not a name, and an address line is read by addressOf.
             val keepsName = mostlyContact && isNameLike(cleaned) && !hasStreetWord(cleaned)
             val keepsCompany = hasContact && COMPANY_SUFFIX.containsMatchIn(cleaned)
-            if (keepsName || keepsCompany) left[i] = cleaned
-            else if (mostlyContact && !isAddressLine(row.text)) consumed += i
+            if (keepsName || keepsCompany)
+                left[i] = cleaned
+            else if (mostlyContact && !isAddressLine(row.text))
+                consumed += i
         }
 
         val address = addressOf(rows, consumed)

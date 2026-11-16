@@ -33,7 +33,14 @@ class PageOrganizeViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun organizer(pages: Int = 3) = PageOrganizeViewModel(id, SavedStateHandle(), tools, FakeSignaturePlacements(), NoPageThumbnails, library).also {
+    private fun organizer(pages: Int = 3) = PageOrganizeViewModel(
+        id,
+        SavedStateHandle(),
+        tools,
+        FakeSignaturePlacements(),
+        NoPageThumbnails,
+        library,
+    ).also {
         tools.inspectAnswer = { _, _ -> PdfOpenResult.Opened(testInfo(pages)) }
         it.onAction(PageOrganizeAction.Unlock(""))
     }
@@ -497,7 +504,9 @@ class PageOrganizeViewModelTest {
         assertThat(shownQuarterTurns(rotation = 90, fileRotation = 0)).isEqualTo(1)
         assertThat(shownQuarterTurns(rotation = 0, fileRotation = 90)).isEqualTo(3)
         assertThat(shownQuarterTurns(rotation = 180, fileRotation = 270)).isEqualTo(3)
-        assertThat(PageOrganizeViewModel.removed(listOf(OutputPage(0, 0), OutputPage(1, 0), OutputPage(2, 0)), setOf(1)).map { it.sourceIndex })
+        assertThat(
+            PageOrganizeViewModel.removed(listOf(OutputPage(0, 0), OutputPage(1, 0), OutputPage(2, 0)), setOf(1)).map { it.sourceIndex },
+        )
             .containsExactly(0, 2).inOrder()
     }
 }

@@ -182,8 +182,14 @@ object PdfReflow {
         }
         for (line in byTop) {
             when {
-                line.right <= gutter -> left += line
-                line.left >= gutter -> right += line
+                line.right <= gutter -> {
+                    left += line
+                }
+
+                line.left >= gutter -> {
+                    right += line
+                }
+
                 else -> {
                     flushColumns()
                     out += line

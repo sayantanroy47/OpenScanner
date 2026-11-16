@@ -9,9 +9,9 @@ import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
-import app.openscanner.core.testing.trashOver
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.TemporaryFileStoreRule
+import app.openscanner.core.testing.trashOver
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

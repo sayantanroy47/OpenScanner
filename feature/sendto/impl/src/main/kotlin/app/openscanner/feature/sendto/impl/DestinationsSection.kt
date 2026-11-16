@@ -5,10 +5,10 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -43,12 +43,12 @@ import app.openscanner.core.designsystem.icon.OsIcon
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsSpacing
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.OsSettingsSectionFrame
 import app.openscanner.core.ui.SettingEntry
 import app.openscanner.core.ui.SettingKind
 import app.openscanner.core.ui.SettingsGroup
 import app.openscanner.core.ui.SettingsSection
-import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.TemplateTokenChips
 import app.openscanner.core.ui.TemplateTokenChoice
 import app.openscanner.core.ui.TemplateTokenField

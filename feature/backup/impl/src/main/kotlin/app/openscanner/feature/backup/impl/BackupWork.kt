@@ -103,8 +103,14 @@ class BackupWorker(
             }
         }
         when (run) {
-            BackupRun.Done, BackupRun.Skipped -> Result.success()
-            BackupRun.Retry -> Result.retry()
+            BackupRun.Done, BackupRun.Skipped -> {
+                Result.success()
+            }
+
+            BackupRun.Retry -> {
+                Result.retry()
+            }
+
             is BackupRun.Failed -> {
                 notifications.failed(run.reason)
                 // A periodic work's failure and success both wait for the next period; success keeps the work's history clean.

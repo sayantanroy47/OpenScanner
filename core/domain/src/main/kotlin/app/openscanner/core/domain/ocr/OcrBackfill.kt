@@ -61,13 +61,19 @@ class OcrBackfill(
      */
     private fun givingWay(shouldContinue: () -> Boolean): () -> Boolean = {
         when {
-            !shouldContinue() -> false
+            !shouldContinue() -> {
+                false
+            }
+
             // Asked once more only after a wait: a stop may have come while the reading waited.
             foreground.isWaiting -> {
                 foreground.giveWay(giveWayMillis, stop = { !shouldContinue() })
                 shouldContinue()
             }
-            else -> true
+
+            else -> {
+                true
+            }
         }
     }
 

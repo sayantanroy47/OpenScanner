@@ -3,8 +3,8 @@ package app.openscanner.feature.pagetools.impl
 
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.testing.OsScreenshotRule
-import app.openscanner.core.testing.ThemeVariant
 import app.openscanner.core.testing.TestViewModelFactory
+import app.openscanner.core.testing.ThemeVariant
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
 import app.openscanner.engine.pdf.PdfOpenResult
 import org.junit.Rule
@@ -35,7 +35,15 @@ class PageOrganizeScreenshotTest(private val variant: ThemeVariant) : PageToolSc
             add(testDocument("doc", "Contract"))
             inspectAnswer = { _, _ -> PdfOpenResult.Opened(testInfo(3)) }
         }
-        val viewModel = PageOrganizeViewModel(id, androidx.lifecycle.SavedStateHandle(), tools, FakeSignaturePlacements(), NoPageThumbnails, FakePdfLibrary())
+        val viewModel =
+            PageOrganizeViewModel(
+                id,
+                androidx.lifecycle.SavedStateHandle(),
+                tools,
+                FakeSignaturePlacements(),
+                NoPageThumbnails,
+                FakePdfLibrary(),
+            )
         screenshot.setContent {
             LocalViewModelFactoryProvider(
                 TestViewModelFactory(assisted = mapOf(PageOrganizeViewModel::class to { assistedFactoryOf(viewModel) })),

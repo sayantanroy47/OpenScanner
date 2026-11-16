@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data.document
 
-import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsLog
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.common.sha256Hex
 import app.openscanner.core.data.files.FileStore
 import app.openscanner.core.data.files.isThumbName
@@ -189,7 +189,9 @@ class DocumentRepository(
             untilMillis = untilMillis,
             limit = if (inMemory) Int.MAX_VALUE else limit,
         )
-        val kept = if (!inMemory) rows else {
+        val kept = if (!inMemory) {
+            rows
+        } else {
             val scopeSet = scope?.toSet()
             val folderSet = folders?.toSet()
             rows.filter { (scopeSet == null || it.id in scopeSet) && (folderSet == null || it.folderId in folderSet) }.take(limit)

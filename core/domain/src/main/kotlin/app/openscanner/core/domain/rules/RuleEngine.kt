@@ -289,25 +289,31 @@ class RuleEngine(
             // A folder, pin or colour the person has set since the rule set it is kept, as a changed name is: Undo takes back only what
             // the rule did and still stands. A document that is gone has nothing to take back, so it is kept too.
             when (change) {
-                is RuleChange.FolderSet -> if (documents.facts(id)?.folder == change.after) {
-                    documents.setFolder(id, change.before)
-                    reverted++
-                } else {
-                    kept++
+                is RuleChange.FolderSet -> {
+                    if (documents.facts(id)?.folder == change.after) {
+                        documents.setFolder(id, change.before)
+                        reverted++
+                    } else {
+                        kept++
+                    }
                 }
 
-                is RuleChange.PinSet -> if (documents.facts(id)?.pinned == change.after) {
-                    documents.setPinned(id, change.before)
-                    reverted++
-                } else {
-                    kept++
+                is RuleChange.PinSet -> {
+                    if (documents.facts(id)?.pinned == change.after) {
+                        documents.setPinned(id, change.before)
+                        reverted++
+                    } else {
+                        kept++
+                    }
                 }
 
-                is RuleChange.ColorSet -> if (documents.facts(id)?.color == change.after) {
-                    documents.setColor(id, change.before)
-                    reverted++
-                } else {
-                    kept++
+                is RuleChange.ColorSet -> {
+                    if (documents.facts(id)?.color == change.after) {
+                        documents.setColor(id, change.before)
+                        reverted++
+                    } else {
+                        kept++
+                    }
                 }
 
                 is RuleChange.TitleSet -> {
@@ -328,7 +334,9 @@ class RuleEngine(
                     if (money?.removeExpense(change.expenseId) == true) reverted++ else kept++
                 }
 
-                is RuleChange.Sent, is RuleChange.Skipped, TotalsRead, is CopyQueued -> Unit
+                is RuleChange.Sent, is RuleChange.Skipped, TotalsRead, is CopyQueued -> {
+                    Unit
+                }
             }
         }
         store.updateEntry(entry.copy(status = RuleLogStatus.UNDONE, undoneAt = clock()))
@@ -349,14 +357,23 @@ class RuleEngine(
             }
             val verdict = RuleEvaluator.evaluate(automation.conditions, facts)
             val planned: List<PlannedStep> = when {
-                verdict == Verdict.NO_MATCH -> emptyList()
-                automation.makesCopies ->
+                verdict == Verdict.NO_MATCH -> {
+                    emptyList()
+                }
+
+                automation.makesCopies -> {
                     listOf<PlannedStep>(PlannedStep.MakeCopy(steps.filterIsInstance<AutomationStep.FileStep>().map { it.type }))
-                else -> RulePlanner.planSteps(steps, facts, planContext(steps, id))
+                }
+
+                else -> {
+                    RulePlanner.planSteps(steps, facts, planContext(steps, id))
+                }
             }
             when (verdict) {
                 Verdict.NO_MATCH -> DryRunLine(id, facts.title, DryRunOutcome.NO_MATCH, emptyList())
+
                 Verdict.MATCH -> DryRunLine(id, facts.title, DryRunOutcome.ACTS, planned)
+
                 Verdict.UNSURE -> if (automation.options.holdWhenUnsure) {
                     DryRunLine(id, facts.title, DryRunOutcome.HELD_FOR_REVIEW, planned)
                 } else {
@@ -386,7 +403,9 @@ class RuleEngine(
         if (automation.makesCopies && copies?.canCopy(documentId) != true) return null
         val steps = AutomationConversion.inRunOrder(automation.steps)
         return when (RuleEvaluator.evaluate(automation.conditions, facts)) {
-            Verdict.NO_MATCH -> null
+            Verdict.NO_MATCH -> {
+                null
+            }
 
             Verdict.UNSURE -> {
                 if (!automation.options.holdWhenUnsure) return null
@@ -460,10 +479,19 @@ class RuleEngine(
         for (step in steps) {
             val facts = documents.facts(documentId) ?: break
             when (step) {
-                AutomationStep.ReadTotals -> changes += readTotals(documentId)
-                is AutomationStep.AddToExpenses -> addToExpenses(documentId, step)?.let { changes += it }
+                AutomationStep.ReadTotals -> {
+                    changes += readTotals(documentId)
+                }
+
+                is AutomationStep.AddToExpenses -> {
+                    addToExpenses(documentId, step)?.let { changes += it }
+                }
+
                 // A file step is never run in place: an automation with one makes a copy (see applyOne). Kept for exhaustiveness.
-                is AutomationStep.FileStep -> changes += RuleChange.Skipped(SkipReason.NOT_A_PDF.name)
+                is AutomationStep.FileStep -> {
+                    changes += RuleChange.Skipped(SkipReason.NOT_A_PDF.name)
+                }
+
                 is AutomationStep.Rename, is AutomationStep.MoveToFolder, is AutomationStep.AddTags,
                 is AutomationStep.RemoveTags, is AutomationStep.SetColor, is AutomationStep.SetPinned,
                 is AutomationStep.SendTo,
@@ -483,10 +511,12 @@ class RuleEngine(
                 RuleChange.FolderSet(step.from, step.to)
             }
 
-            is PlannedStep.Rename -> if (documents.rename(documentId, step.to)) {
-                RuleChange.TitleSet(step.from, step.to)
-            } else {
-                RuleChange.Skipped(SkipReason.TITLE_LOCKED.name)
+            is PlannedStep.Rename -> {
+                if (documents.rename(documentId, step.to)) {
+                    RuleChange.TitleSet(step.from, step.to)
+                } else {
+                    RuleChange.Skipped(SkipReason.TITLE_LOCKED.name)
+                }
             }
 
             is PlannedStep.AddTags -> {
@@ -518,9 +548,17 @@ class RuleEngine(
                 }
             }
 
-            is PlannedStep.Skipped -> RuleChange.Skipped(step.reason.name)
-            is PlannedStep.StepSkipped -> RuleChange.Skipped(step.reason.name)
-            is PlannedStep.Unchanged, PlannedStep.ReadTotals, is PlannedStep.AddToExpenses, is PlannedStep.MakeCopy -> null
+            is PlannedStep.Skipped -> {
+                RuleChange.Skipped(step.reason.name)
+            }
+
+            is PlannedStep.StepSkipped -> {
+                RuleChange.Skipped(step.reason.name)
+            }
+
+            is PlannedStep.Unchanged, PlannedStep.ReadTotals, is PlannedStep.AddToExpenses, is PlannedStep.MakeCopy -> {
+                null
+            }
         }
 
     private suspend fun readTotals(documentId: DocumentId): RuleChange {

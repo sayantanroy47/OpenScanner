@@ -477,12 +477,16 @@ private fun ImportCropCheck(check: ImportCheck, onAction: (ImportAction) -> Unit
         Column(contentModifier.fillMaxSize()) {
             val note = when {
                 check.failed -> R.string.os_feature_library_impl_import_check_failed
+
                 // No outline to show (none found, or one with no page's shape, which the import never offers: S7) says so plainly,
                 // even when the import also marked the crop doubtful.
                 // A scan or a page that fills the picture is kept whole without doubt (PageBorder): say that, not that nothing was found.
                 check.found == null && !check.doubtful -> R.string.os_feature_library_impl_import_check_is_page
+
                 check.found == null -> R.string.os_feature_library_impl_import_check_none
+
                 check.doubtful -> R.string.os_feature_library_impl_import_check_doubtful
+
                 else -> null
             }
             if (note != null) {
@@ -524,7 +528,11 @@ private fun ImportCropCheck(check: ImportCheck, onAction: (ImportAction) -> Unit
                 if (!(whole && check.found == null)) {
                     OsTextButton(
                         text = stringResource(
-                            if (whole) R.string.os_feature_library_impl_import_check_found else R.string.os_feature_library_impl_import_check_whole,
+                            if (whole) {
+                                R.string.os_feature_library_impl_import_check_found
+                            } else {
+                                R.string.os_feature_library_impl_import_check_whole
+                            },
                         ),
                         onClick = { onAction(ImportAction.CheckToggleWhole) },
                         modifier = Modifier.padding(vertical = 6.dp),
@@ -540,7 +548,11 @@ private fun ImportCropCheck(check: ImportCheck, onAction: (ImportAction) -> Unit
             }
             OsPrimaryButton(
                 text = stringResource(
-                    if (check.isLast) R.string.os_feature_library_impl_import_check_keep else R.string.os_feature_library_impl_import_check_next,
+                    if (check.isLast) {
+                        R.string.os_feature_library_impl_import_check_keep
+                    } else {
+                        R.string.os_feature_library_impl_import_check_next
+                    },
                 ),
                 onClick = { onAction(ImportAction.CheckKeep) },
                 modifier = Modifier

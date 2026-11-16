@@ -131,13 +131,19 @@ class ToolsViewModel
         fun onAction(action: ToolsAction) {
             when (action) {
                 is ToolsAction.Query -> state.update { it.copy(query = action.text) }
+
                 is ToolsAction.Open -> open(action.tool, action.documentId)
+
                 is ToolsAction.ForDocument -> viewDocument(action.documentId)
+
                 is ToolsAction.ChooseDocument -> chooseDocument(action.document)
+
                 ToolsAction.DismissChooser -> state.update {
                     it.copy(choosing = null, documents = emptyList(), loadingDocuments = false, documentsFailed = false)
                 }
+
                 ToolsAction.RetryChooser -> state.value.choosing?.let { showChooser(it) }
+
                 ToolsAction.RouteConsumed -> state.update { it.copy(route = null) }
             }
         }
@@ -164,11 +170,14 @@ class ToolsViewModel
                     when {
                         // An unknown document is the tool screen's to explain; a tool that needs none opens without one.
                         document == null -> requestRoute(tool, tool.routeFor(documentId.takeIf { tool.needsDocument }))
+
                         // A PDF-only tool named for a scan asks for a PDF instead of opening on a document it cannot read. A tool
                         // that needs no document opens its own picker instead.
                         tool.pdfOnly && document.kind != DocumentKind.PDF -> showChooserOrOwnPicker(tool)
+
                         // A tool that does not apply to this document (a check for a document with no record) offers the documents it does.
                         !tool.appliesTo(document) -> showChooserOrOwnPicker(tool)
+
                         else -> requestRoute(tool, routeOn(tool, document))
                     }
                 }

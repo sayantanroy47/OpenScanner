@@ -101,7 +101,7 @@ import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.adaptive.LocalOsWindowSize
 import java.time.YearMonth
 
-/**
+/*
  * Searching the library (FR-SRCH-001, M6 6.4).
  *
  * The field takes focus on entry, because a user who tapped Search has already decided to type - making
@@ -112,6 +112,7 @@ import java.time.YearMonth
  * A question in plain words also shows how it was read, and the sentence that answers it with the page it came from. The
  * smart folders and the timeline sit under the field while it is empty.
  */
+
 /**
  * The Home pin of the smart folder the search screen has open (M2 6.6, FR-UX-013): whether it is on Home now, and the toggle that puts it
  * there or takes it off.
@@ -345,79 +346,80 @@ fun SearchScreen(
 
         // The results take the rest of the screen; under Find's sections there are no results, so the sections keep the space.
         Box(if (findSections) Modifier else Modifier.weight(1f)) {
-        when {
-            state.searching && state.results.isEmpty() -> {
-                SearchProgress()
-            }
+            when {
+                state.searching && state.results.isEmpty() -> {
+                    SearchProgress()
+                }
 
-            state.isEmptyResult -> {
-                OsEmptyState(
-                    title = stringResource(R.string.os_feature_search_impl_no_results),
-                    scene = EmptyScene.SEARCH,
-                    message = stringResource(
-                        R.string.os_feature_search_impl_no_results_subtitle,
-                        state.query.trim(),
-                    ),
-                    modifier = Modifier.padding(bottom = dockClearance),
-                    // A misspelled word has a one-tap correction, which replaces the question on screen (A9-D05).
-                    action = state.suggestion?.let { corrected ->
-                        correctionAction(corrected) { viewModel.onAction(SearchAction.SetQuery(corrected)) }
-                    },
-                )
-            }
+                state.isEmptyResult -> {
+                    OsEmptyState(
+                        title = stringResource(R.string.os_feature_search_impl_no_results),
+                        scene = EmptyScene.SEARCH,
+                        message = stringResource(
+                            R.string.os_feature_search_impl_no_results_subtitle,
+                            state.query.trim(),
+                        ),
+                        modifier = Modifier.padding(bottom = dockClearance),
+                        // A misspelled word has a one-tap correction, which replaces the question on screen (A9-D05).
+                        action = state.suggestion?.let { corrected ->
+                            correctionAction(corrected) { viewModel.onAction(SearchAction.SetQuery(corrected)) }
+                        },
+                    )
+                }
 
-            state.isIndexEmpty -> {
-                OsEmptyState(
-                    title = stringResource(R.string.os_feature_search_impl_empty_index),
-                    art = PaperCutArt.LIBRARY,
-                    message = stringResource(R.string.os_feature_search_impl_empty_index_subtitle),
-                    modifier = Modifier.padding(bottom = dockClearance),
-                )
-            }
+                state.isIndexEmpty -> {
+                    OsEmptyState(
+                        title = stringResource(R.string.os_feature_search_impl_empty_index),
+                        art = PaperCutArt.LIBRARY,
+                        message = stringResource(R.string.os_feature_search_impl_empty_index_subtitle),
+                        modifier = Modifier.padding(bottom = dockClearance),
+                    )
+                }
 
-            // Find's own sections fill the space under an empty field; the prompt below them had no room and was cut in half
-            // (critique 2026-10-26).
-            topLevel && state.query.isBlank() -> Unit
+                // Find's own sections fill the space under an empty field; the prompt below them had no room and was cut in half
+                // (critique 2026-10-26).
+                topLevel && state.query.isBlank() -> {
+                    Unit
+                }
 
-            // A search that did not finish is not "nothing found": it says so and offers to run again (R09c-013).
-            state.searchFailed && state.results.isEmpty() -> {
-                OsEmptyState(
-                    title = stringResource(R.string.os_feature_search_impl_failed_title),
-                    message = stringResource(R.string.os_feature_search_impl_failed_message),
-                    modifier = Modifier.padding(bottom = dockClearance),
-                    action = {
-                        app.openscanner.core.designsystem.component.OsPrimaryButton(
-                            text = stringResource(R.string.os_feature_search_impl_timeline_retry),
-                            onClick = { viewModel.onAction(SearchAction.Retry) },
-                        )
-                    },
-                )
-            }
+                // A search that did not finish is not "nothing found": it says so and offers to run again (R09c-013).
+                state.searchFailed && state.results.isEmpty() -> {
+                    OsEmptyState(
+                        title = stringResource(R.string.os_feature_search_impl_failed_title),
+                        message = stringResource(R.string.os_feature_search_impl_failed_message),
+                        modifier = Modifier.padding(bottom = dockClearance),
+                        action = {
+                            app.openscanner.core.designsystem.component.OsPrimaryButton(
+                                text = stringResource(R.string.os_feature_search_impl_timeline_retry),
+                                onClick = { viewModel.onAction(SearchAction.Retry) },
+                            )
+                        },
+                    )
+                }
 
-            state.results.isEmpty() -> {
-                OsEmptyState(
-                    title = stringResource(R.string.os_feature_search_impl_prompt),
-                    art = PaperCutArt.TEXT,
-                    message = stringResource(R.string.os_feature_search_impl_prompt_subtitle),
-                    modifier = Modifier.padding(bottom = dockClearance),
-                )
-            }
+                state.results.isEmpty() -> {
+                    OsEmptyState(
+                        title = stringResource(R.string.os_feature_search_impl_prompt),
+                        art = PaperCutArt.TEXT,
+                        message = stringResource(R.string.os_feature_search_impl_prompt_subtitle),
+                        modifier = Modifier.padding(bottom = dockClearance),
+                    )
+                }
 
-            else -> {
-                ResultList(
-                    state = state,
-                    actions = shownActions,
-                    pageInfo = pageInfo,
-                    onShowMore = { viewModel.onAction(SearchAction.ShowMore) },
-                    onOpen = { hit -> viewModel.onAction(SearchAction.Open(hit.documentId, hit.pageId)) },
-                    // To Trash at once (Y1): the long press asks nothing. Undo is offered below, once the trash is known to have worked.
-                    onDelete = { documentId -> viewModel.onAction(SearchAction.Delete(documentId)) },
-                )
+                else -> {
+                    ResultList(
+                        state = state,
+                        actions = shownActions,
+                        pageInfo = pageInfo,
+                        onShowMore = { viewModel.onAction(SearchAction.ShowMore) },
+                        onOpen = { hit -> viewModel.onAction(SearchAction.Open(hit.documentId, hit.pageId)) },
+                        // To Trash at once (Y1): the long press asks nothing. Undo is offered below, once the trash is known to have worked.
+                        onDelete = { documentId -> viewModel.onAction(SearchAction.Delete(documentId)) },
+                    )
+                }
             }
-        }
         }
     }
-
 }
 
 /** The one-tap correction under an empty result: "Search for X instead", which the caller runs (A9-D05). */
@@ -794,7 +796,9 @@ private fun relativeDay(epochMillis: Long): String? {
         }
 
         // The library's own day and month ("Oct 26" or "26 Oct"), not a fixed "d MMM" that puts the day first in every language.
-        else -> OsDates.dayMonth(java.time.Instant.ofEpochMilli(epochMillis).atZone(zone), locale)
+        else -> {
+            OsDates.dayMonth(java.time.Instant.ofEpochMilli(epochMillis).atZone(zone), locale)
+        }
     }
 }
 

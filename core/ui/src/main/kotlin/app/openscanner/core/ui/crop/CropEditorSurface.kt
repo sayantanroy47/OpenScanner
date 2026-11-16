@@ -206,10 +206,22 @@ fun CropEditorSurface(
         CORNER_ORDER.flatMap { corner ->
             val name = cornerNames[CORNER_ORDER.indexOf(corner)]
             listOf(
-                CustomAccessibilityAction(moveActionFormat.format(name, directionWords[0])) { nudge(corner, 0f, -NUDGE_STEP); true },
-                CustomAccessibilityAction(moveActionFormat.format(name, directionWords[1])) { nudge(corner, 0f, NUDGE_STEP); true },
-                CustomAccessibilityAction(moveActionFormat.format(name, directionWords[2])) { nudge(corner, -NUDGE_STEP, 0f); true },
-                CustomAccessibilityAction(moveActionFormat.format(name, directionWords[3])) { nudge(corner, NUDGE_STEP, 0f); true },
+                CustomAccessibilityAction(moveActionFormat.format(name, directionWords[0])) {
+                    nudge(corner, 0f, -NUDGE_STEP)
+                    true
+                },
+                CustomAccessibilityAction(moveActionFormat.format(name, directionWords[1])) {
+                    nudge(corner, 0f, NUDGE_STEP)
+                    true
+                },
+                CustomAccessibilityAction(moveActionFormat.format(name, directionWords[2])) {
+                    nudge(corner, -NUDGE_STEP, 0f)
+                    true
+                },
+                CustomAccessibilityAction(moveActionFormat.format(name, directionWords[3])) {
+                    nudge(corner, NUDGE_STEP, 0f)
+                    true
+                },
             )
         }
     }
@@ -220,16 +232,35 @@ fun CropEditorSurface(
             val step = if (event.isShiftPressed) NUDGE_BIG_STEP else NUDGE_STEP
             val pick = CORNER_KEYS.indexOf(event.key)
             when {
-                event.key == Key.DirectionUp -> { nudge(keyCorner, 0f, -step); true }
-                event.key == Key.DirectionDown -> { nudge(keyCorner, 0f, step); true }
-                event.key == Key.DirectionLeft -> { nudge(keyCorner, -step, 0f); true }
-                event.key == Key.DirectionRight -> { nudge(keyCorner, step, 0f); true }
+                event.key == Key.DirectionUp -> {
+                    nudge(keyCorner, 0f, -step)
+                    true
+                }
+
+                event.key == Key.DirectionDown -> {
+                    nudge(keyCorner, 0f, step)
+                    true
+                }
+
+                event.key == Key.DirectionLeft -> {
+                    nudge(keyCorner, -step, 0f)
+                    true
+                }
+
+                event.key == Key.DirectionRight -> {
+                    nudge(keyCorner, step, 0f)
+                    true
+                }
+
                 pick >= 0 -> {
                     keyCorner = CORNER_ORDER[pick]
                     announcement = selectedFormat.format(cornerNames[pick])
                     true
                 }
-                else -> false
+
+                else -> {
+                    false
+                }
             }
         }
     }

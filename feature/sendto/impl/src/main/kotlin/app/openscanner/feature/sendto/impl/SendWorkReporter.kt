@@ -106,17 +106,24 @@ internal object SendWork {
     /** The ledger's reason for a failed send, from the queue's own reason key. An absent key is unknown; any other unlisted key is a refusal. */
     fun failReasonOf(key: String?): FailReason = when {
         key == null -> FailReason.UNKNOWN
+
         key == SendQueue.REASON_DOCUMENT_GONE || key == SendQueue.REASON_DESTINATION_GONE -> FailReason.NOT_FOUND
+
         key == SendQueue.REASON_SIGN_IN || key == SendQueue.REASON_PASSWORD_MISSING ||
             key == ReasonKeys.FOLDER_PERMISSION_LOST -> FailReason.SIGN_IN
+
         // A folder that is gone is chosen again, the same action as a folder not chosen yet.
         key == ReasonKeys.FOLDER_NOT_CHOSEN || key == ReasonKeys.FOLDER_GONE -> FailReason.NO_FOLDER
+
         key.endsWith("storage_full") -> FailReason.NO_SPACE
+
         key.endsWith("network") -> FailReason.NO_CONNECTION
+
         // The queue's own reasons: no destination answered, so "the destination said no" would be untrue for each of them.
         key == SendQueue.REASON_EXPORT_FAILED || key == SendQueue.REASON_FORMAT_NOT_SENDABLE ||
             key == SendQueue.REASON_GAVE_UP || key == SendQueue.REASON_PROFILE_GONE ||
             key == SendQueue.REASON_PROTECT_FAILED || key == SendQueue.REASON_MOVE_FAILED -> FailReason.UNKNOWN
+
         else -> FailReason.REFUSED
     }
 

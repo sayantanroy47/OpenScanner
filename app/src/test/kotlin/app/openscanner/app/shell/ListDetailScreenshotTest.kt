@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.app.shell
 
-import app.openscanner.core.testing.FakeSuggestStore
-import app.openscanner.core.domain.suggest.SuggestionRepository
-import app.openscanner.core.testing.FakeTrashItemDao
-import app.openscanner.core.data.trash.TrashRepository
-import app.openscanner.core.testing.trashOver
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.tag.TagRepository
+import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.library.LibraryViewSettings
@@ -20,6 +16,7 @@ import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExporterRegistry
 import app.openscanner.core.domain.export.PageSource
 import app.openscanner.core.domain.organize.OrganizeActions
+import app.openscanner.core.domain.suggest.SuggestionRepository
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.EntryInstaller
@@ -29,12 +26,15 @@ import app.openscanner.core.navigation.backStackOf
 import app.openscanner.core.navigation.detailPaneMetadata
 import app.openscanner.core.navigation.listPaneMetadata
 import app.openscanner.core.testing.FakeDocumentStore
+import app.openscanner.core.testing.FakeSuggestStore
+import app.openscanner.core.testing.FakeTrashItemDao
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.core.testing.TestViewModelFactory
 import app.openscanner.core.testing.TestWindow
 import app.openscanner.core.testing.ThemeVariant
+import app.openscanner.core.testing.trashOver
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
 import app.openscanner.feature.document.impl.DocumentScreen
 import app.openscanner.feature.document.impl.DocumentViewModel

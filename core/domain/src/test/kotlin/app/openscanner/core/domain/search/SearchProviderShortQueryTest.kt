@@ -110,7 +110,12 @@ class SearchProviderShortQueryTest {
 
         override suspend fun unindexDocument(documentId: String) = Unit
 
-        override suspend fun searchWords(match: String, limit: Int, filtered: Boolean, docIds: List<String>): List<SearchHitRow> = emptyList()
+        override suspend fun searchWords(
+            match: String,
+            limit: Int,
+            filtered: Boolean,
+            docIds: List<String>,
+        ): List<SearchHitRow> = emptyList()
 
         override suspend fun searchSubstring(
             match: String,

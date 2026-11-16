@@ -85,6 +85,7 @@ class PdfRecipeCodecTest {
 
     @Test
     fun `a blank name and a name over the limit are each reported`() {
+        @Suppress("ktlint:standard:max-line-length")
         val blank = PdfRecipeCodec.decode("""{"schema":"openscanner.recipe","schemaVersion":1,"name":"  ","steps":[{"type":"plain"}]}""", registry)
         val long = "x".repeat(PdfRecipeCodec.MAX_NAME_LENGTH + 1)
         val tooLong = PdfRecipeCodec.decode(
@@ -93,7 +94,8 @@ class PdfRecipeCodecTest {
         )
 
         assertThat((blank as RecipeImport.Rejected).problems).containsExactly(RecipeProblem.NoName)
-        assertThat((tooLong as RecipeImport.Rejected).problems).containsExactly(RecipeProblem.NameTooLong(PdfRecipeCodec.MAX_NAME_LENGTH + 1))
+        assertThat((tooLong as RecipeImport.Rejected).problems)
+            .containsExactly(RecipeProblem.NameTooLong(PdfRecipeCodec.MAX_NAME_LENGTH + 1))
     }
 
     @Test
@@ -124,6 +126,7 @@ class PdfRecipeCodecTest {
 
     @Test
     fun `a step with bad parameters is reported with the executor's reason, and every other problem is still reported`() {
+        @Suppress("ktlint:standard:max-line-length")
         val text = """{"schema":"openscanner.recipe","schemaVersion":1,"name":"","steps":[{"type":"compress","params":{}},{"type":"nope"}]}"""
 
         val problems = (PdfRecipeCodec.decode(text, strictRegistry) as RecipeImport.Rejected).problems

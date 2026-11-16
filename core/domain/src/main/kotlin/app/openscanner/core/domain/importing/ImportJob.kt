@@ -125,6 +125,7 @@ class ImportJob(
         val pagesOf = classified.mapIndexed { index, (staged, format) ->
             staged to when {
                 ledger.isDone(index) -> 0
+
                 format.isDocument -> documents.pageCount(staged.file).also {
                     if (it == 0) {
                         ledger.failed(staged.displayName)
@@ -133,6 +134,7 @@ class ImportJob(
                         handled(index)
                     }
                 }
+
                 else -> 0
             }
         }.toMap()
@@ -140,8 +142,15 @@ class ImportJob(
         val counts = classified.associate { (staged, format) ->
             staged to when {
                 format.isPicture -> 1
+
                 // Keeping the file is one step; reading its text is one more for each page, so a long PDF's progress moves.
-                keptAsPdf(format, request) -> if (pagesOf.getValue(staged) > 0) 1 + (if (pdfText != null) pagesOf.getValue(staged) else 0) else 0
+                keptAsPdf(format, request) -> if (pagesOf.getValue(staged) >
+                    0
+                )
+                    1 + (if (pdfText != null) pagesOf.getValue(staged) else 0)
+                else
+                    0
+
                 else -> pagesOf.getValue(staged)
             }
         }
@@ -232,7 +241,9 @@ class ImportJob(
                 val cleared = existing == null || kept != null || repository.purge(existing.id).isSuccess
                 val created = when {
                     !cleared -> null
+
                     kept != null -> kept
+
                     else -> repository.createPdfDocument(
                         title,
                         staged.file,
@@ -283,7 +294,12 @@ class ImportJob(
                     } else {
                         val into = document
                             ?: documentOnce(ledger.openedFor(index), { ledger.opened(index, it) }) { id ->
-                                newDocument(request.title ?: stemOf(staged.displayName), request.sourceApp, contentSha256 = staged.sha256, id = id)
+                                newDocument(
+                                    request.title ?: stemOf(staged.displayName),
+                                    request.sourceApp,
+                                    contentSha256 = staged.sha256,
+                                    id = id,
+                                )
                             }.also { document = it }
                         if (!addOnce(index, page, into, drawn.jpeg, drawn.widthPx, drawn.heightPx, detect = false)) {
                             ledger.failed("${staged.displayName} (${page + 1})")
@@ -318,7 +334,8 @@ class ImportJob(
     /** True when the file at [path] holds exactly [bytes]: the page a stopped run added is the one this run was about to add. */
     private fun sameBytes(path: String, bytes: ByteArray): Boolean {
         val file = File(path)
-        return file.isFile && file.length() == bytes.size.toLong() && runCatching { file.readBytes() }.getOrNull()?.contentEquals(bytes) == true
+        return file.isFile && file.length() == bytes.size.toLong() &&
+            runCatching { file.readBytes() }.getOrNull()?.contentEquals(bytes) == true
     }
 
     /**

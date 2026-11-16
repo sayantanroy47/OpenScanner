@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.common.OsLog
 import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.folder.FolderRepository
@@ -18,11 +19,10 @@ import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.model.DestinationProfile
 import app.openscanner.core.model.Folder
 import app.openscanner.core.navigation.AppNavigator
-import app.openscanner.core.navigation.ProfileEditorRoute
 import app.openscanner.core.navigation.OneNoteSectionRoute
-import app.openscanner.core.navigation.SharePointLibraryRoute
-import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.navigation.ProfileEditorRoute
 import app.openscanner.core.navigation.SendingRoute
+import app.openscanner.core.navigation.SharePointLibraryRoute
 import app.openscanner.core.security.EgressConsent
 import app.openscanner.core.security.EgressConsentWriter
 import app.openscanner.feature.sendto.api.DestinationConnection
@@ -34,13 +34,13 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
-import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 /** What the Destinations settings show. */
 data class DestinationsSettingsState(

@@ -325,9 +325,19 @@ class TableTest {
         assertThat(ruling.verticals).hasSize(3)
         // Each rule is found whole, where it crosses its own middle.
         ruling.horizontals.forEach { assertThat(it.length).isGreaterThan(0.7f) }
-        assertThat(ruling.horizontals.map { it.at * h }.zip(listOf(100f, 200f, 300f)).all { (found, drawn) -> kotlin.math.abs(found - drawn) < 4f })
+        assertThat(
+            ruling.horizontals.map { it.at * h }.zip(listOf(100f, 200f, 300f)).all { (found, drawn) ->
+                kotlin.math.abs(found - drawn) <
+                    4f
+            },
+        )
             .isTrue()
-        assertThat(ruling.verticals.map { it.at * w }.zip(listOf(100f, 400f, 700f)).all { (found, drawn) -> kotlin.math.abs(found - drawn) < 4f })
+        assertThat(
+            ruling.verticals.map { it.at * w }.zip(listOf(100f, 400f, 700f)).all { (found, drawn) ->
+                kotlin.math.abs(found - drawn) <
+                    4f
+            },
+        )
             .isTrue()
     }
 

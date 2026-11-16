@@ -119,7 +119,8 @@ class IdPhotoMaker(
         OsResult.success(Source(image, copy.absolutePath, faces))
     }
 
-    /** Cuts [crop] out of [source] for [preset], with [background], and makes the file and, if asked, the sheet. */
+    // Cuts [crop] out of [source] for [preset], with [background], and makes the file and, if asked, the sheet.
+
     /**
      * The framing preview of [source] on [background], drawn off the main thread on this maker's own dispatcher, so the screen's
      * view model never names a dispatcher of its own (a hard-coded one outlived its test and failed the next).

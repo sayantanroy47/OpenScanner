@@ -2,11 +2,11 @@
 package app.openscanner.feature.history.impl
 
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.model.Document
 import app.openscanner.core.navigation.DocumentAction
 import app.openscanner.core.navigation.DocumentHistoryRoute
-import androidx.navigation3.runtime.NavKey
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.SingleIn

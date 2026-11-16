@@ -481,7 +481,8 @@ class PdfStructureActions(
             ?: return PageRead(index, picture = null, result = null, failed = true)
         keep(picture)
         val size = PictureSize(picture.widthPx, picture.heightPx)
-        return when (val outcome = recognizer.recognize(OcrRequest(jpeg = picture.jpeg, pageId = index.toString(), languageTags = languageTags))) {
+        val request = OcrRequest(jpeg = picture.jpeg, pageId = index.toString(), languageTags = languageTags)
+        return when (val outcome = recognizer.recognize(request)) {
             is OcrOutcome.Recognised -> PageRead(index, size, outcome.result, failed = false)
             OcrOutcome.NoText -> PageRead(index, size, result = null, failed = false)
             is OcrOutcome.Failed -> PageRead(index, size, result = null, failed = true)
@@ -507,7 +508,9 @@ class PdfStructureActions(
                 SidecarFormat.TXT -> report.texts.indices.joinToString(PAGE_BREAK) { index ->
                     byIndex[index]?.result?.text ?: report.texts[index]
                 }
+
                 SidecarFormat.HOCR -> HocrWriter.write(exportPages, title = file.name)
+
                 SidecarFormat.ALTO -> AltoWriter.write(exportPages)
             }
             // Each sidecar appears whole or not at all, so a write cut short is never read as a finished sidecar.

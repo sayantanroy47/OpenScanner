@@ -103,8 +103,8 @@ import kotlinx.coroutines.withContext
 /**
  * A document's pages, one at a time, with the text on them (FR-OCR-005, FR-OCR-006, M1 1.8-09..11).
  *
-  * A pager over the renders, each pinch-zoomable. **A long press selects the word under the finger, and each further
-  * press
+ * A pager over the renders, each pinch-zoomable. **A long press selects the word under the finger, and each further
+ * press
  * at the same place widens it - line, block, page**; the selection is drawn over the page and copied from a bar at the
  * bottom. The page's text can also be opened as plain text and corrected; saving re-indexes it, so a corrected word is
  * findable straight away.
@@ -180,9 +180,7 @@ fun PageViewerScreen(
     val speaking by (speech?.state ?: idleSpeech).collectAsStateWithLifecycle()
 
     OsScreen(
-
         // Pads its own bottom (see its navigationBarsPadding), so the frame does not add the bar again.
-
         padNavigationBar = false,
         title = stringResource(
             R.string.os_feature_document_impl_viewer_title,
@@ -575,10 +573,10 @@ private const val HANDLE_SIZE = 28
 private const val HANDLE_TOUCH = 48
 
 /**
-  * The pan that puts a point of the page (as fractions of it) at the centre of the screen at [scale]. The page is
-  * fitted into
-  * [box] and centred, and the layer scales about the box's centre, so a point at `p` from the centre lands at `p *
-  * scale + offset`;
+ * The pan that puts a point of the page (as fractions of it) at the centre of the screen at [scale]. The page is
+ * fitted into
+ * [box] and centred, and the layer scales about the box's centre, so a point at `p` from the centre lands at `p *
+ * scale + offset`;
  * the offset is held to the same limits a pinch is, so the page never slides away from an edge.
  */
 internal fun matchFocus(box: IntSize, aspect: Float, centerX: Float, centerY: Float, scale: Float): Offset {
@@ -751,10 +749,10 @@ private fun ViewerBar(
 }
 
 /**
-  * One word being checked (M1 1.21-02): what the recogniser read, its other readings to tap, a field to type the right
-  * one, and
-  * a button to read the word again from the page. Using a reading replaces that word where it stands, and the page's
-  * text is
+ * One word being checked (M1 1.21-02): what the recogniser read, its other readings to tap, a field to type the right
+ * one, and
+ * a button to read the word again from the page. Using a reading replaces that word where it stands, and the page's
+ * text is
  * kept and searched as the person left it.
  */
 @Composable

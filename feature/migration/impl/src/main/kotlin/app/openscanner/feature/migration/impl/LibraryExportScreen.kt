@@ -58,6 +58,7 @@ fun LibraryExportContent(
     }
     val job: WorkbenchJob = when (state.phase) {
         LibraryExportPhase.CHOOSE, LibraryExportPhase.SUMMARY, LibraryExportPhase.STOPPED -> WorkbenchJob.Ready
+
         LibraryExportPhase.RUNNING -> WorkbenchJob.Working(
             title = stringResource(R.string.os_feature_migration_impl_running_title),
             fraction = if (state.total > 0) (state.done.toFloat() / state.total).coerceIn(0f, 1f) else 0f,
@@ -67,6 +68,7 @@ fun LibraryExportContent(
                 null
             },
         )
+
         LibraryExportPhase.DONE -> WorkbenchJob.Done(
             title = stringResource(R.string.os_feature_migration_impl_done_title),
             whereItWent = pluralStringResource(
@@ -75,6 +77,7 @@ fun LibraryExportContent(
                 state.outcome?.documents ?: state.documents,
             ),
         )
+
         LibraryExportPhase.FAILED -> WorkbenchJob.Failed(
             reason = stringResource(R.string.os_feature_migration_impl_export_failed),
             onTryAgain = { onAction(LibraryExportAction.Reset) },
@@ -87,10 +90,21 @@ fun LibraryExportContent(
         LibraryExportPhase.RUNNING, LibraryExportPhase.FAILED -> null
     }
     val onPrimary: (() -> Unit)? = when (state.phase) {
-        LibraryExportPhase.CHOOSE -> { { folderPicker.launch(null) } }
-        LibraryExportPhase.SUMMARY -> { { onAction(LibraryExportAction.Start) } }
-        LibraryExportPhase.DONE, LibraryExportPhase.STOPPED -> onBack
-        LibraryExportPhase.RUNNING, LibraryExportPhase.FAILED -> null
+        LibraryExportPhase.CHOOSE -> {
+            { folderPicker.launch(null) }
+        }
+
+        LibraryExportPhase.SUMMARY -> {
+            { onAction(LibraryExportAction.Start) }
+        }
+
+        LibraryExportPhase.DONE, LibraryExportPhase.STOPPED -> {
+            onBack
+        }
+
+        LibraryExportPhase.RUNNING, LibraryExportPhase.FAILED -> {
+            null
+        }
     }
 
     OsWorkbenchListFrame(
@@ -109,11 +123,13 @@ fun LibraryExportContent(
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(OsSpacing.sm),
         ) {
             when (state.phase) {
-                LibraryExportPhase.CHOOSE -> Text(
-                    text = stringResource(R.string.os_feature_migration_impl_export_choose_hint),
-                    color = OsTheme.colors.inkMuted,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                LibraryExportPhase.CHOOSE -> {
+                    Text(
+                        text = stringResource(R.string.os_feature_migration_impl_export_choose_hint),
+                        color = OsTheme.colors.inkMuted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
 
                 LibraryExportPhase.SUMMARY -> {
                     Text(
@@ -166,28 +182,32 @@ fun LibraryExportContent(
                     )
                 }
 
-                LibraryExportPhase.DONE -> state.outcome?.let { outcome ->
-                    if (outcome.skipped > 0) {
-                        Text(
-                            text = pluralStringResource(
-                                R.plurals.os_feature_migration_impl_export_skipped,
-                                outcome.skipped,
-                                outcome.skipped,
-                            ),
-                            color = OsTheme.colors.inkMuted,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        outcome.names.forEach { name ->
+                LibraryExportPhase.DONE -> {
+                    state.outcome?.let { outcome ->
+                        if (outcome.skipped > 0) {
                             Text(
-                                text = name,
-                                color = OsTheme.colors.inkFaint,
-                                style = MaterialTheme.typography.bodySmall,
+                                text = pluralStringResource(
+                                    R.plurals.os_feature_migration_impl_export_skipped,
+                                    outcome.skipped,
+                                    outcome.skipped,
+                                ),
+                                color = OsTheme.colors.inkMuted,
+                                style = MaterialTheme.typography.bodyMedium,
                             )
+                            outcome.names.forEach { name ->
+                                Text(
+                                    text = name,
+                                    color = OsTheme.colors.inkFaint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
                         }
                     }
                 }
 
-                LibraryExportPhase.FAILED -> Spacer(Modifier.height(OsSpacing.xxs))
+                LibraryExportPhase.FAILED -> {
+                    Spacer(Modifier.height(OsSpacing.xxs))
+                }
             }
         }
     }

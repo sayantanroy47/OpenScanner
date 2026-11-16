@@ -5,8 +5,8 @@ import app.openscanner.core.common.OsResult
 import app.openscanner.core.domain.pdf.CompressFit
 import app.openscanner.core.domain.pdf.ContentEditOutcome
 import app.openscanner.core.domain.pdf.MergeRequest
-import app.openscanner.core.domain.pdf.PageProgress
 import app.openscanner.core.domain.pdf.OutputPage
+import app.openscanner.core.domain.pdf.PageProgress
 import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.domain.pdf.SplitMode
 import app.openscanner.core.domain.pdf.SplitOutcome
@@ -24,8 +24,8 @@ import app.openscanner.engine.pdf.PdfPageInfo
 import app.openscanner.engine.pdf.PdfPermissions
 import app.openscanner.engine.pdf.PdfReadResult
 import app.openscanner.engine.pdf.PdfTextLine
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.time.Instant
 
 /** A PDF document for a test, with the given id and title. */

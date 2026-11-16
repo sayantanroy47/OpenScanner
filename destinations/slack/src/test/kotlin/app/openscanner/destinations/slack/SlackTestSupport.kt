@@ -145,11 +145,21 @@ class FakeSlackServer : AutoCloseable {
         if (bearer == null || bearer !in validTokens) return ok(false, "invalid_auth")
         val form = if (request.method == "POST") formOf(request.text) else queryOf(request.query)
         return when (method) {
-            "auth.test" -> Response(200, body = """{"ok":true,"url":"https://acme.slack.com/","team":"Acme","user":"openscanner","team_id":"T1","user_id":"U1"}""")
+            "auth.test" -> {
+                @Suppress("ktlint:standard:max-line-length")
+                val body = """{"ok":true,"url":"https://acme.slack.com/","team":"Acme","user":"openscanner","team_id":"T1","user_id":"U1"}"""
+                Response(200, body = body)
+            }
+
             "conversations.info" -> {
                 val channel = form["channel"].orEmpty()
                 val name = knownChannels[channel]
-                if (name == null) ok(false, "channel_not_found") else Response(200, body = """{"ok":true,"channel":{"id":"$channel","name":"$name"}}""")
+                if (name ==
+                    null
+                )
+                    ok(false, "channel_not_found")
+                else
+                    Response(200, body = """{"ok":true,"channel":{"id":"$channel","name":"$name"}}""")
             }
 
             "files.getUploadURLExternal" -> {
@@ -177,7 +187,9 @@ class FakeSlackServer : AutoCloseable {
                 }
             }
 
-            else -> ok(false, "unknown_method")
+            else -> {
+                ok(false, "unknown_method")
+            }
         }
     }
 
@@ -202,13 +214,18 @@ class FakeSlackServer : AutoCloseable {
             while (i < value.length) {
                 val c = value[i]
                 when {
-                    c == '+' -> bytes.write(' '.code)
+                    c == '+' -> {
+                        bytes.write(' '.code)
+                    }
+
                     c == '%' && i + 2 < value.length -> {
                         bytes.write(value.substring(i + 1, i + 3).toInt(16))
                         i += 2
                     }
 
-                    else -> bytes.write(c.toString().toByteArray(Charsets.UTF_8))
+                    else -> {
+                        bytes.write(c.toString().toByteArray(Charsets.UTF_8))
+                    }
                 }
                 i++
             }

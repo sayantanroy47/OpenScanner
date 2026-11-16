@@ -19,11 +19,11 @@ import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.Job
 
 /** The permissions a protected PDF can withhold, one switch each (FR-PDF-007). */
 enum class PermissionSwitch { PRINT, PRINT_HIGH_QUALITY, COPY, MODIFY, ANNOTATE, FILL_FORMS, ASSEMBLE }
@@ -117,15 +117,21 @@ class ProtectViewModel(
     fun onAction(action: ProtectAction) {
         when (action) {
             is ProtectAction.Unlock -> open(action.password)
+
             is ProtectAction.SetUserPassword -> screen.update { it.copy(userPassword = action.password, errorKey = null) }
+
             is ProtectAction.SetOwnerPassword -> screen.update { it.copy(ownerPassword = action.password, errorKey = null) }
+
             is ProtectAction.SetConfirmation -> screen.update { it.copy(confirmation = action.password, errorKey = null) }
+
             is ProtectAction.SetPermission -> screen.update {
                 it.copy(permissions = withSwitch(it.permissions, action.switch, action.allowed))
             }
 
             ProtectAction.Protect -> protect()
+
             ProtectAction.Stop -> stop()
+
             ProtectAction.DismissMessage -> screen.update { it.copy(errorKey = null) }
         }
     }
@@ -136,12 +142,22 @@ class ProtectViewModel(
             when (val result = tools.openForTool(documentId, password)) {
                 is OpenState.Ready -> {
                     opened = result.opened
-                    screen.update { it.copy(title = result.opened.title, status = OrganizeStatus.READY, thumbPath = result.opened.thumbPath) }
+                    screen.update {
+                        it.copy(title = result.opened.title, status = OrganizeStatus.READY, thumbPath = result.opened.thumbPath)
+                    }
                 }
 
-                OpenState.PasswordRequired -> screen.update { it.copy(status = OrganizeStatus.PASSWORD_REQUIRED) }
-                OpenState.WrongPassword -> screen.update { it.copy(status = OrganizeStatus.WRONG_PASSWORD) }
-                is OpenState.Failed -> screen.update { it.copy(status = OrganizeStatus.FAILED, errorKey = result.reasonKey) }
+                OpenState.PasswordRequired -> {
+                    screen.update { it.copy(status = OrganizeStatus.PASSWORD_REQUIRED) }
+                }
+
+                OpenState.WrongPassword -> {
+                    screen.update { it.copy(status = OrganizeStatus.WRONG_PASSWORD) }
+                }
+
+                is OpenState.Failed -> {
+                    screen.update { it.copy(status = OrganizeStatus.FAILED, errorKey = result.reasonKey) }
+                }
             }
         }
     }

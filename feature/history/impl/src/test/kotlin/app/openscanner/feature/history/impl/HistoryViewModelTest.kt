@@ -72,7 +72,10 @@ class HistoryViewModelTest {
         root = folder.root
         store = MemoryVersionStore()
         files = DiskVersionFiles(root)
-        versions = DocumentVersions(store, files, now = { clock += 1_000L; clock })
+        versions = DocumentVersions(store, files, now = {
+            clock += 1_000L
+            clock
+        })
         editor = FakeEditor()
         rasterizer = FakeRasterizer()
     }

@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
-import app.openscanner.feature.sendto.api.DestinationPolicy
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.send.UploadQueueRepository
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.datastore.SettingsStoreFactory
-import app.openscanner.core.data.send.UploadQueueRepository
 import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExporterRegistry
@@ -33,6 +32,7 @@ import app.openscanner.engine.ocr.OcrLine
 import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.ocr.OcrWord
 import app.openscanner.engine.ocr.RecognizerRegistry
+import app.openscanner.feature.sendto.api.DestinationPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

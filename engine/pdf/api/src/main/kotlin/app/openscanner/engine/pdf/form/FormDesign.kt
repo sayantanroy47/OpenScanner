@@ -59,9 +59,17 @@ data class FormFieldSpec(
                 if (comb && maxLength > 0) bits = bits or PdfFormField.FLAG_COMB
             }
 
-            FormDesignKind.COMBO_BOX -> if (editableChoice) bits = bits or PdfFormField.FLAG_EDIT
-            FormDesignKind.LIST_BOX -> if (multiSelect) bits = bits or PdfFormField.FLAG_MULTI_SELECT
-            else -> Unit
+            FormDesignKind.COMBO_BOX -> {
+                if (editableChoice) bits = bits or PdfFormField.FLAG_EDIT
+            }
+
+            FormDesignKind.LIST_BOX -> {
+                if (multiSelect) bits = bits or PdfFormField.FLAG_MULTI_SELECT
+            }
+
+            else -> {
+                Unit
+            }
         }
         return bits
     }
@@ -103,26 +111,24 @@ data class FormFieldSpec(
          * The spec that reproduces [field]: what the property sheet starts from. A check box's on-state is kept; the value of a field is
          * its default, which is what the sheet edits, because the value a person typed is not part of the design.
          */
-        fun of(field: PdfFormField): FormFieldSpec {
-            return FormFieldSpec(
-                name = field.name,
-                kind = kindOf(field.type),
-                rect = field.rect,
-                tooltip = field.tooltip,
-                required = field.required,
-                readOnly = field.readOnly,
-                multiline = field.multiline,
-                password = field.password,
-                comb = field.comb,
-                editableChoice = field.editableChoice,
-                multiSelect = field.multiSelect,
-                defaultValue = field.defaultValue,
-                maxLength = field.maxLength,
-                options = field.options,
-                onState = field.onState.orEmpty(),
-                scripts = field.scripts,
-            )
-        }
+        fun of(field: PdfFormField): FormFieldSpec = FormFieldSpec(
+            name = field.name,
+            kind = kindOf(field.type),
+            rect = field.rect,
+            tooltip = field.tooltip,
+            required = field.required,
+            readOnly = field.readOnly,
+            multiline = field.multiline,
+            password = field.password,
+            comb = field.comb,
+            editableChoice = field.editableChoice,
+            multiSelect = field.multiSelect,
+            defaultValue = field.defaultValue,
+            maxLength = field.maxLength,
+            options = field.options,
+            onState = field.onState.orEmpty(),
+            scripts = field.scripts,
+        )
     }
 }
 

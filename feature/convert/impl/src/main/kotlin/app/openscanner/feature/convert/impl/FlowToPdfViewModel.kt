@@ -175,9 +175,11 @@ class FlowToPdfViewModel
                             xps.convert(source.file, title, destination).path
                         }
 
-                        else -> flow.convert(sourceOf(current), current.layout, destination).let { made ->
-                            picturesSkipped = made.picturesSkipped
-                            made.path
+                        else -> {
+                            flow.convert(sourceOf(current), current.layout, destination).let { made ->
+                                picturesSkipped = made.picturesSkipped
+                                made.path
+                            }
                         }
                     }
                     // From here the PDF is the library's: a stop that arrives now must not take the file from under the queued import.

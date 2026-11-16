@@ -98,7 +98,11 @@ class ComicToPdfTest {
         return file
     }
 
-    private fun converter(pdf: PdfExporter, importer: ImageImporter, workspace: ConversionWorkspace = ConversionWorkspace(temp.newFolder("ws"))) =
+    private fun converter(
+        pdf: PdfExporter,
+        importer: ImageImporter,
+        workspace: ConversionWorkspace = ConversionWorkspace(temp.newFolder("ws")),
+    ) =
         ComicToPdf(ImagesToPdf(importer, pdf, dispatchers), workspace, dispatchers)
 
     /** The page widths the importer reports, keyed by the unpacked name: the comic's pages in reading order would have these widths. */
@@ -124,7 +128,12 @@ class ComicToPdfTest {
         val pdf = RecordingPdf()
         val importer = FakeImporter(pictures("page1.png" to 1, "page2.png" to 2, "page10.png" to 10))
 
-        val result = converter(pdf, importer).convert(cbz, "Comic", ImagesToPdfOptions(pageSize = ImagePageSize.ORIGINAL), File(temp.root, "out.pdf"))
+        val result = converter(pdf, importer).convert(
+            cbz,
+            "Comic",
+            ImagesToPdfOptions(pageSize = ImagePageSize.ORIGINAL),
+            File(temp.root, "out.pdf"),
+        )
 
         assertThat(result.pageCount).isEqualTo(3)
         assertThat(pdf.written.map { it.widthPx }).containsExactly(1, 2, 10).inOrder()
@@ -136,7 +145,12 @@ class ComicToPdfTest {
         val pdf = RecordingPdf()
         val importer = FakeImporter(pictures("01.png" to 1)) // 00001-02.png is not in the map
 
-        val result = converter(pdf, importer).convert(cbz, "Torn", ImagesToPdfOptions(pageSize = ImagePageSize.ORIGINAL), File(temp.root, "torn.pdf"))
+        val result = converter(pdf, importer).convert(
+            cbz,
+            "Torn",
+            ImagesToPdfOptions(pageSize = ImagePageSize.ORIGINAL),
+            File(temp.root, "torn.pdf"),
+        )
 
         assertThat(result.pageCount).isEqualTo(1)
         assertThat(result.skipped).containsExactly("02.png")

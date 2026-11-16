@@ -168,7 +168,9 @@ class CardViewModel(
                         }
                     }
 
-                    AppLockState.Unknown -> Unit
+                    AppLockState.Unknown -> {
+                        Unit
+                    }
                 }
             }
         }
@@ -176,7 +178,10 @@ class CardViewModel(
 
     fun onAction(action: CardAction) {
         when (action) {
-            CardAction.Unlock -> guardedLaunch(onFailed = { awaitingUnlock.value = false; failed.value = true }) {
+            CardAction.Unlock -> guardedLaunch(onFailed = {
+                awaitingUnlock.value = false
+                failed.value = true
+            }) {
                 if (!appLock.isLockSet()) {
                     lockSet.value = false
                     return@guardedLaunch

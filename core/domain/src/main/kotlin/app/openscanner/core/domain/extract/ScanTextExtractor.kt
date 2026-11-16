@@ -66,11 +66,16 @@ object ScanTextExtractor {
             val value = cleanName(match.groupValues[3]) ?: continue
             when {
                 label.startsWith("first") || label.startsWith("given") -> first = first ?: value
+
                 label.startsWith("last") || label.startsWith("sur") || label.startsWith("family") -> last = last ?: value
+
                 // A plain "Name:" is the full name, unless the word before it says it is some other kind of name.
                 prefix.isEmpty() || prefix in GENERIC_NAME_PREFIXES -> full = full ?: value
+
                 prefix in FIRST_NAME_PREFIXES -> first = first ?: value
+
                 prefix in LAST_NAME_PREFIXES -> last = last ?: value
+
                 else -> Unit
             }
         }

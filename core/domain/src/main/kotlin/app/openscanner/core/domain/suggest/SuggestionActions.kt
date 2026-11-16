@@ -70,7 +70,9 @@ class SuggestionActions(
         if (!fields.setValue(documentId, fieldId, value, ValueSource.PERSON)) return refused()
         val after = fields.valuesOf(documentId)[fieldId]?.value.orEmpty()
         if (after == before) return OsResult.success(null)
-        return OsResult.success(store.recordChange(documentId, SuggestionKinds.field(fieldId), ChangeSource.PERSON, before, after, suggestionId = null))
+        return OsResult.success(
+            store.recordChange(documentId, SuggestionKinds.field(fieldId), ChangeSource.PERSON, before, after, suggestionId = null),
+        )
     }
 
     /** The person cleared a custom field. Recorded like an edit, so undo puts the value back. Success carries the change's id, or null when it was empty. */
@@ -78,7 +80,9 @@ class SuggestionActions(
         val before = fields.valuesOf(documentId)[fieldId]?.value.orEmpty()
         fields.clearValue(documentId, fieldId)
         if (before.isEmpty()) return OsResult.success(null)
-        return OsResult.success(store.recordChange(documentId, SuggestionKinds.field(fieldId), ChangeSource.PERSON, before, "", suggestionId = null))
+        return OsResult.success(
+            store.recordChange(documentId, SuggestionKinds.field(fieldId), ChangeSource.PERSON, before, "", suggestionId = null),
+        )
     }
 
     /**
@@ -129,6 +133,7 @@ class SuggestionActions(
                 store.recordChange(documentId, proposal.kind, ChangeSource.AUTO, before, target, suggestionId = null)
                 true
             }
+
             fieldId != null -> {
                 // The same for a field: a value the person typed since the snapshot is not overwritten by the text.
                 val before = fields.valuesOf(documentId)[fieldId]?.value.orEmpty()
@@ -138,7 +143,10 @@ class SuggestionActions(
                 store.recordChange(documentId, proposal.kind, ChangeSource.AUTO, before, after, suggestionId = null)
                 true
             }
-            else -> false
+
+            else -> {
+                false
+            }
         }
     }
 
@@ -201,22 +209,26 @@ class SuggestionActions(
             SuggestionKinds.NAME, SuggestionKinds.TITLE -> {
                 documents.rename(documentId, change.oldValue).isSuccess
             }
+
             SuggestionKinds.DATE -> {
                 val (value, confidence) = splitDateState(change.oldValue)
                 extracted.settle(documentId, MetadataField.DATE, value, confidence)
                 true
             }
+
             SuggestionKinds.CORRESPONDENT -> {
                 correspondents.assign(documentId, change.oldValue.ifEmpty { null })
                 unlearn(change, SuggestionKinds.CORRESPONDENT)
                 true
             }
+
             SuggestionKinds.FOLDER -> {
                 val folder = change.oldValue.ifEmpty { null }?.let(::FolderId)
                 val result = documents.moveToFolder(listOf(documentId), folder)
                 unlearn(change, SuggestionKinds.FOLDER)
                 result.isSuccess
             }
+
             SuggestionKinds.TAG -> {
                 // Only a tag this change added is taken off again; one the document already had stays.
                 val ok = change.oldValue.isNotEmpty() ||
@@ -224,11 +236,13 @@ class SuggestionActions(
                 unlearn(change, SuggestionKinds.TAG)
                 ok
             }
+
             SuggestionKinds.TYPE -> {
                 val result = documents.setDocumentType(documentId, DocumentType.fromId(change.oldValue), confidence = null)
                 unlearn(change, SuggestionKinds.TYPE)
                 result.isSuccess
             }
+
             else -> {
                 val fieldId = SuggestionKinds.fieldIdOf(change.kind)
                 if (fieldId == null) {
@@ -260,13 +274,24 @@ class SuggestionActions(
                 if (!documents.rename(documentId, value).isSuccess) return null
                 Applied(store.recordChange(documentId, suggestion.kind, ChangeSource.ACCEPTED, before, value, suggestion.id))
             }
+
             SuggestionKinds.DATE -> {
                 val iso = CustomFieldRules.date(value)?.toString() ?: return null
                 val current = extracted.valueOf(documentId, MetadataField.DATE)
                 val before = joinDateState(current?.value.orEmpty(), current?.confidence ?: 0f)
                 extracted.settle(documentId, MetadataField.DATE, iso, SETTLED_CONFIDENCE)
-                Applied(store.recordChange(documentId, suggestion.kind, ChangeSource.ACCEPTED, before, joinDateState(iso, SETTLED_CONFIDENCE), suggestion.id))
+                Applied(
+                    store.recordChange(
+                        documentId,
+                        suggestion.kind,
+                        ChangeSource.ACCEPTED,
+                        before,
+                        joinDateState(iso, SETTLED_CONFIDENCE),
+                        suggestion.id,
+                    ),
+                )
             }
+
             SuggestionKinds.CORRESPONDENT -> {
                 val chosen = target ?: correspondents.ensure(value)?.id ?: return null
                 val before = correspondents.correspondentOf(documentId).orEmpty()
@@ -274,6 +299,7 @@ class SuggestionActions(
                 learn(documentId, SuggestionKinds.CORRESPONDENT, chosen)
                 Applied(store.recordChange(documentId, suggestion.kind, ChangeSource.ACCEPTED, before, chosen, suggestion.id))
             }
+
             SuggestionKinds.FOLDER -> {
                 val folder = target ?: return null
                 val before = documents.labelsOf(listOf(documentId)).firstOrNull()?.folder?.value.orEmpty()
@@ -281,6 +307,7 @@ class SuggestionActions(
                 learn(documentId, SuggestionKinds.FOLDER, folder)
                 Applied(store.recordChange(documentId, suggestion.kind, ChangeSource.ACCEPTED, before, folder, suggestion.id))
             }
+
             SuggestionKinds.TAG -> {
                 val tag = target ?: return null
                 val tagId = TagId(tag)
@@ -298,6 +325,7 @@ class SuggestionActions(
                     ),
                 )
             }
+
             SuggestionKinds.TYPE -> {
                 val type = DocumentType.fromId(value).takeIf { it != DocumentType.UNKNOWN } ?: return null
                 val before = documents.document(documentId)?.docType?.id.orEmpty()
@@ -305,6 +333,7 @@ class SuggestionActions(
                 learn(documentId, SuggestionKinds.TYPE, type.id)
                 Applied(store.recordChange(documentId, suggestion.kind, ChangeSource.ACCEPTED, before, type.id, suggestion.id))
             }
+
             else -> {
                 val fieldId = SuggestionKinds.fieldIdOf(suggestion.kind) ?: return null
                 val before = fields.valuesOf(documentId)[fieldId]?.value.orEmpty()

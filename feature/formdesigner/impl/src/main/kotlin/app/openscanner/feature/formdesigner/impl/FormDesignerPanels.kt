@@ -49,7 +49,14 @@ internal fun FieldPanel(
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Text(
-            text = stringResource(if (draft.id == 0) R.string.os_feature_formdesigner_impl_panel_new else R.string.os_feature_formdesigner_impl_panel_edit),
+            text = stringResource(
+                if (draft.id ==
+                    0
+                )
+                    R.string.os_feature_formdesigner_impl_panel_new
+                else
+                    R.string.os_feature_formdesigner_impl_panel_edit,
+            ),
             style = MaterialTheme.typography.titleSmall,
             color = OsTheme.colors.ink,
         )
@@ -84,11 +91,15 @@ internal fun FieldPanel(
                 }
             }
 
-            FormDesignKind.CHECKBOX -> PanelText(R.string.os_feature_formdesigner_impl_panel_on_state, draft.onState) {
-                onEdit(draft.copy(onState = it))
+            FormDesignKind.CHECKBOX -> {
+                PanelText(R.string.os_feature_formdesigner_impl_panel_on_state, draft.onState) {
+                    onEdit(draft.copy(onState = it))
+                }
             }
 
-            FormDesignKind.RADIO_GROUP, FormDesignKind.PUSH_BUTTON, FormDesignKind.SIGNATURE -> Unit
+            FormDesignKind.RADIO_GROUP, FormDesignKind.PUSH_BUTTON, FormDesignKind.SIGNATURE -> {
+                Unit
+            }
         }
         PanelSwitch(R.string.os_feature_formdesigner_impl_panel_required, draft.required) { onEdit(draft.copy(required = it)) }
         PanelSwitch(R.string.os_feature_formdesigner_impl_panel_read_only, draft.readOnly) { onEdit(draft.copy(readOnly = it)) }

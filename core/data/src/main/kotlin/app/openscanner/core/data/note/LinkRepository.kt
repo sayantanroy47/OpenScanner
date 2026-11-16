@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data.note
 
-import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.database.DocumentDao
-import app.openscanner.core.database.LinkedDocumentEntity
 import app.openscanner.core.database.LinkDao
+import app.openscanner.core.database.LinkedDocumentEntity
 import app.openscanner.core.database.LinkedDocumentRow
 import app.openscanner.core.model.DocumentId
 import kotlinx.coroutines.flow.Flow
@@ -61,7 +61,9 @@ class LinkRepository(
 
     /** Removes the link between two documents, in both directions. */
     suspend fun unlink(first: DocumentId, second: DocumentId): OsResult<Unit> = withContext(dispatchers.io) {
-        catchingUnlessCancelled { links.unlinkBoth(first.value, second.value) }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_link_remove", it)) })
+        catchingUnlessCancelled {
+            links.unlinkBoth(first.value, second.value)
+        }.fold({ OsResult.success(Unit) }, { OsResult.failure(OsError.Failed("error_link_remove", it)) })
     }
 }
 

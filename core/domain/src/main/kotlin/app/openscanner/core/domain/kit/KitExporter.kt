@@ -95,7 +95,9 @@ class KitExporter(
                         if (built.line.overCap) overCap += item.label
                     }
 
-                    LineResult.Missing -> skipped += item.label
+                    LineResult.Missing -> {
+                        skipped += item.label
+                    }
                 }
             }
             if (lines.isEmpty()) return@withContext OsResult.failure(OsError.Failed("error_kit_nothing_to_export"))
@@ -111,7 +113,9 @@ class KitExporter(
                         OsResult.success(target.length())
                     }
 
-                    KitExportMode.MERGED_PDF -> mergePdf(target, base, lines)
+                    KitExportMode.MERGED_PDF -> {
+                        mergePdf(target, base, lines)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 // A cancelled export (the person left the screen) must reach the coroutine that cancelled it, not become a result.

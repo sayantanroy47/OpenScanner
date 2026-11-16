@@ -46,11 +46,13 @@ class PageRuleReaderTest {
             val height = request.height
             val rgba = ByteArray(width * height * 4) { 255.toByte() }
             ruleRows?.let { rows ->
-                for (y in rows) for (x in 30 until 270) {
-                    val at = (y * width + x) * 4
-                    rgba[at] = 20
-                    rgba[at + 1] = 20
-                    rgba[at + 2] = 20
+                for (y in rows) {
+                    for (x in 30 until 270) {
+                        val at = (y * width + x) * 4
+                        rgba[at] = 20
+                        rgba[at + 1] = 20
+                        rgba[at + 2] = 20
+                    }
                 }
             }
             return RenderedTile(width, height, rgba)

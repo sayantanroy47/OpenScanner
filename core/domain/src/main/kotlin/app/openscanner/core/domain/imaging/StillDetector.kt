@@ -25,7 +25,9 @@ fun interface StillPageDetector {
     suspend fun detect(path: String, hints: DetectionHints): Detection?
 
     /** [detect], and whether the outline is probably not the page ([OutlineCheck]); what an import needs to ask for a look. */
-    suspend fun detectChecked(path: String): CheckedDetection? = detect(path, DetectionHints.NONE)?.let { CheckedDetection(it, doubtful = false) }
+    suspend fun detectChecked(path: String): CheckedDetection? = detect(path, DetectionHints.NONE)?.let {
+        CheckedDetection(it, doubtful = false)
+    }
 
     /** True when the picture at [path] already is a page edge to edge (a scan, a screenshot): there is nothing to crop. */
     suspend fun fillsFrame(path: String): Boolean = false
@@ -337,7 +339,10 @@ object StillOutline {
             val cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
             if (kotlin.math.abs(cross) < 1e-9f) return false
             val s = if (cross > 0) 1 else -1
-            if (sign == 0) sign = s else if (s != sign) return false
+            if (sign == 0)
+                sign = s
+            else if (s != sign)
+                return false
         }
         return true
     }

@@ -149,10 +149,22 @@ class FileStoreTest {
     fun `clearing exports keeps a live transfer, the files it shares and signature captures`() = runTest {
         val store = store()
         val exportRoot = store.exportFile("probe", "pdf").parentFile!!
-        val session = File(exportRoot, "transfer/part-1.bin").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(1, 1)) }
-        val shared = File(exportRoot, "transfer-share/share-1/report.pdf").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(2, 2, 2)) }
-        val signature = File(exportRoot, "signatures/capture.png").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(3)) }
-        val copy = File(exportRoot, "doc_key/page-1.jpg").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(4, 4, 4, 4)) }
+        val session = File(exportRoot, "transfer/part-1.bin").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(1, 1))
+        }
+        val shared = File(exportRoot, "transfer-share/share-1/report.pdf").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(2, 2, 2))
+        }
+        val signature = File(exportRoot, "signatures/capture.png").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(3))
+        }
+        val copy = File(exportRoot, "doc_key/page-1.jpg").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(4, 4, 4, 4))
+        }
         ageTree(exportRoot)
 
         val freed = store.clearExportCache()
@@ -169,7 +181,10 @@ class FileStoreTest {
     fun `clearing exports spares an export written a moment ago`() = runTest {
         val store = store()
         val exportRoot = store.exportFile("probe", "pdf").parentFile!!
-        val fresh = File(exportRoot, "doc_new.pdf").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(5)) }
+        val fresh = File(exportRoot, "doc_new.pdf").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(5))
+        }
 
         val freed = store.clearExportCache()
 

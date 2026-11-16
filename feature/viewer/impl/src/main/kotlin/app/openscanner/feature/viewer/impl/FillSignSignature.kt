@@ -74,6 +74,7 @@ internal fun SignatureStepPanel(
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
+
             SignatureStep.SAVED -> SavedSignatures(ui = ui, kind = kind, canMake = maker != null, onChoose = onChoose)
         }
     }
@@ -86,7 +87,11 @@ private fun SavedSignatures(ui: FillSignUi, kind: SignatureKind, canMake: Boolea
     if (choices.isEmpty()) {
         Text(
             text = stringResource(
-                if (canMake) ViewerR.string.os_feature_viewer_impl_fill_saved_none else ViewerR.string.os_feature_viewer_impl_fill_no_pictures,
+                if (canMake) {
+                    ViewerR.string.os_feature_viewer_impl_fill_saved_none
+                } else {
+                    ViewerR.string.os_feature_viewer_impl_fill_no_pictures
+                },
             ),
             style = MaterialTheme.typography.bodySmall,
             color = OsTheme.colors.inkMuted,

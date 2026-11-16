@@ -162,7 +162,8 @@ object ProfileMatching {
         return "dob" in words || ("birth" in words && "date" in words) || ("born" in words && "date" in words)
     }
 
-    private fun isPassport(words: List<String>): Boolean = "passport" in words && words.none { it == "country" || it == "expiry" || it == "issue" }
+    private fun isPassport(words: List<String>): Boolean =
+        "passport" in words && words.none { it == "country" || it == "expiry" || it == "issue" }
 
     private fun isLicence(words: List<String>): Boolean =
         ("licence" in words || "license" in words) && words.none { it == "plate" || it == "expiry" || it == "issue" }

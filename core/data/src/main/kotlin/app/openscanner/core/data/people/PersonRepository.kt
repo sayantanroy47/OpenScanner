@@ -4,9 +4,9 @@ package app.openscanner.core.data.people
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
-import app.openscanner.core.data.writeResult
 import app.openscanner.core.data.document.toDomain
 import app.openscanner.core.data.trash.TrashRepository
+import app.openscanner.core.data.writeResult
 import app.openscanner.core.database.DocumentDao
 import app.openscanner.core.database.DocumentPersonEntity
 import app.openscanner.core.database.PersonDao
@@ -86,13 +86,19 @@ class PersonRepository(
     suspend fun rename(id: PersonId, name: String): OsResult<Unit> = withContext(dispatchers.io) {
         val row = people.byId(id.value) ?: return@withContext OsResult.failure(OsError.NotFound)
         val clean = PersonName.clean(name) ?: return@withContext OsResult.failure(OsError.Failed("error_person_name"))
-        writeResult("error_person_save") { people.update(row.copy(name = clean, updatedAt = now())); Unit }
+        writeResult("error_person_save") {
+            people.update(row.copy(name = clean, updatedAt = now()))
+            Unit
+        }
     }
 
     /** Deletes an entity. Its assignments go with it; the documents themselves stay. The screen asks first. */
     suspend fun delete(id: PersonId): OsResult<Unit> = withContext(dispatchers.io) {
         if (people.byId(id.value) == null) return@withContext OsResult.failure(OsError.NotFound)
-        writeResult("error_person_delete") { people.delete(id.value); Unit }
+        writeResult("error_person_delete") {
+            people.delete(id.value)
+            Unit
+        }
     }
 
     /**
@@ -174,7 +180,10 @@ class PersonRepository(
 
     /** Takes one document off an entity. */
     suspend fun unassign(document: DocumentId, person: PersonId): OsResult<Unit> = withContext(dispatchers.io) {
-        writeResult("error_person_assign") { people.unassign(document.value, person.value); Unit }
+        writeResult("error_person_assign") {
+            people.unassign(document.value, person.value)
+            Unit
+        }
     }
 
     /** Sets or clears the expiry date of one assignment. The assignment must exist. */
@@ -183,7 +192,10 @@ class PersonRepository(
             if (people.assignment(document.value, person.value) == null) {
                 return@withContext OsResult.failure(OsError.NotFound)
             }
-            writeResult("error_person_expiry") { people.setExpiry(document.value, person.value, expiresAt?.toEpochMilliseconds()); Unit }
+            writeResult("error_person_expiry") {
+                people.setExpiry(document.value, person.value, expiresAt?.toEpochMilliseconds())
+                Unit
+            }
         }
 }
 

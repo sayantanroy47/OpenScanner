@@ -205,7 +205,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
     abstract fun automationDao(): AutomationDao
 
     companion object {
-        /**
+        /*
          * Schema version 2, and **the baseline this app ships from** (plan decision D6).
          *
          * Version 1 was built during development and never left this machine, so there is no install to
@@ -222,6 +222,7 @@ abstract class OpenScannerDatabase : RoomDatabase() {
          * **From version 2 on, every schema change ships a `Migration` and a test beside it.** No release
          * after this one may move [VERSION] without both.
          */
+
         /**
          * Schema 31: an index on `ai_change.createdAt` for the AI history's newest-first list (R14c-017, see MigrationSchema31.kt).
          * Schema 30: no table change; the stored subtitles and the zero letterhead hashes are cleared (see MigrationSchema30.kt).

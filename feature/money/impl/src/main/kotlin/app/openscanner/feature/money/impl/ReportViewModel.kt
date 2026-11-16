@@ -172,7 +172,10 @@ class ReportViewModel(
         exportFailed.value = false
         val version = shownVersion
         // A writer that throws (a full disk, a PDF that will not build) is a failed export the screen names, not an app that ends (A12d-005).
-        launchGuarded("the report export failed", onFailure = { exporting.value = false; exportFailed.value = true }) {
+        launchGuarded("the report export failed", onFailure = {
+            exporting.value = false
+            exportFailed.value = true
+        }) {
             val result = actions.writeReport(
                 report = report,
                 format = format,

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.convert.impl
 
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
+import androidx.core.graphics.createBitmap
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.domain.convert.ComicToPdf
 import app.openscanner.core.domain.convert.ConversionFailure
@@ -12,8 +15,8 @@ import app.openscanner.core.domain.convert.ImagePageSize
 import app.openscanner.core.domain.convert.ImagesToPdf
 import app.openscanner.core.domain.convert.WebPages
 import app.openscanner.core.domain.convert.WebReply
-import app.openscanner.core.domain.convert.XpsToPdf
 import app.openscanner.core.domain.convert.WebTransport
+import app.openscanner.core.domain.convert.XpsToPdf
 import app.openscanner.core.domain.importing.ImportRequest
 import app.openscanner.core.domain.importing.StagedFile
 import app.openscanner.core.navigation.FlowKind
@@ -45,9 +48,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import android.graphics.Bitmap
-import android.graphics.Color
-import androidx.core.graphics.createBitmap
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
@@ -131,7 +131,12 @@ class FlowToPdfViewModelTest {
         val workspace = ConversionWorkspace(temp.newFolder("ws-${System.nanoTime()}"))
         return FlowToPdfViewModel(
             picks = FakePicks(copies),
-            flow = FlowToPdf(FlowTypefaces(regular = Typeface.SANS_SERIF), WebPages(FakeTransport(web)), FakeMarkerPdfEditor(), dispatchers),
+            flow = FlowToPdf(
+                FlowTypefaces(regular = Typeface.SANS_SERIF),
+                WebPages(FakeTransport(web)),
+                FakeMarkerPdfEditor(),
+                dispatchers,
+            ),
             comic = ComicToPdf(ImagesToPdf(FakeImporter(), RecordingPdf(), dispatchers), workspace, dispatchers),
             xps = XpsToPdf(NoDocumentConverter, dispatchers),
             workspace = workspace,

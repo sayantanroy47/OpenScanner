@@ -239,6 +239,7 @@ class ImportViewModel(
             is ImportAction.PdfModeChosen -> {
                 if (mutable.value.phase == ImportPhase.CHOOSE) mutable.update { it.copy(pdfs = action.mode) }
             }
+
             is ImportAction.Held -> {
                 if (mutable.value.phase != ImportPhase.CHOOSE || heldId != null) return
                 mutable.update { it.copy(phase = ImportPhase.STAGING) }
@@ -253,6 +254,7 @@ class ImportViewModel(
                     decide(held.batch)
                 }
             }
+
             is ImportAction.Picked -> {
                 if (action.uris.isEmpty() || mutable.value.phase != ImportPhase.CHOOSE) return
                 mutable.update { it.copy(phase = ImportPhase.STAGING) }

@@ -239,36 +239,90 @@ class PageOrganizeViewModel(
 
     fun onAction(action: PageOrganizeAction) {
         when (action) {
-            is PageOrganizeAction.Unlock -> open(action.password)
-            is PageOrganizeAction.Move -> edit { pages -> moved(pages, action.position, action.delta) }
-            is PageOrganizeAction.Rotate -> edit { pages -> rotated(pages, scopeOf(action.position), action.quarterTurns) }
-            is PageOrganizeAction.Remove -> remove(action.position)
-            PageOrganizeAction.Undo -> undo()
-            PageOrganizeAction.Discard -> discard()
-            PageOrganizeAction.Save -> save()
-            PageOrganizeAction.DismissMessage -> screen.update {
-                it.copy(errorKey = null, justSaved = false, extractedDocumentId = null, placementsTaken = 0)
-            }
-            is PageOrganizeAction.Duplicate -> edit { pages ->
-                if (action.position in pages.indices) insertAt(pages, action.position + 1, listOf(pages[action.position])) else pages
+            is PageOrganizeAction.Unlock -> {
+                open(action.password)
             }
 
-            is PageOrganizeAction.InsertBlank -> edit { pages ->
-                insertAt(pages, action.afterPosition + 1, listOf(OutputPage(BLANK_PAGE_INDEX, rotation = 0)))
+            is PageOrganizeAction.Move -> {
+                edit { pages -> moved(pages, action.position, action.delta) }
             }
 
-            is PageOrganizeAction.OpenPicker -> screen.update { it.copy(pickerAfter = action.afterPosition) }
-            PageOrganizeAction.ClosePicker -> screen.update { it.copy(pickerAfter = null) }
-            is PageOrganizeAction.InsertFrom -> insertFrom(action.documentId)
-            is PageOrganizeAction.ToggleSelect -> screen.update {
-                it.copy(selected = if (action.position in it.selected) it.selected - action.position else it.selected + action.position)
+            is PageOrganizeAction.Rotate -> {
+                edit { pages -> rotated(pages, scopeOf(action.position), action.quarterTurns) }
             }
 
-            PageOrganizeAction.ExtractSelected -> extractSelected()
-            PageOrganizeAction.StopExtract -> stopExtract()
-            is PageOrganizeAction.PickUp -> pickUp(action.position)
-            is PageOrganizeAction.DropAt -> dropAt(action.position)
-            PageOrganizeAction.CancelPick -> screen.update { it.copy(picked = null) }
+            is PageOrganizeAction.Remove -> {
+                remove(action.position)
+            }
+
+            PageOrganizeAction.Undo -> {
+                undo()
+            }
+
+            PageOrganizeAction.Discard -> {
+                discard()
+            }
+
+            PageOrganizeAction.Save -> {
+                save()
+            }
+
+            PageOrganizeAction.DismissMessage -> {
+                screen.update {
+                    it.copy(errorKey = null, justSaved = false, extractedDocumentId = null, placementsTaken = 0)
+                }
+            }
+
+            is PageOrganizeAction.Duplicate -> {
+                edit { pages ->
+                    if (action.position in pages.indices) insertAt(pages, action.position + 1, listOf(pages[action.position])) else pages
+                }
+            }
+
+            is PageOrganizeAction.InsertBlank -> {
+                edit { pages ->
+                    insertAt(pages, action.afterPosition + 1, listOf(OutputPage(BLANK_PAGE_INDEX, rotation = 0)))
+                }
+            }
+
+            is PageOrganizeAction.OpenPicker -> {
+                screen.update { it.copy(pickerAfter = action.afterPosition) }
+            }
+
+            PageOrganizeAction.ClosePicker -> {
+                screen.update { it.copy(pickerAfter = null) }
+            }
+
+            is PageOrganizeAction.InsertFrom -> {
+                insertFrom(action.documentId)
+            }
+
+            is PageOrganizeAction.ToggleSelect -> {
+                screen.update {
+                    it.copy(selected = if (action.position in it.selected) it.selected - action.position else it.selected + action.position)
+                }
+            }
+
+            PageOrganizeAction.ExtractSelected -> {
+                extractSelected()
+            }
+
+            PageOrganizeAction.StopExtract -> {
+                stopExtract()
+            }
+
+            is PageOrganizeAction.PickUp -> {
+                pickUp(action.position)
+            }
+
+            is PageOrganizeAction.DropAt -> {
+                dropAt(action.position)
+            }
+
+            PageOrganizeAction.CancelPick -> {
+                screen.update { it.copy(picked = null) }
+            }
+
             PageOrganizeAction.BeginDrag -> {
                 dragging = true
                 dragStepTaken = false
@@ -308,9 +362,17 @@ class PageOrganizeViewModel(
                     }
                 }
 
-                OpenState.PasswordRequired -> screen.update { it.copy(status = OrganizeStatus.PASSWORD_REQUIRED) }
-                OpenState.WrongPassword -> screen.update { it.copy(status = OrganizeStatus.WRONG_PASSWORD) }
-                is OpenState.Failed -> screen.update { it.copy(status = OrganizeStatus.FAILED, errorKey = result.reasonKey) }
+                OpenState.PasswordRequired -> {
+                    screen.update { it.copy(status = OrganizeStatus.PASSWORD_REQUIRED) }
+                }
+
+                OpenState.WrongPassword -> {
+                    screen.update { it.copy(status = OrganizeStatus.WRONG_PASSWORD) }
+                }
+
+                is OpenState.Failed -> {
+                    screen.update { it.copy(status = OrganizeStatus.FAILED, errorKey = result.reasonKey) }
+                }
             }
         }
     }
@@ -378,10 +440,13 @@ class PageOrganizeViewModel(
                         edit(insertion = true) { pages -> insertAt(pages, after + 1, inserted) }
                     }
 
-                    PdfOpenResult.PasswordRequired, PdfOpenResult.WrongPassword ->
+                    PdfOpenResult.PasswordRequired, PdfOpenResult.WrongPassword -> {
                         screen.update { it.copy(errorKey = REASON_LOCKED_INSERT) }
+                    }
 
-                    is PdfOpenResult.Unreadable -> screen.update { it.copy(errorKey = result.reasonKey) }
+                    is PdfOpenResult.Unreadable -> {
+                        screen.update { it.copy(errorKey = result.reasonKey) }
+                    }
                 }
             } finally {
                 inserting.remove(documentId)
@@ -518,8 +583,13 @@ class PageOrganizeViewModel(
                     }
                 }
 
-                is OpenState.Failed -> screen.update { it.copy(status = OrganizeStatus.FAILED, errorKey = reopened.reasonKey) }
-                else -> screen.update { it.copy(status = OrganizeStatus.READY, justSaved = true, placementsTaken = taken) }
+                is OpenState.Failed -> {
+                    screen.update { it.copy(status = OrganizeStatus.FAILED, errorKey = reopened.reasonKey) }
+                }
+
+                else -> {
+                    screen.update { it.copy(status = OrganizeStatus.READY, justSaved = true, placementsTaken = taken) }
+                }
             }
         }
     }

@@ -167,10 +167,15 @@ object NamingTemplate {
             val (name, argument) = split(alternative)
             val value = when (name) {
                 "date" -> facts.date?.let { formatDate(it, argument, locale) }
+
                 "issuer" -> facts.issuer
+
                 "title" -> facts.title
+
                 "firstline" -> facts.firstLine?.takeIf { isUsableFirstLine(it) }
+
                 "type" -> facts.type
+
                 "counter" -> counter?.let { number ->
                     val width = argument.trim().toIntOrNull() ?: 0
                     number.toString().padStart(width, '0')

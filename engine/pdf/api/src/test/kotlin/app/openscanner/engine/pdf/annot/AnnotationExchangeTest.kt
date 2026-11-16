@@ -3,8 +3,8 @@ package app.openscanner.engine.pdf.annot
 
 import app.openscanner.engine.pdf.viewer.PdfRect
 import com.google.common.truth.Truth.assertThat
-import org.junit.Test
 import org.junit.Assert.fail
+import org.junit.Test
 
 class AnnotationExchangeTest {
     /** Page 0 is 800 points high and page 1 is 600, so a wrong height shows as a wrong place. */
@@ -214,7 +214,7 @@ class AnnotationExchangeTest {
         val fdf = (
             "%FDF-1.2\n1 0 obj\n<< /FDF << /Annots [ << /Subtype /Square /Rect [1 1 20 20] " +
                 "/BS << /Type /Border /W 3 /S /D /D [4 1 2] >> >> ] >> >>\nendobj\ntrailer\n<< >>\n%%EOF\n"
-            ).toByteArray(Charsets.ISO_8859_1)
+        ).toByteArray(Charsets.ISO_8859_1)
         val fromFdf = FdfCodec.read(fdf, heights).single()
         assertThat(fromFdf.dashed).isTrue()
         assertThat(fromFdf.borderWidth).isEqualTo(3f)
@@ -261,7 +261,7 @@ class AnnotationExchangeTest {
                 "7 0 obj\n<< /Type /Annot /Subtype /Highlight /Rect [10 700 200 720] /C [1 1 0] /CA 0.5 " +
                 "/QuadPoints [10 720 200 720 10 700 200 700] /T (Ruth) /Contents (Nice) /NM (42) >>\nendobj\n" +
                 "trailer\n<< /Root 1 0 R >>\n%%EOF\n"
-            ).toByteArray(Charsets.ISO_8859_1)
+        ).toByteArray(Charsets.ISO_8859_1)
         val read = FdfCodec.read(fdf, heights).single()
         assertThat(read.kind).isEqualTo(AnnotationKind.HIGHLIGHT)
         assertThat(read.id).isEqualTo(42)
@@ -279,7 +279,7 @@ class AnnotationExchangeTest {
             "%FDF-1.2\n1 0 obj\n<< /FDF << /Annots [ << /Subtype /Text /Rect [1 1 2 2] " +
                 "/Contents <FEFF00480069> /T (Pat \\(Lee\\)) /State /Rejected /StateModel /Review >> ] >> >>\nendobj\n" +
                 "trailer\n<< >>\n%%EOF\n"
-            ).toByteArray(Charsets.ISO_8859_1)
+        ).toByteArray(Charsets.ISO_8859_1)
         val read = FdfCodec.read(fdf, heights).single()
         assertThat(read.contents).isEqualTo("Hi")
         assertThat(read.author).isEqualTo("Pat (Lee)")
@@ -291,7 +291,7 @@ class AnnotationExchangeTest {
         val fdf = (
             "%FDF-1.2\n1 0 obj\n<< /FDF << /Annots [ << /Subtype /Caret /Rect [1 1 2 2] >> " +
                 "<< /Subtype /Text /Rect [1 1 2 2] /Contents (kept) >> ] >> >>\nendobj\ntrailer\n<< >>\n%%EOF\n"
-            ).toByteArray(Charsets.ISO_8859_1)
+        ).toByteArray(Charsets.ISO_8859_1)
         val read = FdfCodec.read(fdf, heights)
         assertThat(read).hasSize(1)
         assertThat(read.single().contents).isEqualTo("kept")

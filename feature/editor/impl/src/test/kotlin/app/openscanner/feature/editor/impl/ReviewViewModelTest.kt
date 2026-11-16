@@ -31,8 +31,8 @@ import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.Ids
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.Point
-import app.openscanner.core.model.QualityFlag
 import app.openscanner.core.model.Quad
+import app.openscanner.core.model.QualityFlag
 import app.openscanner.core.model.Recipe
 import app.openscanner.core.model.RecipeOp
 import app.openscanner.core.model.RecipeOpIds
@@ -65,11 +65,11 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
-import java.io.File
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.io.File
 
 /**
  * The review screen's rules with the real view model, repository and page operations over fake tables
@@ -1060,7 +1060,10 @@ class ReviewViewModelTest {
     @Test
     fun a_large_recrop_judges_the_turn_the_model_gave_the_old_outline_again() = runTest {
         val (id, pages) = document(1)
-        repository.updateRecipe(pages[0], Recipe(quad = captured, capturedQuad = captured, rotation = 90, orientationChecked = true, textTurnChecked = true))
+        repository.updateRecipe(
+            pages[0],
+            Recipe(quad = captured, capturedQuad = captured, rotation = 90, orientationChecked = true, textTurnChecked = true),
+        )
         val vm = viewModel(id, pages[0])
         vm.onAction(ReviewAction.EnterCrop)
         vm.onAction(ReviewAction.SetQuad(moved))
@@ -1079,7 +1082,13 @@ class ReviewViewModelTest {
         val (id, pages) = document(1)
         repository.updateRecipe(
             pages[0],
-            Recipe(quad = captured, capturedQuad = captured, rotation = 90, rotationSource = RotationSource.USER, orientationChecked = true),
+            Recipe(
+                quad = captured,
+                capturedQuad = captured,
+                rotation = 90,
+                rotationSource = RotationSource.USER,
+                orientationChecked = true,
+            ),
         )
         val vm = viewModel(id, pages[0])
         vm.onAction(ReviewAction.EnterCrop)

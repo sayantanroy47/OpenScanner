@@ -116,6 +116,7 @@ enum class LibraryCardRoute {
  */
 fun routeLibraryCard(pointer: PointerKind, gesture: PressGesture, selected: Boolean): LibraryCardRoute = when (gesture) {
     PressGesture.LONG_PRESS -> LibraryCardRoute.SELECT
+
     PressGesture.DRAG -> when {
         pointer == PointerKind.MOUSE && selected -> LibraryCardRoute.DRAG_SELECTION
         pointer == PointerKind.MOUSE -> LibraryCardRoute.DRAG_DOCUMENT

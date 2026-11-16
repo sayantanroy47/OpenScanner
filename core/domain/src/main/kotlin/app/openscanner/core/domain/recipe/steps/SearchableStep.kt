@@ -67,9 +67,13 @@ class MakeSearchableStepExecutor(
          * not be read is not a failure of the document, which is searchable as far as it could be made.
          */
         internal fun outcomeOf(result: SearchableResult): StepOutcome = when (result) {
-            is SearchableResult.Done, SearchableResult.NothingToDo -> StepOutcome.Succeeded()
-            is SearchableResult.Failed ->
+            is SearchableResult.Done, SearchableResult.NothingToDo -> {
+                StepOutcome.Succeeded()
+            }
+
+            is SearchableResult.Failed -> {
                 StepOutcome.Failed(if (result.reasonKey == "ocr_unavailable") REASON_OCR_UNAVAILABLE else REASON_SEARCHABLE_FAILED)
+            }
         }
     }
 }

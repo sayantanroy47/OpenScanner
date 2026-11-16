@@ -113,38 +113,75 @@ object AutomationConversion {
      * every other type (the PDF steps, and any a later build adds) is a [AutomationStep.FileStep] with its settings untouched.
      */
     fun stepOfRecipe(type: String, params: JsonObject): AutomationStep = when (type) {
-        AutomationStepTypes.RENAME -> AutomationStep.Rename(params.text("template").orEmpty())
-        AutomationStepTypes.SEND -> AutomationStep.SendTo(params.text("destination").orEmpty())
-        AutomationStepTypes.MOVE -> AutomationStep.MoveToFolder(params.text("folder")?.takeIf { it.isNotBlank() }?.let(::FolderId))
-        AutomationStepTypes.ADD_TAGS -> AutomationStep.AddTags(params.textList("tags").map(::TagId))
-        AutomationStepTypes.REMOVE_TAGS -> AutomationStep.RemoveTags(params.textList("tags").map(::TagId))
-        AutomationStepTypes.COLOUR -> AutomationStep.SetColor(
-            params.text("color")?.let { name -> DocumentColor.entries.firstOrNull { it.name == name } },
-        )
-        AutomationStepTypes.PIN -> AutomationStep.SetPinned((params["pinned"] as? JsonPrimitive)?.booleanOrNull ?: true)
-        AutomationStepTypes.READ_TOTALS -> AutomationStep.ReadTotals
-        AutomationStepTypes.ADD_TO_EXPENSES ->
+        AutomationStepTypes.RENAME -> {
+            AutomationStep.Rename(params.text("template").orEmpty())
+        }
+
+        AutomationStepTypes.SEND -> {
+            AutomationStep.SendTo(params.text("destination").orEmpty())
+        }
+
+        AutomationStepTypes.MOVE -> {
+            AutomationStep.MoveToFolder(params.text("folder")?.takeIf { it.isNotBlank() }?.let(::FolderId))
+        }
+
+        AutomationStepTypes.ADD_TAGS -> {
+            AutomationStep.AddTags(params.textList("tags").map(::TagId))
+        }
+
+        AutomationStepTypes.REMOVE_TAGS -> {
+            AutomationStep.RemoveTags(params.textList("tags").map(::TagId))
+        }
+
+        AutomationStepTypes.COLOUR -> {
+            AutomationStep.SetColor(
+                params.text("color")?.let { name -> DocumentColor.entries.firstOrNull { it.name == name } },
+            )
+        }
+
+        AutomationStepTypes.PIN -> {
+            AutomationStep.SetPinned((params["pinned"] as? JsonPrimitive)?.booleanOrNull ?: true)
+        }
+
+        AutomationStepTypes.READ_TOTALS -> {
+            AutomationStep.ReadTotals
+        }
+
+        AutomationStepTypes.ADD_TO_EXPENSES -> {
             AutomationStep.AddToExpenses(params.text("category")?.takeIf { it.isNotBlank() }?.let(::ExpenseCategoryId))
-        else -> AutomationStep.FileStep(type, params)
+        }
+
+        else -> {
+            AutomationStep.FileStep(type, params)
+        }
     }
 
     /** The recipe step (type and settings) a step runs as on a copy: the inverse of [stepOfRecipe]. */
     fun recipeStepOf(step: AutomationStep): Pair<String, JsonObject> = when (step) {
         is AutomationStep.Rename -> AutomationStepTypes.RENAME to buildJsonObject { put("template", step.template) }
+
         is AutomationStep.SendTo -> AutomationStepTypes.SEND to buildJsonObject { put("destination", step.destinationId) }
+
         is AutomationStep.MoveToFolder -> AutomationStepTypes.MOVE to buildJsonObject {
             step.folder?.let { put("folder", it.value) }
         }
+
         is AutomationStep.AddTags -> AutomationStepTypes.ADD_TAGS to tagsParams(step.tags)
+
         is AutomationStep.RemoveTags -> AutomationStepTypes.REMOVE_TAGS to tagsParams(step.tags)
+
         is AutomationStep.SetColor -> AutomationStepTypes.COLOUR to buildJsonObject {
             step.color?.let { put("color", it.name) }
         }
+
         is AutomationStep.SetPinned -> AutomationStepTypes.PIN to buildJsonObject { put("pinned", step.pinned) }
+
         AutomationStep.ReadTotals -> AutomationStepTypes.READ_TOTALS to JsonObject(emptyMap())
+
         is AutomationStep.AddToExpenses -> AutomationStepTypes.ADD_TO_EXPENSES to buildJsonObject {
             step.categoryId?.let { put("category", it.value) }
         }
+
         is AutomationStep.FileStep -> step.type to step.params
     }
 

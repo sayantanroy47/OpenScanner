@@ -12,8 +12,12 @@ import app.openscanner.core.model.DocumentColor
 fun documentColorSwatch(color: DocumentColor): Color = when (color) {
     // Darker than the first pick so the dot reaches 3:1 on white (WCAG 1.4.11, A13c-031): 2.3:1 before, 3.6:1 now.
     DocumentColor.SAFFRON -> Color(0xFFB87A1E)
+
     DocumentColor.CLAY -> Color(0xFFC06A4C)
+
     DocumentColor.SAGE -> Color(0xFF7F9B6F)
+
     DocumentColor.SLATE -> Color(0xFF5F7589)
+
     DocumentColor.PLUM -> Color(0xFF8C5B87)
 }

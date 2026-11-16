@@ -77,32 +77,56 @@ class PdfWorkerHost(
     }
 
     private suspend fun handle(request: PdfWorkerRequest): PdfWorkerReply = when (request) {
-        is PdfWorkerRequest.Open -> open(request)
-        is PdfWorkerRequest.PageSize -> withDocument(request.handle) { document ->
-            val size = document.pageSize(request.page)
-            PdfWorkerReply.Size(size.width, size.height)
+        is PdfWorkerRequest.Open -> {
+            open(request)
         }
-        is PdfWorkerRequest.PageSizes -> withDocument(request.handle) { document ->
-            require(request.from >= 0 && request.count in 1..MAX_SIZE_WINDOW) { "A size window is 1 to $MAX_SIZE_WINDOW pages" }
-            val sizes = ArrayList<PdfSize>(request.count)
-            for (offset in 0 until request.count) sizes += document.pageSize(request.from + offset)
-            PdfWorkerReply.Sizes(sizes)
+
+        is PdfWorkerRequest.PageSize -> {
+            withDocument(request.handle) { document ->
+                val size = document.pageSize(request.page)
+                PdfWorkerReply.Size(size.width, size.height)
+            }
         }
-        is PdfWorkerRequest.PageLabel -> withDocument(request.handle) { document ->
-            PdfWorkerReply.Label(document.pageLabel(request.page))
+
+        is PdfWorkerRequest.PageSizes -> {
+            withDocument(request.handle) { document ->
+                require(request.from >= 0 && request.count in 1..MAX_SIZE_WINDOW) { "A size window is 1 to $MAX_SIZE_WINDOW pages" }
+                val sizes = ArrayList<PdfSize>(request.count)
+                for (offset in 0 until request.count) sizes += document.pageSize(request.from + offset)
+                PdfWorkerReply.Sizes(sizes)
+            }
         }
-        is PdfWorkerRequest.Outline -> withDocument(request.handle) { document ->
-            PdfWorkerReply.OutlineItems(document.outline())
+
+        is PdfWorkerRequest.PageLabel -> {
+            withDocument(request.handle) { document ->
+                PdfWorkerReply.Label(document.pageLabel(request.page))
+            }
         }
-        is PdfWorkerRequest.Links -> withDocument(request.handle) { document ->
-            PdfWorkerReply.LinkList(document.links(request.page))
+
+        is PdfWorkerRequest.Outline -> {
+            withDocument(request.handle) { document ->
+                PdfWorkerReply.OutlineItems(document.outline())
+            }
         }
-        is PdfWorkerRequest.PageText -> withDocument(request.handle) { document ->
-            PdfWorkerReply.Text(document.pageText(request.page))
+
+        is PdfWorkerRequest.Links -> {
+            withDocument(request.handle) { document ->
+                PdfWorkerReply.LinkList(document.links(request.page))
+            }
         }
-        is PdfWorkerRequest.Render -> withDocument(request.handle) { document ->
-            PdfWorkerReply.Tile(document.renderTile(request.tile))
+
+        is PdfWorkerRequest.PageText -> {
+            withDocument(request.handle) { document ->
+                PdfWorkerReply.Text(document.pageText(request.page))
+            }
         }
+
+        is PdfWorkerRequest.Render -> {
+            withDocument(request.handle) { document ->
+                PdfWorkerReply.Tile(document.renderTile(request.tile))
+            }
+        }
+
         is PdfWorkerRequest.Close -> {
             release(request.handle)
             PdfWorkerReply.Closed

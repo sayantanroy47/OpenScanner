@@ -6,7 +6,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
-/**
+/*
  * The shelves milestone's models (M2 phase 6.6): notes and voice notes, linked documents, people and assets, the
  * IDs & Cards shelf, application kits, the storage manager's numbers and the pinnable Home (FR-LIB-013 to 017, FR-UX-013).
  *
@@ -129,7 +129,6 @@ enum class KitTemplate(val itemKeys: List<String>) {
     KYC(listOf("identity_document", "proof_of_address", "tax_id", "selfie_photo")),
     ADMISSION(listOf("transcript", "reference_letter", "identity_document", "statement_of_purpose")),
     LOAN(listOf("payslip", "bank_statement", "identity_document", "proof_of_address")),
-    ;
 }
 
 /**

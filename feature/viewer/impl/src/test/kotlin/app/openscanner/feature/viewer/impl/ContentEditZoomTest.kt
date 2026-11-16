@@ -95,7 +95,8 @@ class ContentEditZoomTest {
     fun `the zoom stays between 1x and 5x`() {
         val centre = Offset(box / 2f, boxHeight / 2f)
 
-        val most = ContentEditView().pinched(factor = 10f, from = centre, to = centre, boxWidthPx = box, boxHeightPx = boxHeight, fitScale = fit)
+        val most = ContentEditView()
+            .pinched(factor = 10f, from = centre, to = centre, boxWidthPx = box, boxHeightPx = boxHeight, fitScale = fit)
         val least = most.pinched(factor = 0.01f, from = centre, to = centre, boxWidthPx = box, boxHeightPx = boxHeight, fitScale = fit)
 
         assertThat(most.zoom).isEqualTo(CONTENT_EDIT_MAX_ZOOM)

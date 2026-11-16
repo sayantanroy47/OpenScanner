@@ -127,8 +127,8 @@ data class PageViewerRoute(val documentId: String, val pageId: String, val query
  * Bringing files in as scan pages (M1 1.12, FR-LIB-001, FR-EDT-008).
  *
  * With neither argument it is the chooser: photographs or files. [target] is a document the pages are appended to
-  * ("Insert from file"). [workId] is an import that is already running - the share target starts one and opens the
-  * route to
+ * ("Insert from file"). [workId] is an import that is already running - the share target starts one and opens the
+ * route to
  * watch it - and the screen goes straight to its progress.
  */
 @Serializable
@@ -160,8 +160,8 @@ data class ReturnRoute(val documentId: String) : NavKey
 data object BarcodeHistoryRoute : NavKey
 
 /**
-  * The passport and ID photo maker for one page of the library (M1 1.20-02, FR-EDT-020): frame the head to a country's
-  * rule,
+ * The passport and ID photo maker for one page of the library (M1 1.20-02, FR-EDT-020): frame the head to a country's
+ * rule,
  * choose the background and the print sheet, and save or share the result.
  */
 @Serializable
@@ -322,6 +322,7 @@ const val WORKBENCH_TAB_ORDER = "order"
 const val WORKBENCH_TAB_STAMPS = "stamps"
 const val WORKBENCH_TAB_LAYOUT = "layout"
 const val WORKBENCH_TAB_SCAN = "scan"
+
 /** Editing the content of one PDF document: text and pictures added, a line of text or a picture replaced (FR-PDF-012). */
 @Serializable
 data class PdfContentEditRoute(val documentId: String) : NavKey
@@ -329,9 +330,11 @@ data class PdfContentEditRoute(val documentId: String) : NavKey
 /** Expert compression of one PDF document: per-image resolution and quality, and font, object-stream and thumbnail switches (FR-PDF-020). */
 @Serializable
 data class PdfExpertCompressRoute(val documentId: String) : NavKey
+
 /** Filling and signing one PDF document: its viewer, opened in Fill & Sign mode (M4 4.1, FR-FRM-001 to 005, FR-SIG-005). */
 @Serializable
 data class PdfFillSignRoute(val documentId: String) : NavKey
+
 /** Making one PDF fillable: its fields, their tab and calculation order, and the form data it exchanges (M4 4.2, FR-FRM-006 to 008). */
 @Serializable
 data class PdfFormDesignerRoute(val documentId: String) : NavKey

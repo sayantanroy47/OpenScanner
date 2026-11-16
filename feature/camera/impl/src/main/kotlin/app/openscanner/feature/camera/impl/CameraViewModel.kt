@@ -21,12 +21,12 @@ import app.openscanner.core.datastore.scanning.ScanningSettings
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.filter.AutoEnhance
+import app.openscanner.core.domain.imaging.CheckedOutline
 import app.openscanner.core.domain.imaging.Guidance
 import app.openscanner.core.domain.imaging.GuidanceEngine
 import app.openscanner.core.domain.imaging.GuidanceScores
 import app.openscanner.core.domain.imaging.Luma
 import app.openscanner.core.domain.imaging.SheetComposer
-import app.openscanner.core.domain.imaging.CheckedOutline
 import app.openscanner.core.domain.imaging.StillGeometry
 import app.openscanner.core.domain.imaging.StillOutline
 import app.openscanner.core.domain.stack.ContinuousPolicy
@@ -84,9 +84,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -256,11 +256,17 @@ data class CameraUiState(
     val promptKey: String?
         get() = when {
             modeNote != null -> modeNote
+
             duplicateSkipped -> "duplicate_skipped"
+
             handsFree && modes.firstOrNull { it.id == activeModeId }?.pageTurnCapture == true -> "handsfree_turn"
+
             duplexPhase == DuplexPhase.FRONTS -> "duplex_fronts"
+
             duplexPhase == DuplexPhase.BACKS && backOrder == Duplex.BackOrder.SAME -> "duplex_backs_each"
+
             duplexPhase == DuplexPhase.BACKS -> "duplex_backs"
+
             // The pages this session took, as the modes pair them when the session finishes (capturedThisSession): a
             // reopened document with an odd number of pages must still start an ID card at its front.
             else -> modes.firstOrNull { it.id == activeModeId }?.promptKey(addedCount)
@@ -899,7 +905,9 @@ class CameraViewModel(
         backOrder = current.backOrder,
         frontPageIds = when (current.duplexPhase) {
             DuplexPhase.OFF -> emptyList()
+
             DuplexPhase.BACKS -> current.frontPageIds
+
             DuplexPhase.FRONTS -> current.session?.pages.orEmpty()
                 .filter { it.id !in current.baselinePageIds }
                 .map { it.id }
@@ -997,8 +1005,10 @@ class CameraViewModel(
                 // through the error banner is what makes a black preview say why it is black.
                 lastErrorKey = when {
                     cameraState is CameraState.Failed -> cameraState.reasonKey
+
                     // A viewfinder that runs again no longer has the reason it stopped, so the banner over it goes.
                     cameraState is CameraState.Previewing && it.camera is CameraState.Failed -> null
+
                     else -> it.lastErrorKey
                 },
             )
@@ -1081,10 +1091,11 @@ class CameraViewModel(
     private fun pageFocusMayShoot(now: Long): Boolean =
         pageFocus.mayShoot(now, settled = pendingFocus == 0 || focusSettled == pendingFocus)
 
-    /**
+    /*
      * This session with the view choices the person last made in Settings (A1-011): the grid, the level and the shutter sound.
      * A session made before the settings were read keeps its defaults until they are.
      */
+
     /** The middle of the outline, in viewfinder fractions. */
     private fun Quad.centre(): Point = Point(
         points.map { it.x }.average().toFloat(),
@@ -1349,9 +1360,12 @@ class CameraViewModel(
                 val shown = it.barcodeResult
                 when {
                     read == null -> it.copy(barcodeUnavailable = false)
+
                     shown == null -> it.copy(barcodeResult = read, barcodeUnavailable = false)
+
                     // The sheet is open on another code: the new one waits until it is closed (A1-016).
                     shown.text != read.text -> it.copy(pendingBarcode = read, barcodeUnavailable = false)
+
                     else -> it.copy(barcodeUnavailable = false)
                 }
             }
@@ -1637,7 +1651,10 @@ class CameraViewModel(
                 // A stack whose backs are being taken keeps its way: the choice is locked until the stack is done.
                 state.update { current ->
                     when {
-                        current.duplexPhase == DuplexPhase.BACKS -> current
+                        current.duplexPhase == DuplexPhase.BACKS -> {
+                            current
+                        }
+
                         action.choice == TwoSides.ONE_SIDE -> {
                             current.copy(duplexPhase = DuplexPhase.OFF, frontPageIds = emptyList())
                         }
@@ -1646,7 +1663,9 @@ class CameraViewModel(
                             current.copy(duplexPhase = DuplexPhase.FRONTS, backOrder = Duplex.BackOrder.REVERSED)
                         }
 
-                        else -> current.copy(duplexPhase = DuplexPhase.FRONTS, backOrder = Duplex.BackOrder.SAME)
+                        else -> {
+                            current.copy(duplexPhase = DuplexPhase.FRONTS, backOrder = Duplex.BackOrder.SAME)
+                        }
                     }
                 }
             }
@@ -2129,6 +2148,7 @@ class CameraViewModel(
         when {
             // The page stays with the outline it was kept with, and its note stays too, so a reopened draft tries again.
             !written.isSuccess -> notePageProblem(job.pageId, PAGE_NOT_SAVED)
+
             still == null -> notePageProblem(job.pageId, PAGE_UNREADABLE)
         }
         if (job.ask || outline?.doubtful == true) {
@@ -2275,7 +2295,7 @@ class CameraViewModel(
                 live == null || quad.points.zip(live.points).all { (a, b) ->
                     kotlin.math.hypot(a.x - b.x, a.y - b.y) <= STILL_OUTLINE_AGREEMENT
                 }
-                )
+            )
         }
         val chosen = agreed ?: live ?: return null
         val checked = refineChecked(still, chosen)

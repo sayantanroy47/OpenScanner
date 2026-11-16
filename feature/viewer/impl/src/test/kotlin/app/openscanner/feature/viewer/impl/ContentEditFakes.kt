@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
-import app.openscanner.core.domain.pdf.PageProgress
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.domain.pdf.CompressFit
 import app.openscanner.core.domain.pdf.ContentEditOutcome
 import app.openscanner.core.domain.pdf.MergeRequest
 import app.openscanner.core.domain.pdf.OutputPage
+import app.openscanner.core.domain.pdf.PageProgress
 import app.openscanner.core.domain.pdf.PdfToolApi
 import app.openscanner.core.domain.pdf.SplitMode
 import app.openscanner.core.domain.pdf.SplitOutcome

@@ -140,10 +140,12 @@ object QueryParser {
                 val monday = today.with(DayOfWeek.MONDAY)
                 if (back) monday.minusWeeks(1) to monday.minusDays(1) else monday to monday.plusDays(6)
             }
+
             "month" -> {
                 val month = if (back) YearMonth.from(today).minusMonths(1) else YearMonth.from(today)
                 month.atDay(1) to month.atEndOfMonth()
             }
+
             else -> {
                 val year = if (back) today.year - 1 else today.year
                 LocalDate.of(year, 1, 1) to LocalDate.of(year, 12, 31)
@@ -154,12 +156,18 @@ object QueryParser {
 
     /** "today" and "yesterday". */
     private fun dayWord(scan: Scan, i: Int): Match? = when (scan.key(i)) {
-        "today" -> Match(SearchFilter.ScannedBetween(scan.today, scan.today, phrase(scan, i, 1)), 1)
+        "today" -> {
+            Match(SearchFilter.ScannedBetween(scan.today, scan.today, phrase(scan, i, 1)), 1)
+        }
+
         "yesterday" -> {
             val day = scan.today.minusDays(1)
             Match(SearchFilter.ScannedBetween(day, day, phrase(scan, i, 1)), 1)
         }
-        else -> null
+
+        else -> {
+            null
+        }
     }
 
     /** "in 2025", "since 2024", "before 2023", "after 2024", "from 2022". A year needs one of these words in front of it. */
@@ -172,9 +180,13 @@ object QueryParser {
                 LocalDate.of(year, 12, 31),
                 phrase(scan, i, 2),
             )
+
             "since", "from" -> SearchFilter.ScannedBetween(LocalDate.of(year, 1, 1), null, phrase(scan, i, 2))
+
             "after" -> SearchFilter.ScannedBetween(LocalDate.of(year + 1, 1, 1), null, phrase(scan, i, 2))
+
             "before" -> SearchFilter.ScannedBetween(null, LocalDate.of(year - 1, 12, 31), phrase(scan, i, 2))
+
             else -> return null
         }
         return Match(filter, 2)
@@ -195,14 +207,20 @@ object QueryParser {
                 val ym = YearMonth.of(year, month)
                 Triple(ym.atDay(1), ym.atEndOfMonth(), j + 2 - i)
             }
-            !prefixed -> return null
+
+            !prefixed -> {
+                return null
+            }
+
             else -> {
                 val current = YearMonth.from(today)
                 val sameYear = YearMonth.of(current.year, month)
                 val chosen = when (scan.key(i)) {
                     // "last March" is the most recent March before this month, so it is never this month.
                     "last", "previous" -> if (sameYear.isBefore(current)) sameYear else sameYear.minusYears(1)
+
                     "this" -> sameYear
+
                     // "in March" is the most recent March that has happened, this month included.
                     else -> if (sameYear.isAfter(current)) sameYear.minusYears(1) else sameYear
                 }
@@ -285,10 +303,13 @@ object QueryParser {
     }
 
     private fun pinnedWord(scan: Scan, i: Int): Match? = when (scan.key(i)) {
-        "pinned", "favourite", "favourites", "favorite", "favorites", "starred" ->
+        "pinned", "favourite", "favourites", "favorite", "favorites", "starred" -> {
             Match(SearchFilter.Pinned(phrase(scan, i, 1)), 1)
+        }
 
-        else -> null
+        else -> {
+            null
+        }
     }
 
     /**

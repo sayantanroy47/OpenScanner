@@ -91,13 +91,9 @@ class DocumentDragProviderTest {
     fun `a copy that dies on an error reports that error instead of closing as whole`() {
         val source = File.createTempFile("drag", ".pdf").apply { writeBytes(byteArrayOf(1, 2, 3)) }
         val dying = object : OutputStream() {
-            override fun write(b: Int) {
-                throw OutOfMemoryError("drag copy ran out of memory")
-            }
+            override fun write(b: Int): Unit = throw OutOfMemoryError("drag copy ran out of memory")
 
-            override fun write(b: ByteArray, off: Int, len: Int) {
-                throw OutOfMemoryError("drag copy ran out of memory")
-            }
+            override fun write(b: ByteArray, off: Int, len: Int): Unit = throw OutOfMemoryError("drag copy ran out of memory")
         }
         var reported: String? = null
 

@@ -21,9 +21,9 @@ import app.openscanner.core.model.PageId
 import app.openscanner.engine.imaging.PixelCodec
 import app.openscanner.engine.imaging.PixelImage
 import app.openscanner.engine.ocr.OcrPageResult
-import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * What a move, a split, a merge or a stitch did, and how to take it back (M1 1.18-02, 1.18-03).
@@ -267,7 +267,9 @@ class PageMoves(
             return OsResult.failure(OsError.Failed("glare_too_big"))
         }
         return when (fused) {
-            is GlareFusion.Result.Fused -> OsResult.success(fused)
+            is GlareFusion.Result.Fused -> {
+                OsResult.success(fused)
+            }
 
             is GlareFusion.Result.Refused -> {
                 val key = if (fused.reason == GlareFusion.Failure.DO_NOT_MATCH) "glare_no_match" else "glare_shapes"
@@ -367,7 +369,8 @@ class PageMoves(
                 undo = {
                     val deleted = repository.deletePage(made.id)
                     val restored = if (trashed == null) {
-                        removed.sortedBy { it.index }.map { repository.reinsertPage(it) }.firstOrNull { !it.isSuccess } ?: OsResult.success(Unit)
+                        removed.sortedBy { it.index }.map { repository.reinsertPage(it) }.firstOrNull { !it.isSuccess }
+                            ?: OsResult.success(Unit)
                     } else {
                         // In the order the pieces were added to Trash, which is their order in the document.
                         val back = trashed.map { trash?.putBack(it) ?: false }

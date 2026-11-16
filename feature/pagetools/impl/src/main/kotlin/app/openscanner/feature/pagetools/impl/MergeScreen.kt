@@ -113,6 +113,7 @@ private fun MergeContent(
         )
 
         working != null -> working
+
         else -> WorkbenchJob.Ready
     }
     // The heading counts the pages the merge writes: a typed range takes only its pages, and a locked document has none to count yet.
@@ -142,7 +143,12 @@ private fun MergeContent(
         options = { MergeOptions(state = state, onAction = onAction, onAddOpen = { pickerOpen = true }) },
         modifier = modifier,
         job = job,
-        sheetHeading = if (totalPages > 0) pluralStringResource(R.plurals.os_feature_pagetools_impl_merge_pages, totalPages, totalPages) else null,
+        sheetHeading = if (totalPages >
+            0
+        )
+            pluralStringResource(R.plurals.os_feature_pagetools_impl_merge_pages, totalPages, totalPages)
+        else
+            null,
         advancedInside = listOf(
             stringResource(R.string.os_feature_pagetools_impl_merge_output_title),
             stringResource(R.string.os_feature_pagetools_impl_merge_advanced_names),

@@ -83,10 +83,22 @@ class AutomationSettingsViewModel(
         viewModelScope.launch {
             guarded(onFailure = { _failures.tryEmit(Unit) }) {
                 when (action) {
-                    is AutomationSettingsAction.SetEnabled -> service.setEnabled(action.on)
-                    is AutomationSettingsAction.SetIncludeText -> service.setIncludeText(action.on)
-                    is AutomationSettingsAction.SetEventPackage -> service.setEventPackage(action.packageName, action.on)
-                    is AutomationSettingsAction.SetOutputFolder -> service.setOutputFolder(action.uri)
+                    is AutomationSettingsAction.SetEnabled -> {
+                        service.setEnabled(action.on)
+                    }
+
+                    is AutomationSettingsAction.SetIncludeText -> {
+                        service.setIncludeText(action.on)
+                    }
+
+                    is AutomationSettingsAction.SetEventPackage -> {
+                        service.setEventPackage(action.packageName, action.on)
+                    }
+
+                    is AutomationSettingsAction.SetOutputFolder -> {
+                        service.setOutputFolder(action.uri)
+                    }
+
                     AutomationSettingsAction.RegenerateKey -> {
                         _replacedKey.value = service.regenerateKey()
                     }

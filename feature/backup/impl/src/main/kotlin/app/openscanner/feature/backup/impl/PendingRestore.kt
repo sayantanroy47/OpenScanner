@@ -122,7 +122,9 @@ class RestoreSwap(private val layout: RestoreLayout) {
                 swap()
             }
 
-            PHASE_MOVING_OLD, PHASE_MOVING_NEW -> swap()
+            PHASE_MOVING_OLD, PHASE_MOVING_NEW -> {
+                swap()
+            }
 
             PHASE_SWAPPED -> {
                 // The stored count is the starts before this one that never confirmed. This start is counted with it. Once
@@ -136,7 +138,9 @@ class RestoreSwap(private val layout: RestoreLayout) {
                 }
             }
 
-            else -> finish(RestoreOutcome.FAILED)
+            else -> {
+                finish(RestoreOutcome.FAILED)
+            }
         }
     }
 

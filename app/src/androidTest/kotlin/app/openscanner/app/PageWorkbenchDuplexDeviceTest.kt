@@ -5,10 +5,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.openscanner.core.domain.pdf.workbench.PageOrder
+import app.openscanner.core.domain.pdf.workbench.WorkbenchJob
 import app.openscanner.core.domain.pdf.workbench.WorkbenchPage
 import app.openscanner.core.domain.pdf.workbench.WorkbenchPlan
 import app.openscanner.core.domain.pdf.workbench.WorkbenchPlanner
-import app.openscanner.core.domain.pdf.workbench.WorkbenchJob
 import app.openscanner.core.domain.pdf.workbench.WorkbenchSource
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.testing.TestDispatchers

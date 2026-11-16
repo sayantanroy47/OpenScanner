@@ -45,12 +45,15 @@ object ProviderIds {
     /** The id [documentId] names, or null when it is not one this provider made. */
     fun parse(documentId: String): ProviderId? = when {
         documentId == ROOT -> ProviderId.Root
+
         documentId.startsWith(FOLDER_PREFIX) -> documentId.removePrefix(FOLDER_PREFIX)
             .takeIf { it.isNotEmpty() }
             ?.let { ProviderId.Folder(FolderId(it)) }
+
         documentId.startsWith(DOC_PREFIX) -> documentId.removePrefix(DOC_PREFIX)
             .takeIf { it.isNotEmpty() }
             ?.let { ProviderId.Doc(DocumentId(it)) }
+
         else -> null
     }
 

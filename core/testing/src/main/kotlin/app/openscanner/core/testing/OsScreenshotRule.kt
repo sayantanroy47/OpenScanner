@@ -61,10 +61,10 @@ import org.robolectric.RuntimeEnvironment
 class OsScreenshotRule(
     private val variant: ThemeVariant = ThemeVariant.of(),
     /**
-      * The window class to take the screenshot at (FR-UX-008), or null for the device default. With a window, the
-      * screen is
-      * laid out in that window and the shell's window size is provided, so a list-detail layout is drawn as it is on a
-      * tablet.
+     * The window class to take the screenshot at (FR-UX-008), or null for the device default. With a window, the
+     * screen is
+     * laid out in that window and the shell's window size is provided, so a list-detail layout is drawn as it is on a
+     * tablet.
      */
     private val window: TestWindow? = null,
 ) {

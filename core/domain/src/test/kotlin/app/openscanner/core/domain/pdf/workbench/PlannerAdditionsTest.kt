@@ -87,8 +87,10 @@ class PlannerAdditionsTest {
     fun `margins apply to a composition's output page too, which is the inset size`() {
         val stamps = StampPlan(lines = listOf(StampLine("x", StampAnchor.TOP_LEFT)))
 
-        val composed = (WorkbenchPlanner.plan(job(page(0), insets = CropInsets(100f, 50f, 0f, 0f), stamps = stamps))
-            as WorkbenchPlan.Composition).pages.single()
+        val composed = (
+            WorkbenchPlanner.plan(job(page(0), insets = CropInsets(100f, 50f, 0f, 0f), stamps = stamps))
+                as WorkbenchPlan.Composition
+        ).pages.single()
 
         assertThat(composed.widthPt).isWithin(1e-3f).of(500f)
         assertThat(composed.heightPt).isWithin(1e-3f).of(750f)
@@ -132,9 +134,11 @@ class PlannerAdditionsTest {
     fun `a composed page lists each source page it places with the matrix it draws it by`() {
         val stamps = StampPlan(lines = listOf(StampLine("x", StampAnchor.TOP_LEFT)))
 
-        val composed = (WorkbenchPlanner.plan(
-            job(page(0), page(1), layout = WorkbenchLayout.NUp(columns = 2, rows = 1, marginPt = 0f, gutterPt = 0f), stamps = stamps),
-        ) as WorkbenchPlan.Composition).pages.single()
+        val composed = (
+            WorkbenchPlanner.plan(
+                job(page(0), page(1), layout = WorkbenchLayout.NUp(columns = 2, rows = 1, marginPt = 0f, gutterPt = 0f), stamps = stamps),
+            ) as WorkbenchPlan.Composition
+        ).pages.single()
 
         assertThat(composed.placements).hasSize(2)
         // The first page is fitted into the left cell of 300 by 800: half size, centred up the height at (0, 200).
@@ -150,8 +154,10 @@ class PlannerAdditionsTest {
     fun `a page with no source drawn, such as a blank, lists no placements`() {
         val stamps = StampPlan(lines = listOf(StampLine("x", StampAnchor.TOP_LEFT)))
 
-        val composed = (WorkbenchPlanner.plan(job(WorkbenchPage(documentId = null), page(0), stamps = stamps))
-            as WorkbenchPlan.Composition).pages.first()
+        val composed = (
+            WorkbenchPlanner.plan(job(WorkbenchPage(documentId = null), page(0), stamps = stamps))
+                as WorkbenchPlan.Composition
+        ).pages.first()
 
         assertThat(composed.placements).isEmpty()
     }

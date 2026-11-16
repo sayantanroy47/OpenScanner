@@ -219,7 +219,10 @@ object AutoEnhance {
         var mid = 0
         for (index in 0 until size) {
             val ratio = plane[index] / max(light[index], 1f)
-            if (ratio < LIT_INK) ink++ else if (ratio < LIT_PAPER) mid++
+            if (ratio < LIT_INK)
+                ink++
+            else if (ratio < LIT_PAPER)
+                mid++
         }
         return ink.toFloat() / size to mid.toFloat() / size
     }

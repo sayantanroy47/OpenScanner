@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.money.impl
 
+import androidx.lifecycle.SavedStateHandle
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.domain.money.ExpenseReport
@@ -9,7 +10,6 @@ import app.openscanner.core.domain.money.MoneyUseCases
 import app.openscanner.core.domain.money.ReportLabels
 import app.openscanner.core.model.ExpenseCategory
 import app.openscanner.core.model.ExpenseCategoryId
-import androidx.lifecycle.SavedStateHandle
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first

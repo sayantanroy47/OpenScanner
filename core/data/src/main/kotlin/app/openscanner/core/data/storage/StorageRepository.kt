@@ -3,9 +3,9 @@ package app.openscanner.core.data.storage
 
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsResult
-import app.openscanner.core.data.writeResult
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.files.FileStore
+import app.openscanner.core.data.writeResult
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.StorageBreakdown
 import kotlinx.coroutines.withContext

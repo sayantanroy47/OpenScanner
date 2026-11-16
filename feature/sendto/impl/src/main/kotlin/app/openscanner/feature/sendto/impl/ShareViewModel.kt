@@ -315,7 +315,12 @@ private val MASKABLE_FORMATS = setOf(ExportFormat.PDF, ExportFormat.JPG, ExportF
  * check has finished. Any other message stays, since it is about something else.
  */
 private fun ShareUiState.withoutWaitingNote(): ShareUiState =
-    if (messageKey == ShareViewModel.MESSAGE_CHOOSE_FIRST || messageKey == ShareViewModel.MESSAGE_CHECKING) copy(messageKey = null) else this
+    if (messageKey == ShareViewModel.MESSAGE_CHOOSE_FIRST ||
+        messageKey == ShareViewModel.MESSAGE_CHECKING
+    )
+        copy(messageKey = null)
+    else
+        this
 
 /**
  * True when a typed page range names a page the document does not have: "50" of a 12-page document, or "0". A range still being typed
@@ -467,6 +472,7 @@ class ShareViewModel(
         // A table is shared as a spreadsheet unless the person asks for something else (M1 1.22-03). A share of several is not one table's.
         val format = when {
             loaded.size > 1 -> state.value.format
+
             document?.docType == DocumentType.TABLE -> ExportFormat.XLSX
 
             // Evidence is shared with its record, which is the point of it (M1 1.23-03).
@@ -825,7 +831,9 @@ class ShareViewModel(
                     nameSuffix = current.moreWords.takeIf { it.isNotEmpty() }?.format(current.documentCount - 1).orEmpty(),
                     force = force,
                 )
+
                 current.multi -> exportDocument.exportSeparate(current.sharedDocuments, spec, force = force)
+
                 else -> exportDocument.export(document, spec, force = force)
             }
             // The person may have changed the format, the range or the size while this file was built. The file is then for settings

@@ -137,11 +137,17 @@ internal class DropboxAuth(
 
     /** What is connected, from what the vault holds. No request is made. */
     fun connection(): DestinationConnection = when {
-        vault.read(DropboxVaultNames.REFRESH_TOKEN) != null ->
+        vault.read(DropboxVaultNames.REFRESH_TOKEN) != null -> {
             DestinationConnection.Connected(account = vault.read(DropboxVaultNames.ACCOUNT))
+        }
 
-        vault.read(DropboxVaultNames.SIGN_IN_AGAIN) != null -> DestinationConnection.SignInAgain
-        else -> DestinationConnection.NotConnected
+        vault.read(DropboxVaultNames.SIGN_IN_AGAIN) != null -> {
+            DestinationConnection.SignInAgain
+        }
+
+        else -> {
+            DestinationConnection.NotConnected
+        }
     }
 
     /**
@@ -206,27 +212,36 @@ internal class DropboxAuth(
             return AccessToken.Granted(token)
         }
         return when {
-            reply.code == HTTP_BAD_REQUEST || reply.code == HTTP_UNAUTHORIZED -> when (json.string("error")) {
-                // The person revoked the app or the grant expired: only a new sign-in helps.
-                "invalid_grant" -> {
-                    vault.delete(DropboxVaultNames.REFRESH_TOKEN)
-                    vault.write(DropboxVaultNames.SIGN_IN_AGAIN, "1")
-                    AccessToken.Refused(UploadResult.NeedsSignIn)
+            reply.code == HTTP_BAD_REQUEST || reply.code == HTTP_UNAUTHORIZED -> {
+                when (json.string("error")) {
+                    // The person revoked the app or the grant expired: only a new sign-in helps.
+                    "invalid_grant" -> {
+                        vault.delete(DropboxVaultNames.REFRESH_TOKEN)
+                        vault.write(DropboxVaultNames.SIGN_IN_AGAIN, "1")
+                        AccessToken.Refused(UploadResult.NeedsSignIn)
+                    }
+
+                    "invalid_client", "unauthorized_client" -> {
+                        AccessToken.Refused(UploadResult.Failed(DropboxReasons.CLIENT_REFUSED))
+                    }
+
+                    else -> {
+                        AccessToken.Refused(UploadResult.Failed(DropboxReasons.REFUSED))
+                    }
                 }
-
-                "invalid_client", "unauthorized_client" ->
-                    AccessToken.Refused(UploadResult.Failed(DropboxReasons.CLIENT_REFUSED))
-
-                else -> AccessToken.Refused(UploadResult.Failed(DropboxReasons.REFUSED))
             }
 
-            reply.code == HTTP_TOO_MANY_REQUESTS ->
+            reply.code == HTTP_TOO_MANY_REQUESTS -> {
                 AccessToken.Refused(UploadResult.Retry(DropboxReasons.RATE_LIMITED, DropboxJson.retryAfterMillis(reply)))
+            }
 
-            reply.code >= HTTP_SERVER_ERROR ->
+            reply.code >= HTTP_SERVER_ERROR -> {
                 AccessToken.Refused(UploadResult.Retry(DropboxReasons.UNAVAILABLE, DropboxJson.retryAfterMillis(reply)))
+            }
 
-            else -> AccessToken.Refused(UploadResult.Failed(DropboxReasons.REFUSED))
+            else -> {
+                AccessToken.Refused(UploadResult.Failed(DropboxReasons.REFUSED))
+            }
         }
     }
 

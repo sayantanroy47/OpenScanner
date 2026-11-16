@@ -143,10 +143,10 @@ class AndroidImageOps(
             val inDecoded = quad.scaledTo(decoded.bitmap.width.toFloat(), decoded.bitmap.height.toFloat())
             val measuredWidth = (
                 distance(inDecoded.topLeft, inDecoded.topRight) + distance(inDecoded.bottomLeft, inDecoded.bottomRight)
-                ) / 2f
+            ) / 2f
             val measuredHeight = (
                 distance(inDecoded.topLeft, inDecoded.bottomLeft) + distance(inDecoded.topRight, inDecoded.bottomRight)
-                ) / 2f
+            ) / 2f
             if (measuredWidth < MIN_EDGE_PX || measuredHeight < MIN_EDGE_PX) {
                 decoded.release()
                 return@withContext page
@@ -313,19 +313,37 @@ class AndroidImageOps(
 
     private fun run(bitmap: Bitmap, op: FilterOp) {
         when (op) {
-            FilterOp.Gray -> NativeFilters.gray(bitmap)
-            is FilterOp.WhiteBalance -> NativeFilters.whiteBalance(bitmap, op.strength)
+            FilterOp.Gray -> {
+                NativeFilters.gray(bitmap)
+            }
+
+            is FilterOp.WhiteBalance -> {
+                NativeFilters.whiteBalance(bitmap, op.strength)
+            }
+
             is FilterOp.Shadows -> {
                 // A colour look: the model's lighting goes first, then the classic pass evens out what is left, never lifting
                 // anything above the paper once the page has been relit.
                 val relit = op.learned && relight(bitmap, op.strength)
                 NativeFilters.removeShadows(bitmap, op.strength, afterRelight = relit)
             }
-            is FilterOp.Whiten -> NativeFilters.whiten(bitmap, op.strength)
-            is FilterOp.Saturate -> NativeFilters.saturate(bitmap, op.factor)
-            is FilterOp.Unsharp -> NativeFilters.unsharp(bitmap, op.amount, op.radius)
+
+            is FilterOp.Whiten -> {
+                NativeFilters.whiten(bitmap, op.strength)
+            }
+
+            is FilterOp.Saturate -> {
+                NativeFilters.saturate(bitmap, op.factor)
+            }
+
+            is FilterOp.Unsharp -> {
+                NativeFilters.unsharp(bitmap, op.amount, op.radius)
+            }
+
             // The look's picture is the soft black and white (R4 F1-004); the one-bit export thresholds hard in [thresholded].
-            FilterOp.Binarize -> NativeFilters.binarizeSoft(bitmap, NativeFilters.windowFor(bitmap.width, bitmap.height))
+            FilterOp.Binarize -> {
+                NativeFilters.binarizeSoft(bitmap, NativeFilters.windowFor(bitmap.width, bitmap.height))
+            }
         }
     }
 
@@ -730,7 +748,11 @@ class AndroidImageOps(
             val fitted = shrunkTo(held, maxEdge)
             Source(fitted, owned = fitted !== held)
         }
-        is EncodedPixels -> decode(page.jpeg, maxEdge)?.let { Source(it, owned = true) }
+
+        is EncodedPixels -> {
+            decode(page.jpeg, maxEdge)?.let { Source(it, owned = true) }
+        }
+
         // A recipe operation's picture: made into a bitmap as it is (no JPEG in between), then shrunk as a held one is.
         is PixelImagePixels -> {
             val made = bitmapOf(page.image)
@@ -739,7 +761,10 @@ class AndroidImageOps(
             if (fitted !== made) made.recycle()
             Source(fitted, owned = true)
         }
-        else -> page.encode(HANDOFF_QUALITY)?.let { decode(it, maxEdge) }?.let { Source(it, owned = true) }
+
+        else -> {
+            page.encode(HANDOFF_QUALITY)?.let { decode(it, maxEdge) }?.let { Source(it, owned = true) }
+        }
     }
 
     /**
@@ -772,6 +797,7 @@ class AndroidImageOps(
             output.use { result ->
                 when (result) {
                     is EncodedPixels -> WarpResult(result.jpeg, result.widthPx, result.heightPx)
+
                     else -> result.encode(RENDER_QUALITY)?.let { WarpResult(it, result.widthPx, result.heightPx) }
                         ?: fallback(jpeg)
                 }

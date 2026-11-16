@@ -37,7 +37,12 @@ class RuleScheduleWorker(
             OsLog.w(TAG, "scheduled rules failed: ${failure.javaClass.simpleName}")
             false
         }
-        return if (ran) Result.success() else if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
+        return if (ran)
+            Result.success()
+        else if (runAttemptCount < MAX_ATTEMPTS)
+            Result.retry()
+        else
+            Result.failure()
     }
 
     companion object {

@@ -196,8 +196,15 @@ class OneNoteSectionViewModel(
 
 /** A failed listing or choice, as the picker words it. */
 internal fun UploadResult.toMessage(): PickerMessage = when (this) {
-    UploadResult.NeedsSignIn -> PickerMessage.SIGN_IN
-    is UploadResult.Failed ->
+    UploadResult.NeedsSignIn -> {
+        PickerMessage.SIGN_IN
+    }
+
+    is UploadResult.Failed -> {
         if (reasonKey == MicrosoftReasons.EGRESS_BLOCKED) PickerMessage.BLOCKED else PickerMessage.FAILED
-    else -> PickerMessage.FAILED
+    }
+
+    else -> {
+        PickerMessage.FAILED
+    }
 }

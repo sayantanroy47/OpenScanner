@@ -23,8 +23,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule as JUnitRule
 import org.junit.Test
+import org.junit.Rule as JUnitRule
 
 /**
  * Schema 27 to 28 (Milestone R, R.7, D10): the `automation` table arrives, every rule and every recipe is converted into it in the
@@ -141,7 +141,10 @@ class MigrationAutomationTest {
 
     @Test
     fun theStatementsAreWhatRoomExpects() {
-        assertEquals(listOf(MigrationAutomation.CREATE_AUTOMATION, MigrationAutomation.INDEX_AUTOMATION_POSITION), MigrationAutomation.statements)
+        assertEquals(
+            listOf(MigrationAutomation.CREATE_AUTOMATION, MigrationAutomation.INDEX_AUTOMATION_POSITION),
+            MigrationAutomation.statements,
+        )
         assertFalse(MigrationAutomation.CREATE_AUTOMATION.contains("`trigger`"))
     }
 }

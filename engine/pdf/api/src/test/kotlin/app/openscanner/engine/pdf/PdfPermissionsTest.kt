@@ -88,5 +88,4 @@ class PdfPermissionsTest {
         assertThat(PdfEncryption.NONE).isEqualTo(1)
         assertThat(PdfEncryption.AES_256).isEqualTo(5)
     }
-
 }

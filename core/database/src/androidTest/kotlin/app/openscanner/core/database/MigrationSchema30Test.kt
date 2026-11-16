@@ -73,7 +73,8 @@ class MigrationSchema30Test {
         before.insertCorrespondent("real", logoHash = 1_234_567_890_123L)
         before.insertCorrespondent("none", logoHash = null)
         before.execSQL(
-            "INSERT INTO page (id, documentId, pageIndex, originalPath, recipeJson, recipeVersion, engineVersion, width, height, originalHash) " +
+            "INSERT INTO page (id, documentId, pageIndex, originalPath, recipeJson, recipeVersion, " +
+                "engineVersion, width, height, originalHash) " +
                 "VALUES ('pg', 'titled', 0, '/docs/titled/pages/pg/original.jpg', '{}', 1, 'CAPTURE_ONLY', 0, 0, 'hash')",
         )
         before.close()

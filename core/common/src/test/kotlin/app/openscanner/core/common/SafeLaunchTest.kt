@@ -26,7 +26,9 @@ class SafeLaunchTest {
     fun a_failing_write_is_reported_and_the_scope_and_its_other_tasks_carry_on() = runTest {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         val received = mutableListOf<FailureNotice>()
-        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { FailureNotices.notices.collect { received += it } }
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            FailureNotices.notices.collect { received += it }
+        }
         var survivorRan = false
 
         scope.launchSafely("history.restore") { throw IOException("No space left on device") }
@@ -43,7 +45,9 @@ class SafeLaunchTest {
     fun the_notice_holds_the_place_and_the_class_and_never_the_message() = runTest {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         val received = mutableListOf<FailureNotice>()
-        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { FailureNotices.notices.collect { received += it } }
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            FailureNotices.notices.collect { received += it }
+        }
 
         scope.launchSafely("person.save") { throw IOException("/storage/emulated/0/Passport John Smith.pdf") }
         advanceUntilIdle()
@@ -57,7 +61,9 @@ class SafeLaunchTest {
     fun a_cancelled_task_is_not_a_failure_and_is_not_reported() = runTest {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         val received = mutableListOf<FailureNotice>()
-        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { FailureNotices.notices.collect { received += it } }
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            FailureNotices.notices.collect { received += it }
+        }
 
         val job = scope.launchSafely("notes.purge") { delay(10_000) }
         runCurrent()

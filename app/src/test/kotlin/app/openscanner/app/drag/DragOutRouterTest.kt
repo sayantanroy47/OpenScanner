@@ -23,6 +23,7 @@ class DragOutRouterTest {
             described += item
             return when (item) {
                 is DragItem.Document -> if (item.documentId in documents) DragDescription("Receipts.pdf", "application/pdf", 42L) else null
+
                 is DragItem.Page -> if (item.documentId to item.pageId in pages) {
                     DragDescription("Receipts.jpg", "image/jpeg", 7L)
                 } else {
@@ -34,7 +35,13 @@ class DragOutRouterTest {
         override suspend fun produce(item: DragItem): DragFile? {
             produced += item
             return when (item) {
-                is DragItem.Document -> if (item.documentId in documents) DragFile(File("doc.pdf"), "application/pdf", "Receipts.pdf") else null
+                is DragItem.Document -> if (item.documentId in
+                    documents
+                )
+                    DragFile(File("doc.pdf"), "application/pdf", "Receipts.pdf")
+                else
+                    null
+
                 is DragItem.Page -> if (item.documentId to item.pageId in pages) {
                     DragFile(File("page.jpg"), "image/jpeg", "Receipts.jpg")
                 } else {

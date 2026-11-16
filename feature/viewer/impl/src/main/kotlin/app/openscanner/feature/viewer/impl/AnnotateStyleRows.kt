@@ -40,13 +40,29 @@ internal val LINE_ENDINGS: List<PdfLineEnding> = listOf(
 
 /** The words a line end is named by. The ends the rows do not offer read as no end. */
 internal fun lineEndLabelResource(ending: PdfLineEnding): Int = when (ending) {
-    PdfLineEnding.NONE, PdfLineEnding.BUTT, PdfLineEnding.SLASH ->
+    PdfLineEnding.NONE, PdfLineEnding.BUTT, PdfLineEnding.SLASH -> {
         ViewerR.string.os_feature_viewer_impl_annotate_end_none
-    PdfLineEnding.OPEN_ARROW -> ViewerR.string.os_feature_viewer_impl_annotate_end_open_arrow
-    PdfLineEnding.CLOSED_ARROW -> ViewerR.string.os_feature_viewer_impl_annotate_end_closed_arrow
-    PdfLineEnding.CIRCLE -> ViewerR.string.os_feature_viewer_impl_annotate_end_circle
-    PdfLineEnding.SQUARE -> ViewerR.string.os_feature_viewer_impl_annotate_end_square
-    PdfLineEnding.DIAMOND -> ViewerR.string.os_feature_viewer_impl_annotate_end_diamond
+    }
+
+    PdfLineEnding.OPEN_ARROW -> {
+        ViewerR.string.os_feature_viewer_impl_annotate_end_open_arrow
+    }
+
+    PdfLineEnding.CLOSED_ARROW -> {
+        ViewerR.string.os_feature_viewer_impl_annotate_end_closed_arrow
+    }
+
+    PdfLineEnding.CIRCLE -> {
+        ViewerR.string.os_feature_viewer_impl_annotate_end_circle
+    }
+
+    PdfLineEnding.SQUARE -> {
+        ViewerR.string.os_feature_viewer_impl_annotate_end_square
+    }
+
+    PdfLineEnding.DIAMOND -> {
+        ViewerR.string.os_feature_viewer_impl_annotate_end_diamond
+    }
 }
 
 /**

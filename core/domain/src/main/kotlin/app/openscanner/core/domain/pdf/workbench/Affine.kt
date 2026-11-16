@@ -116,8 +116,14 @@ object PageGeometry {
     fun fit(source: Box, target: Box, mode: FitMode): Affine {
         if (!source.isUsable || !target.isUsable) return Affine.IDENTITY
         return when (mode) {
-            FitMode.STRETCH -> Affine.stretch(source, target)
-            FitMode.ORIGINAL -> Affine.translate(target.x0 - source.x0, target.y0 - source.y0)
+            FitMode.STRETCH -> {
+                Affine.stretch(source, target)
+            }
+
+            FitMode.ORIGINAL -> {
+                Affine.translate(target.x0 - source.x0, target.y0 - source.y0)
+            }
+
             FitMode.FIT, FitMode.FILL -> {
                 val sx = target.width / source.width
                 val sy = target.height / source.height
@@ -134,7 +140,8 @@ object PageGeometry {
     }
 
     /** Quarter-turn normalised to 0, 90, 180 or 270. */
-    fun normalise(rotation: Int): Int = ((rotation % FULL_TURN_DEGREES) + FULL_TURN_DEGREES) % FULL_TURN_DEGREES / QUARTER_TURN_DEGREES * QUARTER_TURN_DEGREES
+    fun normalise(rotation: Int): Int =
+        ((rotation % FULL_TURN_DEGREES) + FULL_TURN_DEGREES) % FULL_TURN_DEGREES / QUARTER_TURN_DEGREES * QUARTER_TURN_DEGREES
 
     const val QUARTER_TURN_DEGREES = 90
     const val FULL_TURN_DEGREES = 360

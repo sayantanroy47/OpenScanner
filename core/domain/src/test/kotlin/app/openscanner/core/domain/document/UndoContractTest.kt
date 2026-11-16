@@ -382,7 +382,10 @@ class UndoContractTest {
         // A path, not a file, unless the operation under test copies the picture: then the file is really written. Resolving it
         // through `temp.store` at field-initialisation time would read the rule before JUnit has run it, so it is done per test.
         val originalPath = if (pictureOnDisk) {
-            temp.store.originalFile(documentId, pageId, "jpg").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(1)) }.absolutePath
+            temp.store.originalFile(documentId, pageId, "jpg").apply {
+                parentFile?.mkdirs()
+                writeBytes(byteArrayOf(1))
+            }.absolutePath
         } else {
             "docs/${documentId.value}/pages/${pageId.value}/original.jpg"
         }

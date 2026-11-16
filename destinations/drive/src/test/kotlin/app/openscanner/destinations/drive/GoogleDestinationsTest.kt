@@ -4,11 +4,11 @@ package app.openscanner.destinations.drive
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.security.InMemoryEgressAuditLog
+import app.openscanner.engine.ocr.table.Table
 import app.openscanner.feature.sendto.api.DestinationConnection
 import app.openscanner.feature.sendto.api.DestinationIds
 import app.openscanner.feature.sendto.api.UploadRequest
 import app.openscanner.feature.sendto.api.UploadResult
-import app.openscanner.engine.ocr.table.Table
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json

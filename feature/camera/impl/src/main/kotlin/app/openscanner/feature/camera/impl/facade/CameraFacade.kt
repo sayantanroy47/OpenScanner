@@ -5,7 +5,6 @@ import android.content.Context
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
-import android.hardware.camera2.CaptureResult as Camera2Result
 import android.hardware.camera2.TotalCaptureResult
 import android.os.Build
 import android.util.Size
@@ -39,6 +38,7 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
+import android.hardware.camera2.CaptureResult as Camera2Result
 
 /**
  * The camera behind one internal facade (ARD 8, ADR-0012).
@@ -545,17 +545,19 @@ class CameraXFacade(
                         val oriented = ExifOrientation.ensure(bytes, rotation, context.cacheDir)
                             ?: throw IllegalStateException("the still could not be turned upright")
                         when (oriented) {
-                            is Oriented.Tagged -> CapturedStill(
-                                jpeg = oriented.jpeg,
-                                width = image.width,
-                                height = image.height,
-                                rotationDegrees = rotation,
-                                cropLeft = crop.left,
-                                cropTop = crop.top,
-                                cropRight = crop.right,
-                                cropBottom = crop.bottom,
-                                focalOfLongEdge = focal,
-                            )
+                            is Oriented.Tagged -> {
+                                CapturedStill(
+                                    jpeg = oriented.jpeg,
+                                    width = image.width,
+                                    height = image.height,
+                                    rotationDegrees = rotation,
+                                    cropLeft = crop.left,
+                                    cropTop = crop.top,
+                                    cropRight = crop.right,
+                                    cropBottom = crop.bottom,
+                                    focalOfLongEdge = focal,
+                                )
+                            }
 
                             is Oriented.Turned -> {
                                 // The crop is turned with the pixels, so it stays on the page in the upright picture.

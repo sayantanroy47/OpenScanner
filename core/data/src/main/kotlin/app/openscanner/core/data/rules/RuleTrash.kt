@@ -32,7 +32,10 @@ class AutomationTrash(
                 AutomationConversion.fromRecipeJson(item.ownerRef, item.payload, createdAt = stamp, updatedAt = stamp)
                     ?.let { it to Int.MAX_VALUE }
             }
-            else -> decode(item.payload)
+
+            else -> {
+                decode(item.payload)
+            }
         } ?: return false
         if (store.automation(automation.id) != null) return true
         store.save(automation)

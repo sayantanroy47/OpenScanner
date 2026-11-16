@@ -43,13 +43,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.common.OsLog
 import app.openscanner.core.designsystem.component.OsBottomSheet
@@ -213,22 +213,23 @@ fun LedgerScreen(
                     )
                 }
                 // A "Total" heading over nothing read as a missing number; with no entries in the period the empty state says so.
-                if (state.totalsByCurrency.isNotEmpty()) item {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = OsSpacing.md, vertical = OsSpacing.xs)) {
-                        Text(
-                            text = stringResource(R.string.os_feature_money_impl_totals),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = OsTheme.colors.inkMuted,
-                        )
-                        state.totalsByCurrency.forEach { (currency, total) ->
+                if (state.totalsByCurrency.isNotEmpty())
+                    item {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = OsSpacing.md, vertical = OsSpacing.xs)) {
                             Text(
-                                text = MoneyFormat.display(total, currency, locale),
-                                style = MaterialTheme.typography.headlineSmall.tabular(),
-                                color = OsTheme.colors.ink,
+                                text = stringResource(R.string.os_feature_money_impl_totals),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = OsTheme.colors.inkMuted,
                             )
+                            state.totalsByCurrency.forEach { (currency, total) ->
+                                Text(
+                                    text = MoneyFormat.display(total, currency, locale),
+                                    style = MaterialTheme.typography.headlineSmall.tabular(),
+                                    color = OsTheme.colors.ink,
+                                )
+                            }
                         }
                     }
-                }
                 item {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = OsSpacing.md, vertical = OsSpacing.xs),

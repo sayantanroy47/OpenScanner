@@ -172,7 +172,11 @@ private fun ExpertForm(
             item(key = "working") {
                 OsProgressCard(
                     title = stringResource(
-                        if (state.busy) R.string.os_feature_pagetools_impl_compress_working else R.string.os_feature_pagetools_impl_expert_measuring,
+                        if (state.busy) {
+                            R.string.os_feature_pagetools_impl_compress_working
+                        } else {
+                            R.string.os_feature_pagetools_impl_expert_measuring
+                        },
                     ),
                     fraction = writeFraction(state.progressDone, state.progressTotal),
                     count = osPageOf(state.progressDone, state.progressTotal),

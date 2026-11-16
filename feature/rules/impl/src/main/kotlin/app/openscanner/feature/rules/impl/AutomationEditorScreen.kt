@@ -325,6 +325,7 @@ fun AutomationEditorContent(
 
     when (val open = sheet) {
         null -> Unit
+
         EditorSheet.Trigger -> TriggerSheet(
             trigger = draft.trigger,
             onPick = { onAction(AutomationEditorAction.Trigger(it)) },
@@ -334,6 +335,7 @@ fun AutomationEditorContent(
             },
             onDismiss = { sheet = null },
         )
+
         is EditorSheet.Condition -> draft.conditions.getOrNull(open.index)?.let { condition ->
             ConditionSheet(
                 condition = condition,
@@ -347,6 +349,7 @@ fun AutomationEditorContent(
                 onDismiss = { sheet = null },
             )
         }
+
         EditorSheet.AddCondition -> OsBottomSheet(
             onDismiss = { sheet = null },
             title = stringResource(R.string.os_feature_rules_impl_more_conditions),
@@ -361,6 +364,7 @@ fun AutomationEditorContent(
                 )
             }
         }
+
         EditorSheet.StepList -> OsBottomSheet(
             onDismiss = { sheet = null },
             title = stringResource(R.string.os_feature_rules_impl_add_step),
@@ -380,6 +384,7 @@ fun AutomationEditorContent(
                 }
             }
         }
+
         is EditorSheet.Step -> draft.steps.getOrNull(open.index)?.let { step ->
             StepSheet(
                 number = open.index + 1,
@@ -401,6 +406,7 @@ fun AutomationEditorContent(
                 onDismiss = { sheet = null },
             )
         }
+
         EditorSheet.Advanced -> OsBottomSheet(
             onDismiss = { sheet = null },
             title = stringResource(app.openscanner.core.ui.R.string.os_core_ui_advanced),
@@ -476,7 +482,9 @@ private fun TriggerSheet(
             Choice(
                 title = stringResource(R.string.os_feature_rules_impl_trigger_schedule),
                 selected = trigger is AutomationTrigger.Scheduled,
-                onClick = { onPick(AutomationTrigger.Scheduled((trigger as? AutomationTrigger.Scheduled)?.every ?: OfferedCadences.last())) },
+                onClick = {
+                    onPick(AutomationTrigger.Scheduled((trigger as? AutomationTrigger.Scheduled)?.every ?: OfferedCadences.last()))
+                },
             )
             if (trigger is AutomationTrigger.Scheduled) {
                 Chips(Modifier.padding(horizontal = 16.dp)) {
@@ -546,13 +554,15 @@ private fun ConditionSheet(
                     }
                 }
 
-                is RuleCondition.DocumentTypeIs -> Chips {
-                    OfferedDocumentTypes.forEach { type ->
-                        OsChip(
-                            text = stringResource(typeLabelRes(type)),
-                            selected = condition.type == type,
-                            onClick = { onChange(condition.copy(type = type)) },
-                        )
+                is RuleCondition.DocumentTypeIs -> {
+                    Chips {
+                        OfferedDocumentTypes.forEach { type ->
+                            OsChip(
+                                text = stringResource(typeLabelRes(type)),
+                                selected = condition.type == type,
+                                onClick = { onChange(condition.copy(type = type)) },
+                            )
+                        }
                     }
                 }
 
@@ -568,7 +578,11 @@ private fun ConditionSheet(
                     }
                     Chips(Modifier.padding(top = 8.dp)) {
                         OfferedOps.forEach { op ->
-                            OsChip(text = stringResource(opRes(op)), selected = condition.op == op, onClick = { onChange(condition.copy(op = op)) })
+                            OsChip(
+                                text = stringResource(opRes(op)),
+                                selected = condition.op == op,
+                                onClick = { onChange(condition.copy(op = op)) },
+                            )
                         }
                     }
                     OsTextField(
@@ -583,7 +597,11 @@ private fun ConditionSheet(
                     if (tags.isEmpty()) Caption(stringResource(R.string.os_feature_rules_impl_no_tags_yet))
                     Chips {
                         tags.forEach { tag ->
-                            OsChip(text = tag.name, selected = condition.tag == tag.id, onClick = { onChange(condition.copy(tag = tag.id)) })
+                            OsChip(
+                                text = tag.name,
+                                selected = condition.tag == tag.id,
+                                onClick = { onChange(condition.copy(tag = tag.id)) },
+                            )
                         }
                     }
                     Chips(Modifier.padding(top = 8.dp)) {
@@ -616,7 +634,11 @@ private fun ConditionSheet(
                 is RuleCondition.PageCount -> {
                     Chips {
                         PageOps.forEach { op ->
-                            OsChip(text = stringResource(opRes(op)), selected = condition.op == op, onClick = { onChange(condition.copy(op = op)) })
+                            OsChip(
+                                text = stringResource(opRes(op)),
+                                selected = condition.op == op,
+                                onClick = { onChange(condition.copy(op = op)) },
+                            )
                         }
                     }
                     // The field keeps what is typed, so it can be cleared to retype a number; only a count of pages is committed.
@@ -633,19 +655,23 @@ private fun ConditionSheet(
                     )
                 }
 
-                is RuleCondition.SourceModeIs -> Chips {
-                    OfferedSourceModes.forEach { mode ->
-                        OsChip(
-                            text = stringResource(typeLabelRes(sourceModeType(mode))),
-                            selected = condition.mode == mode,
-                            onClick = { onChange(condition.copy(mode = mode)) },
-                        )
+                is RuleCondition.SourceModeIs -> {
+                    Chips {
+                        OfferedSourceModes.forEach { mode ->
+                            OsChip(
+                                text = stringResource(typeLabelRes(sourceModeType(mode))),
+                                selected = condition.mode == mode,
+                                onClick = { onChange(condition.copy(mode = mode)) },
+                            )
+                        }
                     }
                 }
 
-                is RuleCondition.Group -> Caption(
-                    pluralStringResource(R.plurals.os_feature_rules_impl_group_kept, condition.items.size, condition.items.size),
-                )
+                is RuleCondition.Group -> {
+                    Caption(
+                        pluralStringResource(R.plurals.os_feature_rules_impl_group_kept, condition.items.size, condition.items.size),
+                    )
+                }
             }
             OsTextButton(
                 text = stringResource(R.string.os_feature_rules_impl_remove_condition),
@@ -700,50 +726,61 @@ private fun StepSheet(
                     }
                 }
 
-                is AutomationStep.MoveToFolder -> Chips {
-                    OsChip(
-                        text = stringResource(R.string.os_feature_rules_impl_move_top_level),
-                        selected = step.folder == null,
-                        onClick = { onChange(AutomationStep.MoveToFolder(null)) },
-                    )
-                    state.folders.forEach { folder ->
+                is AutomationStep.MoveToFolder -> {
+                    Chips {
                         OsChip(
-                            text = folder.name,
-                            selected = step.folder == folder.id,
-                            onClick = { onChange(AutomationStep.MoveToFolder(folder.id)) },
+                            text = stringResource(R.string.os_feature_rules_impl_move_top_level),
+                            selected = step.folder == null,
+                            onClick = { onChange(AutomationStep.MoveToFolder(null)) },
                         )
+                        state.folders.forEach { folder ->
+                            OsChip(
+                                text = folder.name,
+                                selected = step.folder == folder.id,
+                                onClick = { onChange(AutomationStep.MoveToFolder(folder.id)) },
+                            )
+                        }
                     }
                 }
 
-                is AutomationStep.AddTags -> TagToggles(state.tags, step.tags) { onChange(AutomationStep.AddTags(it)) }
-                is AutomationStep.RemoveTags -> TagToggles(state.tags, step.tags) { onChange(AutomationStep.RemoveTags(it)) }
+                is AutomationStep.AddTags -> {
+                    TagToggles(state.tags, step.tags) { onChange(AutomationStep.AddTags(it)) }
+                }
 
-                is AutomationStep.SetColor -> Chips {
-                    OsChip(
-                        text = stringResource(R.string.os_feature_rules_impl_colour_none),
-                        selected = step.color == null,
-                        onClick = { onChange(AutomationStep.SetColor(null)) },
-                    )
-                    OfferedColors.forEach { colour: DocumentColor ->
+                is AutomationStep.RemoveTags -> {
+                    TagToggles(state.tags, step.tags) { onChange(AutomationStep.RemoveTags(it)) }
+                }
+
+                is AutomationStep.SetColor -> {
+                    Chips {
                         OsChip(
-                            text = stringResource(colourRes(colour)),
-                            selected = step.color == colour,
-                            onClick = { onChange(AutomationStep.SetColor(colour)) },
+                            text = stringResource(R.string.os_feature_rules_impl_colour_none),
+                            selected = step.color == null,
+                            onClick = { onChange(AutomationStep.SetColor(null)) },
                         )
+                        OfferedColors.forEach { colour: DocumentColor ->
+                            OsChip(
+                                text = stringResource(colourRes(colour)),
+                                selected = step.color == colour,
+                                onClick = { onChange(AutomationStep.SetColor(colour)) },
+                            )
+                        }
                     }
                 }
 
-                is AutomationStep.SetPinned -> Chips {
-                    OsChip(
-                        text = stringResource(R.string.os_feature_rules_impl_pin_on),
-                        selected = step.pinned,
-                        onClick = { onChange(AutomationStep.SetPinned(true)) },
-                    )
-                    OsChip(
-                        text = stringResource(R.string.os_feature_rules_impl_pin_off),
-                        selected = !step.pinned,
-                        onClick = { onChange(AutomationStep.SetPinned(false)) },
-                    )
+                is AutomationStep.SetPinned -> {
+                    Chips {
+                        OsChip(
+                            text = stringResource(R.string.os_feature_rules_impl_pin_on),
+                            selected = step.pinned,
+                            onClick = { onChange(AutomationStep.SetPinned(true)) },
+                        )
+                        OsChip(
+                            text = stringResource(R.string.os_feature_rules_impl_pin_off),
+                            selected = !step.pinned,
+                            onClick = { onChange(AutomationStep.SetPinned(false)) },
+                        )
+                    }
                 }
 
                 is AutomationStep.SendTo -> {
@@ -759,10 +796,14 @@ private fun StepSheet(
                     }
                 }
 
-                AutomationStep.ReadTotals -> Caption(stringResource(R.string.os_feature_rules_impl_step_about_read_totals))
+                AutomationStep.ReadTotals -> {
+                    Caption(stringResource(R.string.os_feature_rules_impl_step_about_read_totals))
+                }
 
-                is AutomationStep.AddToExpenses -> CategoryChoices(state.categories, step.categoryId) {
-                    onChange(AutomationStep.AddToExpenses(it))
+                is AutomationStep.AddToExpenses -> {
+                    CategoryChoices(state.categories, step.categoryId) {
+                        onChange(AutomationStep.AddToExpenses(it))
+                    }
                 }
 
                 is AutomationStep.FileStep -> {
@@ -775,7 +816,11 @@ private fun StepSheet(
                 Modifier.fillMaxWidth().padding(top = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                OsTextButton(text = stringResource(R.string.os_feature_rules_impl_step_earlier), onClick = { onMove(true) }, enabled = !first)
+                OsTextButton(
+                    text = stringResource(R.string.os_feature_rules_impl_step_earlier),
+                    onClick = { onMove(true) },
+                    enabled = !first,
+                )
                 OsTextButton(text = stringResource(R.string.os_feature_rules_impl_step_later), onClick = { onMove(false) }, enabled = !last)
             }
             OsTextButton(text = stringResource(R.string.os_feature_rules_impl_remove_step), onClick = onRemove)
@@ -794,35 +839,45 @@ private fun FileStepFields(step: AutomationStep.FileStep, parameters: List<Recip
         val value = values[parameter.key].orEmpty()
         val label = stringResource(paramLabelRes(parameter.key))
         when (parameter.kind) {
-            RecipeParameterKind.FLAG -> OsSwitchRow(
-                title = label,
-                checked = value == FileStepValues.TRUE,
-                onCheckedChange = { set(parameter.key, it.toString()) },
-            )
+            RecipeParameterKind.FLAG -> {
+                OsSwitchRow(
+                    title = label,
+                    checked = value == FileStepValues.TRUE,
+                    onCheckedChange = { set(parameter.key, it.toString()) },
+                )
+            }
 
             RecipeParameterKind.CHOICE -> {
                 Caption(label)
                 Chips {
                     parameter.options.forEach { option ->
-                        OsChip(text = stringResource(choiceLabelRes(option)), selected = option == value, onClick = { set(parameter.key, option) })
+                        OsChip(
+                            text = stringResource(choiceLabelRes(option)),
+                            selected = option == value,
+                            onClick = { set(parameter.key, option) },
+                        )
                     }
                 }
             }
 
-            RecipeParameterKind.NUMBER -> OsTextField(
-                value = value,
-                onValueChange = { set(parameter.key, it) },
-                label = label,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.padding(top = 8.dp),
-            )
+            RecipeParameterKind.NUMBER -> {
+                OsTextField(
+                    value = value,
+                    onValueChange = { set(parameter.key, it) },
+                    label = label,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
 
-            RecipeParameterKind.TEXT -> OsTextField(
-                value = value,
-                onValueChange = { set(parameter.key, it) },
-                label = label,
-                modifier = Modifier.padding(top = 8.dp),
-            )
+            RecipeParameterKind.TEXT -> {
+                OsTextField(
+                    value = value,
+                    onValueChange = { set(parameter.key, it) },
+                    label = label,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
         }
     }
 }
@@ -884,26 +939,55 @@ private fun StepRow(number: Int, title: String, detail: String?, onClick: () -> 
 /** What a step is set to, for the second line of its row. */
 @Composable
 private fun stepDetail(step: AutomationStep, state: AutomationEditorState): String? = when (step) {
-    is AutomationStep.Rename -> templateLabel(step.template)
-    // A folder or tag the step still names, but that was deleted, says so: it is not shown as the top level or left out (A11e).
-    is AutomationStep.MoveToFolder -> when (val folder = step.folder) {
-        null -> stringResource(R.string.os_feature_rules_impl_move_top_level)
-        else -> state.folders.firstOrNull { it.id == folder }?.name ?: stringResource(R.string.os_feature_rules_impl_folder_gone)
+    is AutomationStep.Rename -> {
+        templateLabel(step.template)
     }
-    is AutomationStep.AddTags -> step.tags.map { id ->
-        state.tags.firstOrNull { it.id == id }?.name ?: stringResource(R.string.os_feature_rules_impl_tag_gone)
-    }.joinToString(", ")
-    is AutomationStep.RemoveTags -> step.tags.map { id ->
-        state.tags.firstOrNull { it.id == id }?.name ?: stringResource(R.string.os_feature_rules_impl_tag_gone)
-    }.joinToString(", ")
-    is AutomationStep.SetColor -> step.color?.let { stringResource(colourRes(it)) } ?: stringResource(R.string.os_feature_rules_impl_colour_none)
-    is AutomationStep.SetPinned ->
+
+    // A folder or tag the step still names, but that was deleted, says so: it is not shown as the top level or left out (A11e).
+    is AutomationStep.MoveToFolder -> {
+        when (val folder = step.folder) {
+            null -> stringResource(R.string.os_feature_rules_impl_move_top_level)
+            else -> state.folders.firstOrNull { it.id == folder }?.name ?: stringResource(R.string.os_feature_rules_impl_folder_gone)
+        }
+    }
+
+    is AutomationStep.AddTags -> {
+        step.tags.map { id ->
+            state.tags.firstOrNull { it.id == id }?.name ?: stringResource(R.string.os_feature_rules_impl_tag_gone)
+        }.joinToString(", ")
+    }
+
+    is AutomationStep.RemoveTags -> {
+        step.tags.map { id ->
+            state.tags.firstOrNull { it.id == id }?.name ?: stringResource(R.string.os_feature_rules_impl_tag_gone)
+        }.joinToString(", ")
+    }
+
+    is AutomationStep.SetColor -> {
+        step.color?.let { stringResource(colourRes(it)) }
+            ?: stringResource(R.string.os_feature_rules_impl_colour_none)
+    }
+
+    is AutomationStep.SetPinned -> {
         stringResource(if (step.pinned) R.string.os_feature_rules_impl_pin_on else R.string.os_feature_rules_impl_pin_off)
-    is AutomationStep.SendTo -> if (step.destinationId.isBlank()) null else destinationLabel(step.destinationId)
-    AutomationStep.ReadTotals -> stringResource(R.string.os_feature_rules_impl_read_totals_detail)
-    is AutomationStep.AddToExpenses -> step.categoryId?.let { id -> state.categories.firstOrNull { it.id == id }?.name }
-        ?: stringResource(R.string.os_feature_rules_impl_category_none)
-    is AutomationStep.FileStep -> null
+    }
+
+    is AutomationStep.SendTo -> {
+        if (step.destinationId.isBlank()) null else destinationLabel(step.destinationId)
+    }
+
+    AutomationStep.ReadTotals -> {
+        stringResource(R.string.os_feature_rules_impl_read_totals_detail)
+    }
+
+    is AutomationStep.AddToExpenses -> {
+        step.categoryId?.let { id -> state.categories.firstOrNull { it.id == id }?.name }
+            ?: stringResource(R.string.os_feature_rules_impl_category_none)
+    }
+
+    is AutomationStep.FileStep -> {
+        null
+    }
 }
 
 /** "Rename, tag, make smaller, protect, share and 9 more": what the step list offers for this trigger. */
@@ -922,9 +1006,13 @@ private fun addStepSummary(offered: List<StepKind>): String {
 @Composable
 private fun previewSummary(report: DryRunReport?, previewing: Boolean, failed: Boolean): String = when {
     previewing -> stringResource(R.string.os_feature_rules_impl_previewing)
+
     failed -> stringResource(R.string.os_feature_rules_impl_preview_failed)
+
     report == null -> stringResource(R.string.os_feature_rules_impl_preview_hint)
+
     report.lines.isEmpty() -> stringResource(R.string.os_feature_rules_impl_preview_none)
+
     else -> pluralStringResource(
         R.plurals.os_feature_rules_impl_preview_result,
         report.lines.size,
@@ -959,7 +1047,13 @@ private fun Choice(title: String, selected: Boolean, onClick: () -> Unit, subtit
         subtitle = subtitle,
         onClick = onClick,
         trailing = if (selected) {
-            { Icon(OsIcons.Check, contentDescription = stringResource(R.string.os_feature_rules_impl_chosen), tint = OsTheme.colors.accent) }
+            {
+                Icon(
+                    OsIcons.Check,
+                    contentDescription = stringResource(R.string.os_feature_rules_impl_chosen),
+                    tint = OsTheme.colors.accent,
+                )
+            }
         } else {
             null
         },
@@ -1067,11 +1161,21 @@ internal object FileStepValues {
         val entries = parameters.mapNotNull { parameter ->
             val text = values[parameter.key].orEmpty()
             when {
-                parameter.kind == RecipeParameterKind.FLAG -> parameter.key to JsonPrimitive(text == TRUE)
-                text.isBlank() && !parameter.required -> null
-                parameter.kind == RecipeParameterKind.NUMBER ->
+                parameter.kind == RecipeParameterKind.FLAG -> {
+                    parameter.key to JsonPrimitive(text == TRUE)
+                }
+
+                text.isBlank() && !parameter.required -> {
+                    null
+                }
+
+                parameter.kind == RecipeParameterKind.NUMBER -> {
                     parameter.key to (text.trim().toIntOrNull()?.let { JsonPrimitive(it) } ?: JsonPrimitive(text))
-                else -> parameter.key to JsonPrimitive(text)
+                }
+
+                else -> {
+                    parameter.key to JsonPrimitive(text)
+                }
             }
         }
         return JsonObject(entries.toMap())

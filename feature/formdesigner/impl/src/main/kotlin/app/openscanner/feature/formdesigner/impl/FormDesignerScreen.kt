@@ -11,13 +11,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,21 +48,18 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
-import app.openscanner.engine.pdf.form.PdfFormField
-import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -88,10 +86,12 @@ import app.openscanner.core.ui.WorkbenchJob
 import app.openscanner.core.ui.WorkbenchSheetState
 import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.core.ui.rememberWorkbenchSheetState
+import app.openscanner.engine.pdf.form.PdfFormField
 import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import java.nio.ByteBuffer
+import kotlin.math.roundToInt
 
 /**
  * The form designer for one PDF (M4 4.2, FR-FRM-006 to FR-FRM-008), on the workbench (R.14d). The page is the desk: its fields are
@@ -185,13 +185,25 @@ fun FormDesignerScreen(
         val onlyPanel = !state.dirty
         ConfirmSheet(
             title = stringResource(
-                if (onlyPanel) R.string.os_feature_formdesigner_impl_unapplied_title else R.string.os_feature_formdesigner_impl_discard_title,
+                if (onlyPanel) {
+                    R.string.os_feature_formdesigner_impl_unapplied_title
+                } else {
+                    R.string.os_feature_formdesigner_impl_discard_title
+                },
             ),
             consequence = stringResource(
-                if (onlyPanel) R.string.os_feature_formdesigner_impl_unapplied_body else R.string.os_feature_formdesigner_impl_discard_body,
+                if (onlyPanel) {
+                    R.string.os_feature_formdesigner_impl_unapplied_body
+                } else {
+                    R.string.os_feature_formdesigner_impl_discard_body
+                },
             ),
             confirmLabel = stringResource(
-                if (onlyPanel) R.string.os_feature_formdesigner_impl_action_drop_change else R.string.os_feature_formdesigner_impl_action_discard,
+                if (onlyPanel) {
+                    R.string.os_feature_formdesigner_impl_action_drop_change
+                } else {
+                    R.string.os_feature_formdesigner_impl_action_discard
+                },
             ),
             keepLabel = stringResource(R.string.os_feature_formdesigner_impl_keep_editing),
             onConfirm = {
@@ -732,25 +744,37 @@ internal fun RenderedTile.toImageBitmap(): ImageBitmap {
 @Composable
 private fun noticeText(notice: DesignNotice): String = when (notice) {
     DesignNotice.Saved -> stringResource(R.string.os_feature_formdesigner_impl_notice_saved)
+
     DesignNotice.Discarded -> stringResource(R.string.os_feature_formdesigner_impl_notice_discarded)
+
     DesignNotice.Deleted -> stringResource(R.string.os_feature_formdesigner_impl_notice_deleted)
+
     is DesignNotice.Added -> if (notice.skipped == 0) {
         stringResource(R.string.os_feature_formdesigner_impl_notice_added, notice.count)
     } else {
         stringResource(R.string.os_feature_formdesigner_impl_notice_added_skipped, notice.count, notice.skipped)
     }
+
     is DesignNotice.Imported -> if (notice.skipped > 0) {
         stringResource(R.string.os_feature_formdesigner_impl_notice_imported_skipped, notice.applied, notice.unmatched, notice.skipped)
     } else {
         stringResource(R.string.os_feature_formdesigner_impl_notice_imported, notice.applied, notice.unmatched)
     }
+
     DesignNotice.ImportInvalid -> stringResource(R.string.os_feature_formdesigner_impl_notice_import_invalid)
+
     DesignNotice.Exported -> stringResource(R.string.os_feature_formdesigner_impl_notice_exported)
+
     DesignNotice.ExportFailed -> stringResource(R.string.os_feature_formdesigner_impl_notice_export_failed)
+
     DesignNotice.OrderSaved -> stringResource(R.string.os_feature_formdesigner_impl_notice_order_saved)
+
     DesignNotice.NothingFound -> stringResource(R.string.os_feature_formdesigner_impl_notice_nothing_found)
+
     DesignNotice.DraftRestored -> stringResource(R.string.os_feature_formdesigner_impl_notice_draft_restored)
+
     DesignNotice.DraftDropped -> stringResource(R.string.os_feature_formdesigner_impl_notice_draft_dropped)
+
     is DesignNotice.Failed -> stringResource(errorRes(notice.reasonKey))
 }
 

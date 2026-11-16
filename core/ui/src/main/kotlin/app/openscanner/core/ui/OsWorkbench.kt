@@ -179,7 +179,12 @@ class WorkbenchSheetState(initial: WorkbenchSheetValue = WorkbenchSheetValue.OPT
     companion object {
         val Saver: Saver<WorkbenchSheetState, String> = Saver(
             save = { it.value.name },
-            restore = { name -> WorkbenchSheetState(WorkbenchSheetValue.entries.firstOrNull { it.name == name } ?: WorkbenchSheetValue.OPTIONS) },
+            restore = { name ->
+                WorkbenchSheetState(
+                    WorkbenchSheetValue.entries.firstOrNull { it.name == name }
+                        ?: WorkbenchSheetValue.OPTIONS,
+                )
+            },
         )
     }
 }
@@ -462,6 +467,7 @@ private fun WorkbenchSheet(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+
             // A finished or failed job keeps the options under its card: the person can change something and run again, which
             // an edit also clears the card for, instead of having to leave the tool and come back.
             is WorkbenchJob.Failed, is WorkbenchJob.Done -> {
@@ -473,7 +479,10 @@ private fun WorkbenchSheet(
                     verticalArrangement = Arrangement.spacedBy(OsSpacing.sm),
                 ) { options() }
             }
-            else -> JobState(job)
+
+            else -> {
+                JobState(job)
+            }
         }
     }
 }
@@ -483,6 +492,7 @@ private fun WorkbenchSheet(
 private fun JobState(job: WorkbenchJob) {
     when (job) {
         WorkbenchJob.Ready -> Unit
+
         is WorkbenchJob.Working -> OsProgressCard(
             title = job.title,
             fraction = job.fraction,
@@ -490,6 +500,7 @@ private fun JobState(job: WorkbenchJob) {
             secondsLeft = job.secondsLeft,
             onStop = job.onStop,
         )
+
         is WorkbenchJob.Done -> OsDoneCard(
             title = job.title,
             detail = job.whereItWent,
@@ -497,6 +508,7 @@ private fun JobState(job: WorkbenchJob) {
             onNextStep = job.onNextStep,
             onUndo = job.onUndo,
         )
+
         is WorkbenchJob.Failed -> Column(verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {
             OsFailureCard(reason = job.reason, onFix = job.onTryAgain, details = job.details)
             if (job.originalUnchanged) {

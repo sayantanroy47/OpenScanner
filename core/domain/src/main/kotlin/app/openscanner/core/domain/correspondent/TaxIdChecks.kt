@@ -157,7 +157,6 @@ object TaxIdChecks {
         return ukWeightedTotal(digits) % 97 == 0
     }
 
-
     /**
      * India (GSTIN): fifteen characters. The first fourteen are weighted 1 and 2 alternately, each character's value (digits 0-9, letters
      * A-Z as 10-35) is multiplied, and the product is reduced to the sum of its quotient and remainder by 36. The fifteenth is the character

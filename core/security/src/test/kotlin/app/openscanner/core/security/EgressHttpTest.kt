@@ -108,7 +108,9 @@ class EgressHttpTest {
     @Test
     fun `a refusal from the server is a reply to read, not a failure`() = runBlocking {
         consent = EgressConsent.Destinations
-        val reply = (http.send(EgressPurpose.DESTINATION_UPLOAD, HttpCall(method = "GET", url = url("/forbidden"))) as EgressResult.Sent).value
+        val reply = (
+            http.send(EgressPurpose.DESTINATION_UPLOAD, HttpCall(method = "GET", url = url("/forbidden"))) as EgressResult.Sent
+        ).value
         assertEquals(403, reply.code)
         assertFalse(reply.isSuccess)
         assertEquals("no", reply.text)
@@ -117,7 +119,9 @@ class EgressHttpTest {
     @Test
     fun `a redirect is not followed, so the caller decides whether the new address is trusted`() = runBlocking {
         consent = EgressConsent.Destinations
-        val reply = (http.send(EgressPurpose.DESTINATION_UPLOAD, HttpCall(method = "GET", url = url("/redirect"))) as EgressResult.Sent).value
+        val reply = (
+            http.send(EgressPurpose.DESTINATION_UPLOAD, HttpCall(method = "GET", url = url("/redirect"))) as EgressResult.Sent
+        ).value
         assertEquals(302, reply.code)
         assertEquals("/echo", reply.header("location"))
         assertEquals(listOf("GET /redirect 0"), seen)
@@ -171,7 +175,7 @@ class EgressHttpTest {
         val reply = (
             http.send(EgressPurpose.DESTINATION_AUTH, HttpCall(method = "POST", url = url("/echo"), body = body))
                 as EgressResult.Sent
-            ).value
+        ).value
         assertNotNull(reply)
         assertEquals("{}", reply.text)
     }

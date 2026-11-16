@@ -19,17 +19,31 @@ internal object ContentLines {
         var index = 0
         while (index < text.length) {
             when (val character = text[index]) {
-                '\\' -> out.append("\\\\")
-                ',' -> out.append("\\,")
-                ';' -> out.append("\\;")
-                '\n' -> out.append("\\n")
+                '\\' -> {
+                    out.append("\\\\")
+                }
+
+                ',' -> {
+                    out.append("\\,")
+                }
+
+                ';' -> {
+                    out.append("\\;")
+                }
+
+                '\n' -> {
+                    out.append("\\n")
+                }
+
                 '\r' -> {
                     out.append("\\n")
                     // A CRLF is one line break, not two.
                     if (text.getOrNull(index + 1) == '\n') index++
                 }
 
-                else -> out.append(character)
+                else -> {
+                    out.append(character)
+                }
             }
             index++
         }

@@ -141,25 +141,29 @@ object AcrobatScript {
                     AcrobatArg.Items(arguments(']') ?: return null)
                 }
 
-                is Token.Word -> when (token.text) {
-                    "true" -> {
-                        at++
-                        AcrobatArg.Flag(true)
-                    }
+                is Token.Word -> {
+                    when (token.text) {
+                        "true" -> {
+                            at++
+                            AcrobatArg.Flag(true)
+                        }
 
-                    "false" -> {
-                        at++
-                        AcrobatArg.Flag(false)
-                    }
+                        "false" -> {
+                            at++
+                            AcrobatArg.Flag(false)
+                        }
 
-                    "new" -> {
-                        if (tokens.getOrNull(at + 1) != Token.Word("Array")) return null
-                        if (tokens.getOrNull(at + 2) != Token.Punct('(')) return null
-                        at += 3
-                        AcrobatArg.Items(arguments(')') ?: return null)
-                    }
+                        "new" -> {
+                            if (tokens.getOrNull(at + 1) != Token.Word("Array")) return null
+                            if (tokens.getOrNull(at + 2) != Token.Punct('(')) return null
+                            at += 3
+                            AcrobatArg.Items(arguments(')') ?: return null)
+                        }
 
-                    else -> null
+                        else -> {
+                            null
+                        }
+                    }
                 }
             }
         }
@@ -185,20 +189,26 @@ object AcrobatScript {
         while (i < text.length) {
             val c = text[i]
             when {
-                c.isWhitespace() -> i++
+                c.isWhitespace() -> {
+                    i++
+                }
+
                 c == '/' && text.getOrNull(i + 1) == '/' -> {
                     while (i < text.length && text[i] != '\n') i++
                 }
+
                 c == '/' && text.getOrNull(i + 1) == '*' -> {
                     val end = text.indexOf("*/", i + 2)
                     if (end < 0) return null
                     i = end + 2
                 }
+
                 c == '"' || c == '\'' -> {
                     val (value, next) = string(text, i) ?: return null
                     out += Token.Str(value)
                     i = next
                 }
+
                 c.isDigit() || (c == '-' && text.getOrNull(i + 1)?.isDigit() == true && startsValue(out)) -> {
                     val start = i
                     if (c == '-') i++
@@ -210,16 +220,21 @@ object AcrobatScript {
                     }
                     out += Token.Num(text.substring(start, i))
                 }
+
                 c.isLetter() || c == '_' || c == '$' -> {
                     val start = i
                     while (i < text.length && (text[i].isLetterOrDigit() || text[i] == '_' || text[i] == '$')) i++
                     out += Token.Word(text.substring(start, i))
                 }
+
                 c in "();,=[].]" -> {
                     out += Token.Punct(c)
                     i++
                 }
-                else -> return null
+
+                else -> {
+                    return null
+                }
             }
         }
         return out

@@ -53,7 +53,9 @@ class SignatureSaver(
     suspend fun make(kind: SignatureKind, input: MakerInput): MakeOutcome {
         val signature = when (input) {
             is MakerInput.Drawn -> capture.fromStrokes(input.strokes) ?: return MakeOutcome.NoInk
+
             is MakerInput.Typed -> input.signature
+
             is MakerInput.Picture -> when (val picture = pictureOf(input.file)) {
                 is PictureSignature.Cleaned -> picture.signature
                 PictureSignature.NoInk -> return MakeOutcome.NoInk

@@ -31,16 +31,18 @@ interface DocumentContent {
 /** [DocumentContent] read from the library: the repository, the recognised text and the recorded tables of each page. */
 @ContributesBinding(AppScope::class, binding = binding<DocumentContent>())
 @SingleIn(AppScope::class)
-class LibraryDocumentContent @Inject constructor(
-    private val documents: DocumentRepository,
-    // Lazy, both: the OCR engine behind them is heavy to build, and this is built with the destination list even when nothing is sent.
-    private val ocr: Lazy<OcrJob>,
-    private val tables: Lazy<DocumentTablesStage>,
-) : DocumentContent {
-    override suspend fun document(id: DocumentId): Document? = documents.document(id)
+class LibraryDocumentContent
+    @Inject
+    constructor(
+        private val documents: DocumentRepository,
+        // Lazy, both: the OCR engine behind them is heavy to build, and this is built with the destination list even when nothing is sent.
+        private val ocr: Lazy<OcrJob>,
+        private val tables: Lazy<DocumentTablesStage>,
+    ) : DocumentContent {
+        override suspend fun document(id: DocumentId): Document? = documents.document(id)
 
-    override suspend fun pageTexts(id: DocumentId): List<String> = documents.pages(id).map { page -> ocr.value.textOf(page) }
+        override suspend fun pageTexts(id: DocumentId): List<String> = documents.pages(id).map { page -> ocr.value.textOf(page) }
 
-    override suspend fun pageTables(id: DocumentId): List<List<Table>> =
-        documents.pages(id).map { page -> tables.value.tablesOf(page)?.tables.orEmpty() }
-}
+        override suspend fun pageTables(id: DocumentId): List<List<Table>> =
+            documents.pages(id).map { page -> tables.value.tablesOf(page)?.tables.orEmpty() }
+    }

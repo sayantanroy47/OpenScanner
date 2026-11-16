@@ -2,11 +2,11 @@
 package app.openscanner.feature.sendto.impl
 
 import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
-import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
@@ -21,8 +21,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,9 +35,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -84,8 +84,8 @@ import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
-import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportException
+import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.domain.export.ExportSpec
 import app.openscanner.core.domain.pdf.PdfPasswords
 import app.openscanner.core.model.DocumentId
@@ -581,16 +581,17 @@ fun ShareScreen(
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (!saveIsAPlace) OsSecondaryButton(
-                            text = saveLabel,
-                            icon = OsIcons.Download,
-                            enabled = state.canExport && state.artifact != null,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                val folder = usableFolder()
-                                if (folder != null) saveInto(folder) else saveWithoutFolder(default = null)
-                            },
-                        )
+                        if (!saveIsAPlace)
+                            OsSecondaryButton(
+                                text = saveLabel,
+                                icon = OsIcons.Download,
+                                enabled = state.canExport && state.artifact != null,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    val folder = usableFolder()
+                                    if (folder != null) saveInto(folder) else saveWithoutFolder(default = null)
+                                },
+                            )
                         // Printing a PDF goes through Android's print framework, which is what gives the user the system's print
                         // preview and every installed print service without the app knowing any of them (FR-SND-001).
                         if (state.format == ExportFormat.PDF) {
@@ -1240,7 +1241,6 @@ internal fun shareMessageRes(key: String): Int = when (key) {
     "export_no_text" -> R.string.os_feature_sendto_impl_no_text
 
     ShareViewModel.MESSAGE_PROTECT_FAILED -> R.string.os_feature_sendto_impl_protect_failed
-
 
     else -> R.string.os_feature_sendto_impl_export_failed
 }

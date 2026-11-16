@@ -4,7 +4,6 @@ package app.openscanner.core.domain.convert
 import app.openscanner.core.domain.export.PageRange
 import app.openscanner.core.model.Point
 import app.openscanner.core.testing.TestDispatchers
-import app.openscanner.engine.office.OfficeFormat
 import app.openscanner.engine.ocr.OcrLine
 import app.openscanner.engine.ocr.OcrOutcome
 import app.openscanner.engine.ocr.OcrPageResult
@@ -13,6 +12,7 @@ import app.openscanner.engine.ocr.OcrWord
 import app.openscanner.engine.ocr.RecognizerRegistry
 import app.openscanner.engine.ocr.TextRecognizer
 import app.openscanner.engine.ocr.layout.LayoutLine
+import app.openscanner.engine.office.OfficeFormat
 import app.openscanner.engine.pdf.DocumentRasterizer
 import app.openscanner.engine.pdf.RasterizedPage
 import app.openscanner.engine.pdf.viewer.PdfDocument
@@ -344,7 +344,11 @@ class PdfToOfficeTest {
     fun a_scan_the_recogniser_cannot_read_is_a_recognition_failure_not_an_empty_document() = runTest {
         val output = ByteArrayOutputStream()
         val failure = runCatching {
-            converter(FakeRasterizer(1), FakePdfDocument(listOf(PdfPageText.EMPTY)), RecognizerRegistry(listOf(FailingRecognizer()))).export(
+            converter(
+                FakeRasterizer(1),
+                FakePdfDocument(listOf(PdfPageText.EMPTY)),
+                RecognizerRegistry(listOf(FailingRecognizer())),
+            ).export(
                 input,
                 "Scan",
                 OfficeFormat.DOCX,

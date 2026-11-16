@@ -15,7 +15,7 @@ class ManifestLaunchModeTest {
 
     /** The opening tag of the `<activity>` named [name], with its attributes. */
     private fun activityTag(name: String): String =
-        Regex("<activity\\s+android:name=\"${Regex.escape(name)}\"[^>]*>",RegexOption.DOT_MATCHES_ALL)
+        Regex("<activity\\s+android:name=\"${Regex.escape(name)}\"[^>]*>", RegexOption.DOT_MATCHES_ALL)
             .find(manifest)?.value.orEmpty()
 
     @Test

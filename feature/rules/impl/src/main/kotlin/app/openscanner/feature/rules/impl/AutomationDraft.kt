@@ -142,17 +142,45 @@ data class AutomationDraft(
 
         /** A new step of [kind] with the values a new one starts with. [fileDefaults] are a file step's default settings. */
         fun starter(kind: StepKind, fileDefaults: JsonObject = JsonObject(emptyMap())): AutomationStep = when (kind) {
-            StepKind.READ_TOTALS -> AutomationStep.ReadTotals
-            StepKind.ADD_TO_EXPENSES -> AutomationStep.AddToExpenses(null)
-            StepKind.RENAME -> AutomationStep.Rename(DEFAULT_TEMPLATE)
-            StepKind.MOVE -> AutomationStep.MoveToFolder(null)
-            StepKind.ADD_TAG -> AutomationStep.AddTags(emptyList())
-            StepKind.REMOVE_TAG -> AutomationStep.RemoveTags(emptyList())
-            StepKind.COLOUR -> AutomationStep.SetColor(DocumentColor.SAFFRON)
-            StepKind.PIN -> AutomationStep.SetPinned(true)
-            StepKind.SEND -> AutomationStep.SendTo("")
-            StepKind.MAKE_SMALLER, StepKind.MAKE_SEARCHABLE, StepKind.PAGE_NUMBERS, StepKind.WATERMARK, StepKind.PROTECT ->
+            StepKind.READ_TOTALS -> {
+                AutomationStep.ReadTotals
+            }
+
+            StepKind.ADD_TO_EXPENSES -> {
+                AutomationStep.AddToExpenses(null)
+            }
+
+            StepKind.RENAME -> {
+                AutomationStep.Rename(DEFAULT_TEMPLATE)
+            }
+
+            StepKind.MOVE -> {
+                AutomationStep.MoveToFolder(null)
+            }
+
+            StepKind.ADD_TAG -> {
+                AutomationStep.AddTags(emptyList())
+            }
+
+            StepKind.REMOVE_TAG -> {
+                AutomationStep.RemoveTags(emptyList())
+            }
+
+            StepKind.COLOUR -> {
+                AutomationStep.SetColor(DocumentColor.SAFFRON)
+            }
+
+            StepKind.PIN -> {
+                AutomationStep.SetPinned(true)
+            }
+
+            StepKind.SEND -> {
+                AutomationStep.SendTo("")
+            }
+
+            StepKind.MAKE_SMALLER, StepKind.MAKE_SEARCHABLE, StepKind.PAGE_NUMBERS, StepKind.WATERMARK, StepKind.PROTECT -> {
                 AutomationStep.FileStep(kind.fileType.orEmpty(), fileDefaults)
+            }
         }
 
         /** The name a new Rename step starts with: the date, then the issuer (or the title, or the first line). */
@@ -175,18 +203,27 @@ data class AutomationDraft(
                 val dated = condition.field == DATE_FIELD
                 when {
                     operand.isEmpty() -> add(DraftProblem.OPERAND_MISSING)
+
                     condition.op == CompareOp.BEFORE || condition.op == CompareOp.AFTER -> when {
                         !dated -> add(DraftProblem.BEFORE_AFTER_NEEDS_DATE)
                         Compare.date(operand) == null -> add(DraftProblem.OPERAND_NOT_DATE)
                     }
+
                     dated && condition.op in ORDERING -> if (Compare.date(operand) == null) add(DraftProblem.OPERAND_NOT_DATE)
+
                     condition.op in ORDERING && Compare.amount(operand) == null -> add(DraftProblem.OPERAND_NOT_NUMBER)
                 }
             }
 
             is RuleCondition.HasTag -> if (condition.tag.value.isBlank()) listOf(DraftProblem.NO_TAG_CHOSEN) else emptyList()
+
             is RuleCondition.InFolder -> if (condition.folder.value.isBlank()) listOf(DraftProblem.NO_FOLDER_CHOSEN) else emptyList()
-            is RuleCondition.DocumentTypeIs, is RuleCondition.PageCount, is RuleCondition.SourceModeIs, is RuleCondition.Group -> emptyList()
+
+            is RuleCondition.DocumentTypeIs,
+            is RuleCondition.PageCount,
+            is RuleCondition.SourceModeIs,
+            is RuleCondition.Group,
+            -> emptyList()
         }
 
         private fun stepProblems(step: AutomationStep): List<DraftProblem> = when (step) {
@@ -197,8 +234,11 @@ data class AutomationDraft(
             }
 
             is AutomationStep.AddTags -> if (step.tags.isEmpty()) listOf(DraftProblem.NO_TAGS) else emptyList()
+
             is AutomationStep.RemoveTags -> if (step.tags.isEmpty()) listOf(DraftProblem.NO_TAGS) else emptyList()
+
             is AutomationStep.SendTo -> if (step.destinationId.isBlank()) listOf(DraftProblem.NO_DESTINATION) else emptyList()
+
             is AutomationStep.MoveToFolder, is AutomationStep.SetColor, is AutomationStep.SetPinned,
             is AutomationStep.FileStep, AutomationStep.ReadTotals, is AutomationStep.AddToExpenses,
             -> emptyList()
@@ -237,7 +277,9 @@ internal fun draftFromKept(kept: String, id: String?): AutomationDraft? = runCat
     when {
         // A new draft's run stamp is set when it is saved, not when it was kept, so it is cleared as a new draft's is.
         isNew && id == null -> draft.copy(id = null, lastRunAt = null, createdAt = 0L)
+
         !isNew && id != null && draft.id?.value == id -> draft
+
         else -> null
     }
 }.getOrNull()

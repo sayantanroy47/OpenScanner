@@ -67,13 +67,22 @@ class IsolatedDocumentRasterizerTest {
         var tilesRequested = 0
         val rasterizer = rasterizer { request ->
             when (request) {
-                is PdfWorkerRequest.Open -> PdfWorkerReply.Opened(handle = 3L, pageCount = 1)
-                is PdfWorkerRequest.PageSizes -> PdfWorkerReply.Sizes(listOf(PdfSize(20_000f, 20_000f)))
+                is PdfWorkerRequest.Open -> {
+                    PdfWorkerReply.Opened(handle = 3L, pageCount = 1)
+                }
+
+                is PdfWorkerRequest.PageSizes -> {
+                    PdfWorkerReply.Sizes(listOf(PdfSize(20_000f, 20_000f)))
+                }
+
                 is PdfWorkerRequest.Render -> {
                     tilesRequested++
                     PdfWorkerReply.Failed(PdfWorkerFailure.PARSER_ERROR)
                 }
-                else -> PdfWorkerReply.Closed
+
+                else -> {
+                    PdfWorkerReply.Closed
+                }
             }
         }
 
@@ -87,7 +96,9 @@ class IsolatedDocumentRasterizerTest {
         val rasterizer = rasterizer { request ->
             when (request) {
                 is PdfWorkerRequest.Open -> PdfWorkerReply.Opened(handle = 3L, pageCount = 1)
+
                 is PdfWorkerRequest.PageSizes -> PdfWorkerReply.Sizes(listOf(PdfSize(2f, 2f)))
+
                 is PdfWorkerRequest.Render -> PdfWorkerReply.Tile(
                     RenderedTile(
                         width = 2,
@@ -100,6 +111,7 @@ class IsolatedDocumentRasterizerTest {
                         ),
                     ),
                 )
+
                 else -> PdfWorkerReply.Closed
             }
         }

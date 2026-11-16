@@ -101,11 +101,13 @@ internal class IsolatedPdfDocument(
         }
         return when (reply) {
             is PdfWorkerReply.Tile -> reply.tile
+
             is PdfWorkerReply.Failed -> if (reply.failure == PdfWorkerFailure.CANCELLED) {
                 throw CancellationException("The render was cancelled")
             } else {
                 null
             }
+
             else -> null
         }
     }
@@ -146,6 +148,7 @@ internal class IsolatedPdfDocument(
                 PdfWorkerFailure.BAD_REQUEST -> throw IllegalArgumentException(reply.message)
                 else -> throw unsafe()
             }
+
             else -> reply
         }
     }

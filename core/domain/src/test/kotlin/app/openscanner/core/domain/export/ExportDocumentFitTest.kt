@@ -64,7 +64,12 @@ class ExportDocumentFitTest {
         val workbook = object : Exporter {
             override val format = ExportFormat.XLSX
 
-            override suspend fun export(document: Document, pages: List<ExportPage>, spec: ExportSpec, destination: String): ExportArtifact {
+            override suspend fun export(
+                document: Document,
+                pages: List<ExportPage>,
+                spec: ExportSpec,
+                destination: String,
+            ): ExportArtifact {
                 writes++
                 File(destination).apply { parentFile?.mkdirs() }.writeText(cell)
                 return ExportArtifact(destination, format, format.mimeType, File(destination).length(), "c.xlsx")
@@ -86,7 +91,12 @@ class ExportDocumentFitTest {
         val text = object : Exporter {
             override val format = ExportFormat.TXT
 
-            override suspend fun export(document: Document, pages: List<ExportPage>, spec: ExportSpec, destination: String): ExportArtifact {
+            override suspend fun export(
+                document: Document,
+                pages: List<ExportPage>,
+                spec: ExportSpec,
+                destination: String,
+            ): ExportArtifact {
                 asked = true
                 error("a masked copy must not reach a text writer")
             }

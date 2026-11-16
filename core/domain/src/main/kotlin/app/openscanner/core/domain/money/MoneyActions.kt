@@ -148,8 +148,14 @@ class MoneyActions(
     ): OsResult<String> = withContext(dispatchers.io) {
         val name = "expenses-${report.range.from}-${report.range.to}.${format.extension}"
         when (format) {
-            LedgerFormat.CSV -> fileStore.writeShared(name, LedgerExport.csv(report, categoryName))
-            LedgerFormat.XLSX -> fileStore.writeShared(name, LedgerExport.xlsx(report, categoryName, labels))
+            LedgerFormat.CSV -> {
+                fileStore.writeShared(name, LedgerExport.csv(report, categoryName))
+            }
+
+            LedgerFormat.XLSX -> {
+                fileStore.writeShared(name, LedgerExport.xlsx(report, categoryName, labels))
+            }
+
             LedgerFormat.PDF -> {
                 val appendix = if (includeReceipts) receiptPages(report, labels) else emptyList()
                 val pages = ReportPages.ledger(report, categoryName, uncategorised, labels, locale()) + appendix
@@ -167,7 +173,15 @@ class MoneyActions(
         val pictures = report.entries.mapNotNull { it.documentId }.distinct().mapNotNull { pictureOf(it) }
         if (pictures.isEmpty()) return emptyList()
         val heading = ReportPage(
-            texts = listOf(PlacedText(labels.receipts, ReportLayout.MARGIN, ReportLayout.MARGIN + ReportLayout.TITLE_SIZE, ReportLayout.TITLE_SIZE, bold = true)),
+            texts = listOf(
+                PlacedText(
+                    labels.receipts,
+                    ReportLayout.MARGIN,
+                    ReportLayout.MARGIN + ReportLayout.TITLE_SIZE,
+                    ReportLayout.TITLE_SIZE,
+                    bold = true,
+                ),
+            ),
         )
         return listOf(heading) + pictures.map { ReportPage(picture = it) }
     }
@@ -223,7 +237,8 @@ class MoneyActions(
 /** The pages of the text PDFs this module writes, laid out by [ReportLayout] from plain values. */
 internal object ReportPages {
     /** A date as the person's locale writes it in a medium form, such as `14 Oct 2026` in English (A12b-D02). The files keep ISO dates. */
-    fun dateText(date: LocalDate, locale: Locale): String = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(date)
+    fun dateText(date: LocalDate, locale: Locale): String =
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(date)
 
     fun ledger(
         report: ExpenseReport,

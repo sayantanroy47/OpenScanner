@@ -121,7 +121,10 @@ class PdfTextIndex(
                 repository.indexPdfPage(id, index, PdfPageWords.plainText(text))
                 if (forNaming.size < NAMING_PAGES) {
                     val size = runCatching { pdf.pageSize(index) }.getOrNull()
-                    if (size != null) forNaming += ExtractionPage(pdfPageIndexId(id, index), index, PdfPageWords.toOcrPage(text, size, id, index))
+                    if (size !=
+                        null
+                    )
+                        forNaming += ExtractionPage(pdfPageIndexId(id, index), index, PdfPageWords.toOcrPage(text, size, id, index))
                 }
             } else {
                 // No text, or text that is not words: indexed as empty for now (page 1 keeps the title), and read with OCR later.
@@ -191,14 +194,19 @@ class PdfTextIndex(
                     currentCoroutineContext().ensureActive()
                     val picture = pages.render(index, OCR_DPI, OCR_MAX_EDGE_PX)
                     val pageId = pdfPageIndexId(document.id, index)
-                    val outcome = picture?.let { recognizer.recognize(OcrRequest(jpeg = it.jpeg, pageId = pageId, languageTags = languages())) }
+                    val outcome = picture?.let {
+                        recognizer.recognize(OcrRequest(jpeg = it.jpeg, pageId = pageId, languageTags = languages()))
+                    }
                     when (outcome) {
                         is OcrOutcome.Recognised -> {
                             repository.indexPdfPage(document.id, index, OcrText.of(outcome.result))
                             if (!namedBefore && forNaming.size < NAMING_PAGES) forNaming += ExtractionPage(pageId, index, outcome.result)
                         }
+
                         // A page with no words, or one that cannot be drawn or read, is not tried again: it is taken off the list.
-                        else -> Unit
+                        else -> {
+                            Unit
+                        }
                     }
                     mark = mark.copy(ocrPending = mark.ocrPending - index)
                     record(document.id, mark)
@@ -355,8 +363,14 @@ object PdfPageWords {
         for (i in 0 until text.size) {
             val code = text.codePoints[i]
             when {
-                code == PdfPageText.NEWLINE -> endLine()
-                Character.isWhitespace(code) || Character.isSpaceChar(code) -> endWord()
+                code == PdfPageText.NEWLINE -> {
+                    endLine()
+                }
+
+                Character.isWhitespace(code) || Character.isSpaceChar(code) -> {
+                    endWord()
+                }
+
                 else -> {
                     word.appendCodePoint(code)
                     val box = text.box(i)
@@ -394,9 +408,11 @@ object PdfPageWords {
 object GeneratedNames {
     private val GENERATED = listOf(
         // Camera, scanner and app defaults, with or without a number or date after them.
-        Regex("""(?i)^(scan|scanned|scansione|escaneo|img|image|photo|pxl|dsc|dscn|doc|document|documento|dokument|file|download|""" +
-            """untitled|unnamed|new document|print|printout|output|outfile|camscanner|cs|adobe scan|genius scan|microsoft lens|""" +
-            """office lens|attachment|pdf)(?!\p{L})[\s_\-.:()\d]*$"""),
+        Regex(
+            """(?i)^(scan|scanned|scansione|escaneo|img|image|photo|pxl|dsc|dscn|doc|document|documento|dokument|file|download|""" +
+                """untitled|unnamed|new document|print|printout|output|outfile|camscanner|cs|adobe scan|genius scan|microsoft lens|""" +
+                """office lens|attachment|pdf)(?!\p{L})[\s_\-.:()\d]*$""",
+        ),
         // Only digits, dates, times and separators.
         Regex("""^[\s_\-.:()\d]+$"""),
         // A long hex or UUID-like id.

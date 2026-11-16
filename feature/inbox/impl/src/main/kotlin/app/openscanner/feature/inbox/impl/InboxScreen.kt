@@ -33,8 +33,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.OsChip
@@ -49,12 +49,12 @@ import app.openscanner.core.domain.fields.CustomFieldDef
 import app.openscanner.core.domain.fields.FieldKind
 import app.openscanner.core.domain.suggest.AiChange
 import app.openscanner.core.domain.suggest.ChangeSource
-import app.openscanner.core.domain.suggest.Evidence
 import app.openscanner.core.domain.suggest.Choice
+import app.openscanner.core.domain.suggest.Evidence
 import app.openscanner.core.domain.suggest.Reason
-import app.openscanner.core.domain.suggest.SuggestionPicker
 import app.openscanner.core.domain.suggest.Suggestion
 import app.openscanner.core.domain.suggest.SuggestionKinds
+import app.openscanner.core.domain.suggest.SuggestionPicker
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.OsScreen

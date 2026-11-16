@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.app
 
-import app.openscanner.feature.sendto.api.RecentShareControl
-import app.openscanner.feature.sendto.impl.RecentShareHost
 import android.app.Application
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -17,6 +15,8 @@ import app.openscanner.feature.automation.impl.AutomationHost
 import app.openscanner.feature.automation.impl.AutomationService
 import app.openscanner.feature.provider.impl.LibraryProviderHost
 import app.openscanner.feature.provider.impl.LibraryReadService
+import app.openscanner.feature.sendto.api.RecentShareControl
+import app.openscanner.feature.sendto.impl.RecentShareHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -142,7 +142,9 @@ class OpenScannerApplication : Application(), Configuration.Provider, Automation
         container.prime()
         // A restored library that opens is kept, and the one it replaced is forgotten (M7 7.3).
         container.applicationScope.launch {
-            runCatching { app.openscanner.feature.backup.impl.PendingRestore.confirmStarted(this@OpenScannerApplication) { container.database } }
+            runCatching {
+                app.openscanner.feature.backup.impl.PendingRestore.confirmStarted(this@OpenScannerApplication) { container.database }
+            }
         }
         // The app lock follows the whole process going to the background and coming back (FR-SEC-004).
         container.appLockController.observeProcessLifecycle()

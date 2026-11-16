@@ -28,10 +28,12 @@ enum class MoneyPeriod {
     /** The range of dates this period covers, counted from [today]. */
     fun range(today: LocalDate): ReportRange = when (this) {
         THIS_MONTH -> ReportRange.ofMonth(YearMonth.from(today))
+
         LAST_THREE_MONTHS -> ReportRange(
             from = YearMonth.from(today).minusMonths(2).atDay(1),
             to = YearMonth.from(today).atEndOfMonth(),
         )
+
         THIS_YEAR -> ReportRange(from = LocalDate.of(today.year, 1, 1), to = LocalDate.of(today.year, 12, 31))
     }
 }

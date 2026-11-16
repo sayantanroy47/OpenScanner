@@ -89,7 +89,10 @@ class AutomationDraftTest {
     fun `the steps a person sets wrong are each named`() {
         val draft = AutomationDraft(
             steps = listOf(AutomationStep.AddTags(emptyList()), AutomationStep.SendTo(""), AutomationStep.Rename(" ")),
-            conditions = listOf(RuleCondition.TextContains(terms = " "), RuleCondition.TextContains(matcher = TextMatcher.REGEX, terms = "(")),
+            conditions = listOf(
+                RuleCondition.TextContains(terms = " "),
+                RuleCondition.TextContains(matcher = TextMatcher.REGEX, terms = "("),
+            ),
         )
         assertThat(draft.problems()).containsExactly(
             DraftProblem.TERMS_MISSING,

@@ -148,9 +148,18 @@ class SendTargetsViewModel(
                     }
                     MESSAGE_QUEUED
                 }
-                is SendRequest.AlreadySent -> MESSAGE_ALREADY_SENT
-                SendRequest.NoDestination -> MESSAGE_NO_DESTINATION
-                SendRequest.NoDocument -> MESSAGE_NO_DOCUMENT
+
+                is SendRequest.AlreadySent -> {
+                    MESSAGE_ALREADY_SENT
+                }
+
+                SendRequest.NoDestination -> {
+                    MESSAGE_NO_DESTINATION
+                }
+
+                SendRequest.NoDocument -> {
+                    MESSAGE_NO_DOCUMENT
+                }
             }
         }
     }

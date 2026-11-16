@@ -4,14 +4,14 @@ package app.openscanner.feature.document.impl
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.navigation.DoMoreOffer
 import app.openscanner.core.navigation.DocumentAction
 import app.openscanner.core.navigation.DocumentTool
 import app.openscanner.core.navigation.destinationFor
-import app.openscanner.core.navigation.DoMoreOffer
-import app.openscanner.core.navigation.rankedOfferFor as rankOffer
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import app.openscanner.core.navigation.rankedOfferFor as rankOffer
 
 /**
  * The [DocumentAction]s the document screen offers (phase 3.5, reachability): every contributed action that applies to the

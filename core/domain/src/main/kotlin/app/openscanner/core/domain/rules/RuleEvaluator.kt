@@ -30,10 +30,12 @@ enum class Verdict { MATCH, NO_MATCH, UNSURE }
  */
 object RuleEvaluator {
     fun evaluate(condition: RuleCondition, facts: DocumentFacts): Verdict = when (condition) {
-        is RuleCondition.DocumentTypeIs -> when {
-            facts.docType != condition.type -> Verdict.NO_MATCH
-            facts.typeConfidence != null && facts.typeConfidence < condition.minConfidence -> Verdict.UNSURE
-            else -> Verdict.MATCH
+        is RuleCondition.DocumentTypeIs -> {
+            when {
+                facts.docType != condition.type -> Verdict.NO_MATCH
+                facts.typeConfidence != null && facts.typeConfidence < condition.minConfidence -> Verdict.UNSURE
+                else -> Verdict.MATCH
+            }
         }
 
         is RuleCondition.TextContains -> {
@@ -45,13 +47,29 @@ object RuleEvaluator {
             flag(TextMatch.matches(subject, condition.matcher, condition.terms))
         }
 
-        is RuleCondition.FieldIs -> fieldVerdict(condition, facts)
+        is RuleCondition.FieldIs -> {
+            fieldVerdict(condition, facts)
+        }
 
-        is RuleCondition.HasTag -> flag(facts.tags.contains(condition.tag) == condition.present)
-        is RuleCondition.InFolder -> flag(facts.folder == condition.folder)
-        is RuleCondition.PageCount -> flag(Compare.ordered(facts.pageCount.compareTo(condition.count), condition.op))
-        is RuleCondition.SourceModeIs -> flag(facts.sourceMode == condition.mode)
-        is RuleCondition.Group -> group(condition, facts)
+        is RuleCondition.HasTag -> {
+            flag(facts.tags.contains(condition.tag) == condition.present)
+        }
+
+        is RuleCondition.InFolder -> {
+            flag(facts.folder == condition.folder)
+        }
+
+        is RuleCondition.PageCount -> {
+            flag(Compare.ordered(facts.pageCount.compareTo(condition.count), condition.op))
+        }
+
+        is RuleCondition.SourceModeIs -> {
+            flag(facts.sourceMode == condition.mode)
+        }
+
+        is RuleCondition.Group -> {
+            group(condition, facts)
+        }
     }
 
     private fun fieldVerdict(condition: RuleCondition.FieldIs, facts: DocumentFacts): Verdict {
@@ -132,12 +150,16 @@ object TextMatch {
         val wanted = terms(terms)
         return when (matcher) {
             TextMatcher.ANY_WORD -> wanted.any { phrase -> contains(haystack, words(phrase)) }
+
             TextMatcher.ALL_WORDS -> wanted.isNotEmpty() && wanted.all { phrase -> contains(haystack, words(phrase)) }
+
             TextMatcher.EXACT_PHRASE -> contains(haystack, words(terms))
+
             TextMatcher.REGEX -> terms.isNotBlank() && runCatching {
                 val bounded = DeadlineText(text.take(MAX_REGEX_CHARS), System.nanoTime() + REGEX_BUDGET_NANOS)
                 Regex(terms.trim(), RegexOption.IGNORE_CASE).containsMatchIn(bounded)
             }.getOrDefault(false)
+
             TextMatcher.FUZZY -> wanted.isNotEmpty() && wanted.all { phrase ->
                 words(phrase).isNotEmpty() && words(phrase).all { word -> haystack.any { near(it, word) } }
             }

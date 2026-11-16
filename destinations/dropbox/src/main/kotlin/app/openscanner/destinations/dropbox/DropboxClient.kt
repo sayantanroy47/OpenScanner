@@ -106,8 +106,14 @@ internal class DropboxClient(
 
             if (existing.contentHash == localHash) return Target.Done(UploadResult.Stored(existing.id, existing.size))
             when (request.conflict) {
-                ConflictPolicy.SKIP -> return Target.Done(UploadResult.Stored(existing.id, existing.size))
-                ConflictPolicy.REPLACE -> return Target.Write(path, overwrite = true)
+                ConflictPolicy.SKIP -> {
+                    return Target.Done(UploadResult.Stored(existing.id, existing.size))
+                }
+
+                ConflictPolicy.REPLACE -> {
+                    return Target.Write(path, overwrite = true)
+                }
+
                 ConflictPolicy.KEEP_BOTH -> {
                     copy++
                     if (copy > MAX_COPIES) return Target.Done(UploadResult.Failed(DropboxReasons.CONFLICT))
@@ -128,8 +134,14 @@ internal class DropboxClient(
             )
         }
         return when (exchange) {
-            is Exchange.Stop -> Step.Stop(exchange.result)
-            is Exchange.Lost -> Step.Stop(UploadResult.Retry(DropboxReasons.NETWORK))
+            is Exchange.Stop -> {
+                Step.Stop(exchange.result)
+            }
+
+            is Exchange.Lost -> {
+                Step.Stop(UploadResult.Retry(DropboxReasons.NETWORK))
+            }
+
             is Exchange.Reply -> {
                 val reply = exchange.reply
                 when {
@@ -143,8 +155,13 @@ internal class DropboxClient(
                         }
                     }
 
-                    reply.errorSummary().startsWith("path/not_found") -> Step.Ok(null)
-                    else -> Step.Stop(failureFor(reply))
+                    reply.errorSummary().startsWith("path/not_found") -> {
+                        Step.Ok(null)
+                    }
+
+                    else -> {
+                        Step.Stop(failureFor(reply))
+                    }
                 }
             }
         }
@@ -171,8 +188,10 @@ internal class DropboxClient(
         }
         return when (exchange) {
             is Exchange.Stop -> exchange.result
+
             // The file may have been created and only the reply lost; the next attempt's content check finds it.
             is Exchange.Lost -> UploadResult.Retry(DropboxReasons.NETWORK)
+
             is Exchange.Reply -> if (exchange.reply.isSuccess) stored(exchange.reply) else failureFor(exchange.reply)
         }
     }
@@ -235,7 +254,9 @@ internal class DropboxClient(
                 )
             }
             when (exchange) {
-                is Exchange.Stop -> return stopped(exchange.result, request.contentHash, session, offset)
+                is Exchange.Stop -> {
+                    return stopped(exchange.result, request.contentHash, session, offset)
+                }
 
                 is Exchange.Lost -> {
                     if (++failures > maxTransferFailures) {
@@ -247,7 +268,9 @@ internal class DropboxClient(
                 is Exchange.Reply -> {
                     val reply = exchange.reply
                     when {
-                        reply.isSuccess && last -> return stored(reply)
+                        reply.isSuccess && last -> {
+                            return stored(reply)
+                        }
 
                         reply.isSuccess -> {
                             offset += length
@@ -270,7 +293,9 @@ internal class DropboxClient(
                             request.onProgress(offset)
                         }
 
-                        sessionGone(reply) -> return UploadResult.Retry(DropboxReasons.SESSION_EXPIRED)
+                        sessionGone(reply) -> {
+                            return UploadResult.Retry(DropboxReasons.SESSION_EXPIRED)
+                        }
 
                         else -> {
                             val failed = failureFor(reply)
@@ -327,15 +352,30 @@ internal class DropboxClient(
         val summary = reply.errorSummary()
         val retryAfter = DropboxJson.retryAfterMillis(reply)
         return when {
-            summary.contains("insufficient_space") -> UploadResult.Failed(DropboxReasons.STORAGE_FULL)
-            summary.contains("malformed_path") -> UploadResult.Failed(DropboxReasons.PATH_REFUSED)
-            reply.code == HTTP_TOO_MANY_REQUESTS || summary.contains("too_many_write_operations") ->
+            summary.contains("insufficient_space") -> {
+                UploadResult.Failed(DropboxReasons.STORAGE_FULL)
+            }
+
+            summary.contains("malformed_path") -> {
+                UploadResult.Failed(DropboxReasons.PATH_REFUSED)
+            }
+
+            reply.code == HTTP_TOO_MANY_REQUESTS || summary.contains("too_many_write_operations") -> {
                 UploadResult.Retry(DropboxReasons.RATE_LIMITED, retryAfter)
+            }
 
             // A file of that name appeared after the check: the next attempt checks again and applies the policy.
-            summary.contains("path/conflict") -> UploadResult.Retry(DropboxReasons.CONFLICT)
-            reply.code >= HTTP_SERVER_ERROR -> UploadResult.Retry(DropboxReasons.UNAVAILABLE, retryAfter)
-            else -> UploadResult.Failed(DropboxReasons.REFUSED)
+            summary.contains("path/conflict") -> {
+                UploadResult.Retry(DropboxReasons.CONFLICT)
+            }
+
+            reply.code >= HTTP_SERVER_ERROR -> {
+                UploadResult.Retry(DropboxReasons.UNAVAILABLE, retryAfter)
+            }
+
+            else -> {
+                UploadResult.Failed(DropboxReasons.REFUSED)
+            }
         }
     }
 

@@ -25,7 +25,10 @@ class DocumentVersionsTest {
         root = createTempDirectory("versions").toFile()
         store = MemoryVersionStore()
         files = DiskVersionFiles(root)
-        versions = DocumentVersions(store, files, now = { clock += 1_000L; clock })
+        versions = DocumentVersions(store, files, now = {
+            clock += 1_000L
+            clock
+        })
     }
 
     @After

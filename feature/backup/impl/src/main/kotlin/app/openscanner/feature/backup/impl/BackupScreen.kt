@@ -8,8 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -87,7 +87,9 @@ fun BackupScreen(
     val idle = stage == BackupStage.Ready || stage is BackupStage.Choose
 
     OsScreen(
-        title = stringResource(if (restoring) R.string.os_feature_backup_impl_restore_title else R.string.os_feature_backup_impl_backup_title),
+        title = stringResource(
+            if (restoring) R.string.os_feature_backup_impl_restore_title else R.string.os_feature_backup_impl_backup_title,
+        ),
         subtitle = stringResource(
             if (restoring) R.string.os_feature_backup_impl_restore_screen_subtitle else R.string.os_feature_backup_impl_backup_subtitle,
         ),
@@ -115,6 +117,7 @@ fun BackupScreen(
                 } else {
                     BackUpForm(onSave = viewModel::backUp)
                 }
+
                 is BackupStage.Choose -> RestoreForm(
                     chosen = current.file != null,
                     onChoose = viewModel::chooseFile,
@@ -122,11 +125,13 @@ fun BackupScreen(
                 )
 
                 is BackupStage.Working -> Working(current, onStop = viewModel::stopBackup)
+
                 is BackupStage.Saved -> Saved(
                     current,
                     onDone = onBack,
                     onReturnToRestore = if (restoreStage is BackupStage.Preview) ({ restoring = true }) else null,
                 )
+
                 is BackupStage.Preview -> Preview(
                     manifest = current.manifest,
                     removedHere = current.removedHere,
@@ -136,6 +141,7 @@ fun BackupScreen(
                 )
 
                 BackupStage.Restarting -> Line(stringResource(R.string.os_feature_backup_impl_restore_restarting))
+
                 is BackupStage.Failed -> Failed(current, onRetry = { viewModel.reset(current.restoring) })
             }
             if (stage == BackupStage.Ready && !restoring) {
@@ -268,7 +274,11 @@ private fun ScheduleFrame() {
             OsListRow(
                 title = stringResource(R.string.os_feature_backup_impl_passphrase_title),
                 subtitle = stringResource(
-                    if (state.passphraseSet) R.string.os_feature_backup_impl_passphrase_set else R.string.os_feature_backup_impl_passphrase_not_set,
+                    if (state.passphraseSet) {
+                        R.string.os_feature_backup_impl_passphrase_set
+                    } else {
+                        R.string.os_feature_backup_impl_passphrase_not_set
+                    },
                 ),
                 trailing = {
                     Text(
@@ -316,7 +326,9 @@ private fun RestoreNotice(outcome: RestoreOutcome, at: Long) {
         )
 
         RestoreOutcome.ROLLED_BACK -> stringResource(R.string.os_feature_backup_impl_rolled_back_notice)
+
         RestoreOutcome.FAILED -> stringResource(R.string.os_feature_backup_impl_restore_failed_notice)
+
         RestoreOutcome.NONE -> return
     }
     Text(
@@ -339,8 +351,14 @@ private fun BackUpForm(onSave: (android.net.Uri, String) -> Unit) {
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(SafBackupFolder.MIME)) { uri ->
         val chosen = passphrase
         when {
-            uri == null -> Unit
-            chosen != null -> onSave(uri, chosen)
+            uri == null -> {
+                Unit
+            }
+
+            chosen != null -> {
+                onSave(uri, chosen)
+            }
+
             else -> {
                 // Nothing would be written, so the empty file the dialog made is removed, not left in the folder.
                 lost = true
@@ -380,7 +398,9 @@ private fun RestoreForm(
     Paragraph(stringResource(R.string.os_feature_backup_impl_restore_intro))
     Spacer(Modifier.height(16.dp))
     OsSecondaryButton(
-        text = stringResource(if (chosen) R.string.os_feature_backup_impl_restore_chosen else R.string.os_feature_backup_impl_restore_choose),
+        text = stringResource(
+            if (chosen) R.string.os_feature_backup_impl_restore_chosen else R.string.os_feature_backup_impl_restore_choose,
+        ),
         onClick = { picker.launch(arrayOf("*/*")) },
         modifier = Modifier.fillMaxWidth(),
     )
@@ -406,7 +426,11 @@ private fun Working(stage: BackupStage.Working, onStop: () -> Unit) {
     val percent = stage.percent
     val text = if (percent == null) {
         stringResource(
-            if (stage.restoring) R.string.os_feature_backup_impl_restore_working_start else R.string.os_feature_backup_impl_backup_working_start,
+            if (stage.restoring) {
+                R.string.os_feature_backup_impl_restore_working_start
+            } else {
+                R.string.os_feature_backup_impl_backup_working_start
+            },
         )
     } else {
         stringResource(
@@ -554,7 +578,9 @@ private fun Preview(
 @Composable
 private fun Failed(stage: BackupStage.Failed, onRetry: () -> Unit) {
     Line(
-        stringResource(if (stage.restoring) R.string.os_feature_backup_impl_restore_failed else R.string.os_feature_backup_impl_backup_failed),
+        stringResource(
+            if (stage.restoring) R.string.os_feature_backup_impl_restore_failed else R.string.os_feature_backup_impl_backup_failed,
+        ),
     )
     Text(
         text = stringResource(BackupWords.error(stage.error)),

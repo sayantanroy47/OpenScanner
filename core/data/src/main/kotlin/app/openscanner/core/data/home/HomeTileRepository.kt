@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data.home
 
-import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.database.HomeTileDao
 import app.openscanner.core.database.HomeTileEntity
 import app.openscanner.core.model.HomeTile

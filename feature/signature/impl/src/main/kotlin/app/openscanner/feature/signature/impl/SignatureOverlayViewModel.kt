@@ -12,7 +12,6 @@ import app.openscanner.core.data.signature.SignatureRepository
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.signature.SignatureSettings
 import app.openscanner.core.model.DocumentId
-import app.openscanner.feature.applock.api.AppLockConfirmation
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.engine.signature.InkStroke
 import app.openscanner.engine.signature.PageLine
@@ -20,6 +19,7 @@ import app.openscanner.engine.signature.PlacementGeometry
 import app.openscanner.engine.signature.SignatureBitmap
 import app.openscanner.engine.signature.SignatureKind
 import app.openscanner.engine.signature.SignaturePlacement
+import app.openscanner.feature.applock.api.AppLockConfirmation
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
@@ -40,7 +40,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** What the signature layer shows right now, over one document. */
+// What the signature layer shows right now, over one document.
+
 /** The widest a new initials mark starts on a page, in points (A12c-035). */
 private const val INITIALS_START_WIDTH_PT: Float = 60f
 
@@ -279,41 +280,113 @@ class SignatureOverlayViewModel(
                 mutable.update { it.copy(sheet = action.sheet, notice = null) }
                 if (action.sheet == SignatureSheet.LIBRARY) refreshConfirmAvailability()
             }
-            SignatureOverlayAction.CloseSheet -> mutable.update { it.copy(sheet = SignatureSheet.NONE) }
-            is SignatureOverlayAction.Place -> launchSafely { place(action) }
-            is SignatureOverlayAction.Select -> mutable.update { it.copy(selectedId = action.id) }
-            is SignatureOverlayAction.Move -> move(action)
-            is SignatureOverlayAction.Resize -> resize(action)
-            is SignatureOverlayAction.Turn -> turn(action)
-            is SignatureOverlayAction.EndGesture -> launchSafely { endGesture(action) }
-            is SignatureOverlayAction.Remove -> launchSafely { remove(action.id) }
-            is SignatureOverlayAction.PruneOutOfRange -> launchSafely { pruneOutOfRange(action.pageCount) }
-            is SignatureOverlayAction.MoveToPage -> launchSafely { moveToPage(action) }
-            SignatureOverlayAction.AskFinalize -> mutable.update { it.copy(confirming = true) }
-            SignatureOverlayAction.CancelFinalize -> mutable.update { it.copy(confirming = false) }
-            SignatureOverlayAction.Finalize -> launchSafely { finalize() }
-            is SignatureOverlayAction.CreateFromStrokes -> launchSafely {
-                keep(action.kind, MakerInput.Drawn(action.strokes))
+
+            SignatureOverlayAction.CloseSheet -> {
+                mutable.update { it.copy(sheet = SignatureSheet.NONE) }
             }
-            is SignatureOverlayAction.CreateFromRendered -> launchSafely {
-                keep(action.kind, MakerInput.Typed(action.signature))
+
+            is SignatureOverlayAction.Place -> {
+                launchSafely { place(action) }
             }
-            is SignatureOverlayAction.CreateFromPicture -> launchSafely {
-                keep(action.kind, MakerInput.Picture(action.file))
+
+            is SignatureOverlayAction.Select -> {
+                mutable.update { it.copy(selectedId = action.id) }
             }
-            is SignatureOverlayAction.RemoveFromLibrary -> launchSafely { removeFromLibrary(action.assetId) }
-            SignatureOverlayAction.DismissNotice -> mutable.update { it.copy(notice = null) }
-            is SignatureOverlayAction.Notify -> notify(action.notice)
-            is SignatureOverlayAction.Rename -> launchSafely {
-                signatures.renameAsset(action.assetId, action.label)
+
+            is SignatureOverlayAction.Move -> {
+                move(action)
             }
-            is SignatureOverlayAction.SetColour -> launchSafely { setColour(action.id, action.rgb) }
-            is SignatureOverlayAction.PlaceDate -> launchSafely { placeDate(action) }
-            is SignatureOverlayAction.SetConfirmBeforeUse -> launchSafely {
-                settings.update { it.copy(confirmBeforeUse = action.on) }
+
+            is SignatureOverlayAction.Resize -> {
+                resize(action)
             }
-            is SignatureOverlayAction.SetDateFormat -> launchSafely {
-                settings.update { it.copy(dateFormat = action.format.name) }
+
+            is SignatureOverlayAction.Turn -> {
+                turn(action)
+            }
+
+            is SignatureOverlayAction.EndGesture -> {
+                launchSafely { endGesture(action) }
+            }
+
+            is SignatureOverlayAction.Remove -> {
+                launchSafely { remove(action.id) }
+            }
+
+            is SignatureOverlayAction.PruneOutOfRange -> {
+                launchSafely { pruneOutOfRange(action.pageCount) }
+            }
+
+            is SignatureOverlayAction.MoveToPage -> {
+                launchSafely { moveToPage(action) }
+            }
+
+            SignatureOverlayAction.AskFinalize -> {
+                mutable.update { it.copy(confirming = true) }
+            }
+
+            SignatureOverlayAction.CancelFinalize -> {
+                mutable.update { it.copy(confirming = false) }
+            }
+
+            SignatureOverlayAction.Finalize -> {
+                launchSafely { finalize() }
+            }
+
+            is SignatureOverlayAction.CreateFromStrokes -> {
+                launchSafely {
+                    keep(action.kind, MakerInput.Drawn(action.strokes))
+                }
+            }
+
+            is SignatureOverlayAction.CreateFromRendered -> {
+                launchSafely {
+                    keep(action.kind, MakerInput.Typed(action.signature))
+                }
+            }
+
+            is SignatureOverlayAction.CreateFromPicture -> {
+                launchSafely {
+                    keep(action.kind, MakerInput.Picture(action.file))
+                }
+            }
+
+            is SignatureOverlayAction.RemoveFromLibrary -> {
+                launchSafely { removeFromLibrary(action.assetId) }
+            }
+
+            SignatureOverlayAction.DismissNotice -> {
+                mutable.update { it.copy(notice = null) }
+            }
+
+            is SignatureOverlayAction.Notify -> {
+                notify(action.notice)
+            }
+
+            is SignatureOverlayAction.Rename -> {
+                launchSafely {
+                    signatures.renameAsset(action.assetId, action.label)
+                }
+            }
+
+            is SignatureOverlayAction.SetColour -> {
+                launchSafely { setColour(action.id, action.rgb) }
+            }
+
+            is SignatureOverlayAction.PlaceDate -> {
+                launchSafely { placeDate(action) }
+            }
+
+            is SignatureOverlayAction.SetConfirmBeforeUse -> {
+                launchSafely {
+                    settings.update { it.copy(confirmBeforeUse = action.on) }
+                }
+            }
+
+            is SignatureOverlayAction.SetDateFormat -> {
+                launchSafely {
+                    settings.update { it.copy(dateFormat = action.format.name) }
+                }
             }
         }
     }
@@ -329,6 +402,7 @@ class SignatureOverlayViewModel(
         is SignatureOverlayAction.MoveToPage,
         is SignatureOverlayAction.SetColour,
         -> true
+
         else -> false
     }
 
@@ -385,7 +459,12 @@ class SignatureOverlayViewModel(
         }
         val aspect = asset.widthPx.toFloat() / asset.heightPx.toFloat()
         // Initials are a small mark, so they start at their own width rather than a signature's (A12c-035).
-        val maxWidthPt = if (SignatureKind.fromName(asset.kind) == SignatureKind.INITIALS) INITIALS_START_WIDTH_PT else SIGNATURE_START_WIDTH_PT
+        val maxWidthPt = if (SignatureKind.fromName(asset.kind) ==
+            SignatureKind.INITIALS
+        )
+            INITIALS_START_WIDTH_PT
+        else
+            SIGNATURE_START_WIDTH_PT
         val placed = PlacementGeometry.newPlacement(
             id = signatures.newPlacementId(),
             pageIndex = action.page,
@@ -497,11 +576,17 @@ class SignatureOverlayViewModel(
                 // The file was replaced. The rule reader still has the old one open, so it is let go and the next snap reads the new pages.
                 dropRuleReader()
             }
-            FinalizeOutcome.NothingPlaced -> mutable.update { it.copy(writing = false, notice = SignatureNotice.NOTHING_PLACED) }
+
+            FinalizeOutcome.NothingPlaced -> {
+                mutable.update { it.copy(writing = false, notice = SignatureNotice.NOTHING_PLACED) }
+            }
+
             FinalizeOutcome.DocumentMissing,
             FinalizeOutcome.SnapshotFailed,
             is FinalizeOutcome.Failed,
-            -> mutable.update { it.copy(writing = false, notice = SignatureNotice.FINALIZE_FAILED) }
+            -> {
+                mutable.update { it.copy(writing = false, notice = SignatureNotice.FINALIZE_FAILED) }
+            }
         }
     }
 
@@ -529,9 +614,18 @@ class SignatureOverlayViewModel(
                     it.copy(sheet = SignatureSheet.LIBRARY, notice = SignatureNotice.SAVED, pictures = pictures.toMap())
                 }
             }
-            MakeOutcome.NoInk -> notify(SignatureNotice.NO_INK)
-            MakeOutcome.Unreadable -> notify(SignatureNotice.UNREADABLE)
-            null -> notify(SignatureNotice.MAKE_FAILED)
+
+            MakeOutcome.NoInk -> {
+                notify(SignatureNotice.NO_INK)
+            }
+
+            MakeOutcome.Unreadable -> {
+                notify(SignatureNotice.UNREADABLE)
+            }
+
+            null -> {
+                notify(SignatureNotice.MAKE_FAILED)
+            }
         }
     }
 

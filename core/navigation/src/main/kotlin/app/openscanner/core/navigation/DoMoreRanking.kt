@@ -35,11 +35,16 @@ object DoMoreRanking {
     /** The shape [document] is ranked as. Receipts, evidence and identity papers first, then long documents, PDFs, and other scans. */
     fun shapeOf(document: Document): Shape = when {
         document.docType == DocumentType.RECEIPT || document.sourceMode == SourceMode.RECEIPT -> Shape.RECEIPT
+
         document.sourceMode == SourceMode.EVIDENCE -> Shape.EVIDENCE
+
         document.docType == DocumentType.ID_CARD || document.docType == DocumentType.PASSPORT ||
             document.sourceMode == SourceMode.ID_CARD || document.sourceMode == SourceMode.PASSPORT -> Shape.IDENTITY
+
         isLong(document) -> Shape.LONG
+
         document.kind == DocumentKind.PDF -> Shape.PDF
+
         else -> Shape.SCAN
     }
 

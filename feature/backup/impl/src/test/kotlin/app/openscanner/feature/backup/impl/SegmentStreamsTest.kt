@@ -147,7 +147,8 @@ class SegmentStreamsTest {
     fun `a repeated segment, or bytes after the last one, are refused`() {
         val sealed = seal(Random(9).nextBytes(2 * segment))
         val first = sealed.copyOfRange(BackupHeader.SIZE, BackupHeader.SIZE + sealedSegment)
-        val repeated = sealed.copyOf(BackupHeader.SIZE + sealedSegment) + first + sealed.copyOfRange(BackupHeader.SIZE + sealedSegment, sealed.size)
+        val repeated =
+            sealed.copyOf(BackupHeader.SIZE + sealedSegment) + first + sealed.copyOfRange(BackupHeader.SIZE + sealedSegment, sealed.size)
         assertThat(failure(repeated)).isEqualTo(BackupError.CORRUPT)
         assertThat(failure(sealed + byteArrayOf(1, 2, 3))).isEqualTo(BackupError.CORRUPT)
     }

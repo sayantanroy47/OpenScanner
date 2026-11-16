@@ -124,7 +124,11 @@ internal fun CropCheckOverlay(
                 Box(Modifier.heightIn(min = ACTION_MIN_HEIGHT), contentAlignment = Alignment.Center) {
                     OsTextButton(
                         text = stringResource(
-                            if (whole) R.string.os_feature_camera_impl_crop_check_found else R.string.os_feature_camera_impl_crop_check_whole,
+                            if (whole) {
+                                R.string.os_feature_camera_impl_crop_check_found
+                            } else {
+                                R.string.os_feature_camera_impl_crop_check_whole
+                            },
                         ),
                         onClick = { quad = if (whole) check.quad else Quad.FULL },
                         enabled = !(whole && check.quad == Quad.FULL),

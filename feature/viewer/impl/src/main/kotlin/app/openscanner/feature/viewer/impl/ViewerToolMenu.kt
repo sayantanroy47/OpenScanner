@@ -3,8 +3,8 @@ package app.openscanner.feature.viewer.impl
 
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.model.DocumentId
-import app.openscanner.core.navigation.DocumentAction
 import app.openscanner.core.navigation.DoMoreOffer
+import app.openscanner.core.navigation.DocumentAction
 import app.openscanner.core.navigation.destinationFor
 import app.openscanner.core.navigation.rankedOfferFor
 import dev.zacsweers.metro.AppScope

@@ -156,19 +156,29 @@ internal class ImportLedger private constructor(private val file: File?) {
             val b = parts.getOrNull(2)
             when (kind) {
                 "G" -> gallery = DocumentId(a)
+
                 "I" -> b?.toIntOrNull()?.let { page -> a.toIntOrNull()?.let { intents += it to page } }
+
                 "O" -> if (b != null) a.toIntOrNull()?.let { opened[it] = DocumentId(b) }
+
                 "S" -> b?.toIntOrNull()?.let { next -> a.toIntOrNull()?.let { pagesDone[it] = next } }
+
                 "T" -> touched += DocumentId(a)
+
                 "A" -> pages += PageId(a)
+
                 "K" -> checkPages += PageId(a)
+
                 "P" -> b?.toIntOrNull()?.let { count ->
                     pdfDocuments += DocumentId(a)
                     pdfPages[DocumentId(a)] = count
                 }
+
                 // The name is the rest of the line, spaces and all.
                 "F" -> failed += line.substring(2)
+
                 "L" -> protectedNames += line.substring(2)
+
                 "D" -> a.toIntOrNull()?.let { done += it }
             }
         }

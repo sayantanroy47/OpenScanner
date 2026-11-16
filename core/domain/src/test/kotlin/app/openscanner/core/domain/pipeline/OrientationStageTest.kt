@@ -114,7 +114,10 @@ class OrientationStageTest {
     fun with_no_classifier_the_page_is_not_even_looked_at() = runTest {
         var analysed = 0
         val classifier = Classifier(null, isAvailable = false)
-        val stage = OrientationStage({ analysed++; tiltedPage() }, classifier)
+        val stage = OrientationStage({
+            analysed++
+            tiltedPage()
+        }, classifier)
 
         val decision = stage.decide(ByteArray(0))
 

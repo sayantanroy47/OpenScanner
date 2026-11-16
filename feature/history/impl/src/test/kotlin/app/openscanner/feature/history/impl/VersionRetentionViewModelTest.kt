@@ -5,7 +5,6 @@ import androidx.datastore.core.DataStore
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.versions.VersionSettings
 import com.google.common.truth.Truth.assertThat
-import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -16,6 +15,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 
 /**
  * The "Keep versions" row (FR-LIB-012): the choice it shows, what a tap stores, and that a count the row does not offer is never

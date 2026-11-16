@@ -155,7 +155,19 @@ class RuleRepositoryTest {
         repository.append(entry(documentId = "d1", eventKey = "a", at = 1))
         repository.append(entry(documentId = "d2", eventKey = "b", at = 2))
         repository.append(entry(documentId = "d3", eventKey = "c", at = 3))
-        log.insert(RuleLogEntity(ruleId = "r", ruleName = "r", documentId = "d", documentTitle = "t", eventKey = "z", status = "FROM_THE_FUTURE", at = 9, changes = "[]", planned = "[]"))
+        log.insert(
+            RuleLogEntity(
+                ruleId = "r",
+                ruleName = "r",
+                documentId = "d",
+                documentTitle = "t",
+                eventKey = "z",
+                status = "FROM_THE_FUTURE",
+                at = 9,
+                changes = "[]",
+                planned = "[]",
+            ),
+        )
 
         // The newest row is the unknown one: it is read and left out, so three rows give two entries.
         assertThat(repository.entries(3).map { it.documentId.value }).containsExactly("d3", "d2").inOrder()
@@ -164,8 +176,32 @@ class RuleRepositoryTest {
     @Test
     fun `an entry whose stored actions or changes do not read is left out, not shown or applied as empty`() = runBlocking {
         repository.append(entry(documentId = "d1", eventKey = "a", at = 1))
-        log.insert(RuleLogEntity(ruleId = "r", ruleName = "r", documentId = "dx", documentTitle = "t", eventKey = "x", status = "HELD", at = 2, changes = "[]", planned = "[{\"kind\":\"from-the-future\"}]"))
-        log.insert(RuleLogEntity(ruleId = "r", ruleName = "r", documentId = "dy", documentTitle = "t", eventKey = "y", status = "APPLIED", at = 3, changes = "not json", planned = "[]"))
+        log.insert(
+            RuleLogEntity(
+                ruleId = "r",
+                ruleName = "r",
+                documentId = "dx",
+                documentTitle = "t",
+                eventKey = "x",
+                status = "HELD",
+                at = 2,
+                changes = "[]",
+                planned = "[{\"kind\":\"from-the-future\"}]",
+            ),
+        )
+        log.insert(
+            RuleLogEntity(
+                ruleId = "r",
+                ruleName = "r",
+                documentId = "dy",
+                documentTitle = "t",
+                eventKey = "y",
+                status = "APPLIED",
+                at = 3,
+                changes = "not json",
+                planned = "[]",
+            ),
+        )
 
         assertThat(repository.entries(10).map { it.documentId.value }).containsExactly("d1")
         Unit
@@ -241,6 +277,7 @@ class RuleRepositoryTest {
     @Test
     fun `a recipe deleted before R7 comes back as I tap Run at the end of the list`() = runBlocking {
         repository.save(automation("a"))
+        @Suppress("ktlint:standard:max-line-length")
         val recipeFile = """{"schema":"openscanner.recipe","schemaVersion":1,"name":"Archive","steps":[{"type":"compress","params":{"maxDpi":150}}]}"""
 
         assertThat(automationTrash.putBack(trashItem(TrashKinds.RECIPE, "rec", recipeFile))).isTrue()

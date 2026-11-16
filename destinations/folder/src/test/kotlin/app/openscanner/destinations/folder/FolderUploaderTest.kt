@@ -237,7 +237,10 @@ class FolderUploaderTest {
         val opened = mutableListOf<String>()
         val uploader = FolderUploader(
             folderUri = { "content://fake/tree/chosen" },
-            storeFor = { uri -> opened += uri; MemoryStore() },
+            storeFor = { uri ->
+                opened += uri
+                MemoryStore()
+            },
         )
         uploader.upload(request("x".toByteArray()))
         assertEquals(listOf("content://fake/tree/chosen"), opened)

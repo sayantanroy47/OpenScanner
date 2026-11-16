@@ -149,7 +149,10 @@ class PdfWorkbenchActions(
                 ?: return fail(PdfToolActions.REASON_WRITE)
             return OsResult.success(WorkbenchOutcome(document, pageCount))
         }
-        if (repository.documentVersions.snapshotPdf(replaced.value, PdfToolActions.REASON_EDIT) == null) return fail(PdfToolActions.REASON_SNAPSHOT)
+        if (repository.documentVersions.snapshotPdf(replaced.value, PdfToolActions.REASON_EDIT) ==
+            null
+        )
+            return fail(PdfToolActions.REASON_SNAPSHOT)
         // The file is moved over the original and its counts recorded as one step, so a Stop cannot leave them apart (A6b-030).
         val replacedOk = withContext(NonCancellable) { repository.replacePdfFile(replaced, written, pageCount) }.isSuccess
         if (!replacedOk) return fail(PdfToolActions.REASON_WRITE)
@@ -184,7 +187,10 @@ class PdfWorkbenchActions(
         try {
             val written = raster.write(File(source.path), pages, options, target.absolutePath, title, source.info.pages, onProgress)
             when (written) {
-                is PdfWriteResult.Failed -> fail(written.reasonKey)
+                is PdfWriteResult.Failed -> {
+                    fail(written.reasonKey)
+                }
+
                 is PdfWriteResult.Written -> {
                     val document = repository.createToolDocument("$title ($pictureLabel)", File(written.path), pages.size)
                         .getOrNull() ?: return@withContext fail(PdfToolActions.REASON_WRITE)
@@ -204,7 +210,10 @@ class PdfWorkbenchActions(
             val target = scratchFile("remove-images")
             try {
                 when (val written = composer.removeImages(source.path, source.password, pages, target.absolutePath, title)) {
-                    is PdfWriteResult.Failed -> fail(written.reasonKey)
+                    is PdfWriteResult.Failed -> {
+                        fail(written.reasonKey)
+                    }
+
                     is PdfWriteResult.Written -> {
                         val document = repository.createToolDocument(
                             "$title ($withoutImagesLabel)",

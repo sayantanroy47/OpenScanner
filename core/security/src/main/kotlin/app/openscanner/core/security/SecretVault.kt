@@ -193,8 +193,14 @@ class KeystoreSecretCipher(private val keyAlias: String) : SecretCipher {
         val store = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val existing = store.getKey(keyAlias, null) as? SecretKey
         when {
-            existing != null -> existing
-            !create -> null
+            existing != null -> {
+                existing
+            }
+
+            !create -> {
+                null
+            }
+
             else -> {
                 val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
                 generator.init(
@@ -228,9 +234,9 @@ class KeystoreSecretVault(
     keyAlias: String = KEY_ALIAS,
     preferencesName: String = PREFERENCES,
 ) : SecretVault by EnvelopeSecretVault(
-    SharedPreferencesTextStore(context.applicationContext.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)),
-    KeystoreSecretCipher(keyAlias),
-) {
+        SharedPreferencesTextStore(context.applicationContext.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)),
+        KeystoreSecretCipher(keyAlias),
+    ) {
     companion object {
         const val KEY_ALIAS = "openscanner.secret-vault.v1"
         const val PREFERENCES = "os_secret_vault"

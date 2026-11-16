@@ -59,12 +59,16 @@ internal object LineDirection {
     fun aligned(rects: List<OrientedRect>, direction: Pt): List<OrientedRect> = rects.map { rect ->
         val along = rect.u.x * direction.x + rect.u.y * direction.y
         when {
-            kotlin.math.abs(along) >= ACROSS_COS -> if (along < 0f) rect.reversed() else rect
+            kotlin.math.abs(along) >= ACROSS_COS -> {
+                if (along < 0f) rect.reversed() else rect
+            }
+
             rect.length < TALL * rect.height -> {
                 // u becomes the old v (across the long side) and v the old u reversed, so the frame stays right-handed.
                 val turned = OrientedRect(rect.center, rect.v, Pt(-rect.u.x, -rect.u.y), rect.halfHeight, rect.halfLength)
                 if (turned.u.x * direction.x + turned.u.y * direction.y < 0f) turned.reversed() else turned
             }
+
             else -> {
                 // Down the page is the direction turned a quarter clockwise on the screen.
                 val down = rect.u.x * -direction.y + rect.u.y * direction.x

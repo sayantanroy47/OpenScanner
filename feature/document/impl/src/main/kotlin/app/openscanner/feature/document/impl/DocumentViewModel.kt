@@ -5,27 +5,32 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.common.OsError
+import app.openscanner.core.common.OsResult
 import app.openscanner.core.common.launchSafely
 import app.openscanner.core.common.safeLaunchHandler
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.data.trash.addPages
-import app.openscanner.core.domain.document.UndoToken
-import app.openscanner.core.model.TrashItem
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
+import app.openscanner.core.domain.document.UndoToken
 import app.openscanner.core.domain.extract.DocumentFields
 import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.extract.ExtractedField
+import app.openscanner.core.domain.fields.CustomFieldDef
+import app.openscanner.core.domain.fields.CustomFieldRepository
+import app.openscanner.core.domain.fields.CustomFieldValue
 import app.openscanner.core.domain.naming.ExtractedFieldRepository
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.quality.PageQualities
 import app.openscanner.core.domain.stack.SeparatorSplitter
+import app.openscanner.core.domain.suggest.SuggestionActions
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentColor
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
+import app.openscanner.core.model.TrashItem
 import app.openscanner.engine.ocr.UnreadScript
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
@@ -35,25 +40,20 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import app.openscanner.core.common.OsResult
-import app.openscanner.core.domain.fields.CustomFieldDef
-import app.openscanner.core.domain.fields.CustomFieldRepository
-import app.openscanner.core.domain.fields.CustomFieldValue
-import app.openscanner.core.domain.suggest.SuggestionActions
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /** What the page-move sheet is choosing a destination for. */
@@ -389,7 +389,12 @@ class DocumentViewModel(
         repository.observeDocument(documentId),
         repository.observePages(documentId),
         screen,
-        combine(fieldsStage.observe(documentId), retake, extracted.observe(documentId), customSection) { fields, retakeIds, values, custom ->
+        combine(
+            fieldsStage.observe(documentId),
+            retake,
+            extracted.observe(documentId),
+            customSection,
+        ) { fields, retakeIds, values, custom ->
             Pair(Triple(fields, retakeIds, values), custom)
         },
         combine(unreadPages, unreadScripts) { unread, scripts -> unread to scripts },
@@ -719,14 +724,18 @@ class DocumentViewModel(
                 screen.update { it.copy(notice = null) }
             }
 
-            is DocumentAction.SaveField -> viewModelScope.launchSafely("DocumentViewModel.onAction") {
-                val saved = suggestionActions.setFieldByPerson(documentId, action.fieldId, action.value)
-                screen.update { current -> current.copy(notice = fieldNotice(saved, MoveNotice.Kind.FIELD_SAVED)) }
+            is DocumentAction.SaveField -> {
+                viewModelScope.launchSafely("DocumentViewModel.onAction") {
+                    val saved = suggestionActions.setFieldByPerson(documentId, action.fieldId, action.value)
+                    screen.update { current -> current.copy(notice = fieldNotice(saved, MoveNotice.Kind.FIELD_SAVED)) }
+                }
             }
 
-            is DocumentAction.ClearField -> viewModelScope.launchSafely("DocumentViewModel.onAction") {
-                val cleared = suggestionActions.clearFieldByPerson(documentId, action.fieldId)
-                screen.update { current -> current.copy(notice = fieldNotice(cleared, MoveNotice.Kind.FIELD_CLEARED)) }
+            is DocumentAction.ClearField -> {
+                viewModelScope.launchSafely("DocumentViewModel.onAction") {
+                    val cleared = suggestionActions.clearFieldByPerson(documentId, action.fieldId)
+                    screen.update { current -> current.copy(notice = fieldNotice(cleared, MoveNotice.Kind.FIELD_CLEARED)) }
+                }
             }
 
             DocumentAction.ReadFields -> {

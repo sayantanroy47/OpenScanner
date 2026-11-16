@@ -116,24 +116,49 @@ object AcrobatDateTime {
                         }
 
                         else -> {
-                            val width = if (piece.kind == "yyyy") 4 else if (piece.kind == "yy") 2 else 2
+                            val width = if (piece.kind == "yyyy")
+                                4
+                            else if (piece.kind == "yy")
+                                2
+                            else
+                                2
                             val minDigits = if (piece.kind == "yyyy" || piece.kind == "yy") width else 1
                             val digits = readDigits(text, at, minDigits, width) ?: return null
                             at += digits.second
                             val value = digits.first
                             when (piece.kind) {
-                                "mm", "m" -> month = value
-                                "dd", "d" -> day = value
-                                "yyyy" -> year = value
-                                "yy" -> year = if (value < 50) 2000 + value else 1900 + value
-                                "HH", "H" -> hour = value
+                                "mm", "m" -> {
+                                    month = value
+                                }
+
+                                "dd", "d" -> {
+                                    day = value
+                                }
+
+                                "yyyy" -> {
+                                    year = value
+                                }
+
+                                "yy" -> {
+                                    year = if (value < 50) 2000 + value else 1900 + value
+                                }
+
+                                "HH", "H" -> {
+                                    hour = value
+                                }
+
                                 "hh", "h" -> {
                                     twelveHour = true
                                     hour = value
                                 }
 
-                                "MM", "M" -> minute = value
-                                "ss", "s" -> second = value
+                                "MM", "M" -> {
+                                    minute = value
+                                }
+
+                                "ss", "s" -> {
+                                    second = value
+                                }
                             }
                         }
                     }

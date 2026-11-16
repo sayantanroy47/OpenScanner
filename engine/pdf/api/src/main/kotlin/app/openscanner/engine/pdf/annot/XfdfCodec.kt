@@ -4,10 +4,10 @@ package app.openscanner.engine.pdf.annot
 import app.openscanner.engine.pdf.viewer.PdfRect
 import org.w3c.dom.Element
 import org.w3c.dom.Node
+import org.xml.sax.InputSource
 import java.io.StringReader
 import java.util.Base64
 import javax.xml.parsers.DocumentBuilderFactory
-import org.xml.sax.InputSource
 
 /**
  * The XFDF (XML Forms Data Format) serialiser and parser for annotations (FR-ANN-012). Each annotation is an element named after
@@ -154,9 +154,12 @@ object XfdfCodec {
         val callout = pointsOf(element.getAttribute("callout"), height).takeIf { it.size in 2..3 } ?: emptyList()
         val contents = (childElements(element).firstOrNull { it.nodeName == "contents" }?.textContent).orEmpty()
         val dest = element.getAttribute("dest").toIntOrNull()?.takeIf { it >= 0 } ?: -1
-        val boundsRect = if (rawRect.size == 4) rect else boundsOf(
-            quads.flatMap { listOf(it.upperLeft, it.upperRight, it.lowerLeft, it.lowerRight) } + strokes.flatten() + vertices,
-        )
+        val boundsRect = if (rawRect.size == 4)
+            rect
+        else
+            boundsOf(
+                quads.flatMap { listOf(it.upperLeft, it.upperRight, it.lowerLeft, it.lowerRight) } + strokes.flatten() + vertices,
+            )
         val picture = childElements(element).firstOrNull { it.nodeName == "image" }?.let { pictureOf(it, boundsRect) }
         val attachment = childElements(element).firstOrNull { it.nodeName == "embedded-file" }?.let { fileOf(element, it) }
         return PdfAnnotation(

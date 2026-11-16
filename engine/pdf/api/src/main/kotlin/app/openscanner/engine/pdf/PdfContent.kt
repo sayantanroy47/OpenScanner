@@ -214,6 +214,8 @@ data class PdfImageTarget(
 ) {
     init {
         require(maxDpi in PdfCompression.MIN_DPI..PdfCompression.MAX_DPI) { "maxDpi $maxDpi is outside the allowed range" }
-        require(jpegQuality in PdfCompression.MIN_QUALITY..PdfCompression.MAX_QUALITY) { "jpegQuality $jpegQuality is outside the allowed range" }
+        require(jpegQuality in PdfCompression.MIN_QUALITY..PdfCompression.MAX_QUALITY) {
+            "jpegQuality $jpegQuality is outside the allowed range"
+        }
     }
 }

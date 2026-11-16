@@ -23,7 +23,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
@@ -38,11 +37,12 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.core.ui.viewer.ViewerOverlayContext
 import app.openscanner.core.ui.viewer.ViewerPageOverlay
-import app.openscanner.feature.signature.impl.R as SignatureR
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.launch
+import app.openscanner.feature.signature.impl.R as SignatureR
 
 /**
  * The signature layer, drawn over the viewer's pages (M3 3.4, FR-SIG-003 and FR-SIG-004).

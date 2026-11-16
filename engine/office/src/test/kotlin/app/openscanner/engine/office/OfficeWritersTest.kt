@@ -243,7 +243,11 @@ class OfficeWritersTest {
         assertThat((Cell.infer("4.50") as Cell.Number).decimals).isEqualTo(2)
         assertThat((Cell.infer("42") as Cell.Number).decimals).isEqualTo(0)
         val workbook = listOf(
-            Sheet("S", listOf(listOf(Cell.Text("Price")), listOf(Cell.infer("4.50")), listOf(Cell.infer("0.125")), listOf(Cell.infer("7"))), headerRow = true),
+            Sheet(
+                "S",
+                listOf(listOf(Cell.Text("Price")), listOf(Cell.infer("4.50")), listOf(Cell.infer("0.125")), listOf(Cell.infer("7"))),
+                headerRow = true,
+            ),
         )
         val parts = entries(XlsxWriter.write(workbook))
 

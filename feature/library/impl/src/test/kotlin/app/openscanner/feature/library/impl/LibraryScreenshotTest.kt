@@ -2,10 +2,9 @@
 package app.openscanner.feature.library.impl
 
 import app.openscanner.core.data.document.DocumentRepository
-import app.openscanner.core.data.trash.TrashRepository
-import app.openscanner.core.testing.FakeTrashItemDao
 import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.tag.TagRepository
+import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.database.DocumentEntity
 import app.openscanner.core.database.FolderEntity
 import app.openscanner.core.database.TagEntity
@@ -17,11 +16,12 @@ import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExporterRegistry
 import app.openscanner.core.domain.export.PageSource
 import app.openscanner.core.domain.organize.OrganizeActions
+import app.openscanner.core.domain.suggest.SuggestionRepository
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.FakeSuggestStore
-import app.openscanner.core.domain.suggest.SuggestionRepository
+import app.openscanner.core.testing.FakeTrashItemDao
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
@@ -76,12 +76,13 @@ class LibraryScreenshotTest(
     @get:Rule
     val temp = TemporaryFileStoreRule()
 
+    // `seed` is the last parameter so that `screen { store -> ... }` (a trailing lambda) seeds the store.
+
     /**
      * Built per test rather than once per class, because a screenshot's arrange step differs: the empty
      * state needs no rows and the list needs five. A shared store would let one test's rows leak into
      * another's baseline, and a baseline that depends on test order is worse than no baseline.
      */
-    // `seed` is the last parameter so that `screen { store -> ... }` (a trailing lambda) seeds the store.
     private fun screen(
         arrange: (LibraryViewModel) -> Unit = {},
         seed: (FakeDocumentStore) -> Unit = {},

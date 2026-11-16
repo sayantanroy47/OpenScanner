@@ -1680,7 +1680,9 @@ class AnnotateSessionTest {
     fun an_import_with_nothing_usable_says_so() = runTest {
         val h = harness()
         h.session.on()
-        h.session.onAction(AnnotateAction.Import(listOf(PdfAnnotation(id = 0, page = 5, kind = AnnotationKind.NOTE, rect = PdfRect(0f, 0f, 1f, 1f)))))
+        h.session.onAction(
+            AnnotateAction.Import(listOf(PdfAnnotation(id = 0, page = 5, kind = AnnotationKind.NOTE, rect = PdfRect(0f, 0f, 1f, 1f)))),
+        )
         runCurrent()
         assertThat(h.document.all()).isEmpty()
         assertThat(h.session.state.value.message).isEqualTo(AnnotateMessage.IMPORT_EMPTY)

@@ -124,7 +124,10 @@ private const val POLL_MILLIS = 5L
 
 /** The settings file as JSON, the same encoding as `core:datastore`'s own serializer. */
 private object SecuritySerializer : Serializer<SecuritySettings> {
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
 
     override val defaultValue: SecuritySettings = SecuritySettings.Default
 

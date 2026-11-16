@@ -374,7 +374,6 @@ internal fun NotesContent(
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
-
 }
 
 @Composable
@@ -449,7 +448,11 @@ private fun NoteRow(
                     OsIconButton(
                         icon = if (isPlaying) OsIcons.Close else OsIcons.ChevronRight,
                         contentDescription = stringResource(
-                            if (isPlaying) R.string.os_feature_shelves_impl_notes_stop_playing else R.string.os_feature_shelves_impl_notes_play,
+                            if (isPlaying) {
+                                R.string.os_feature_shelves_impl_notes_stop_playing
+                            } else {
+                                R.string.os_feature_shelves_impl_notes_play
+                            },
                         ),
                         onClick = onPlay,
                     )

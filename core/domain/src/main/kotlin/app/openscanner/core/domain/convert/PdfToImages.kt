@@ -191,7 +191,9 @@ class PdfToImages(
 
     private fun PictureFormat.compressFormat(): Bitmap.CompressFormat = when (this) {
         PictureFormat.JPG -> Bitmap.CompressFormat.JPEG
+
         PictureFormat.PNG -> Bitmap.CompressFormat.PNG
+
         PictureFormat.WEBP -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Bitmap.CompressFormat.WEBP_LOSSY
         } else {

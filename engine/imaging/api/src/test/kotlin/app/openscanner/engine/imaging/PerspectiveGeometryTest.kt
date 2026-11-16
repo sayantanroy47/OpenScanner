@@ -101,7 +101,7 @@ class PerspectiveGeometryTest {
         val sides = (
             (d(quad.topLeft, quad.topRight) + d(quad.bottomLeft, quad.bottomRight)) /
                 (d(quad.topLeft, quad.bottomLeft) + d(quad.topRight, quad.bottomRight))
-            ).toFloat()
+        ).toFloat()
         val truth = 210f / 297f
         assertThat(kotlin.math.abs(sides / truth - 1f)).isGreaterThan(0.15f)
         assertThat(PerspectiveGeometry.estimateAspect(quad, width, height)).isWithin(0.01f).of(truth)

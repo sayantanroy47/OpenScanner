@@ -93,7 +93,9 @@ class NamingSection : SettingsSection {
         val preset = state.preset
         return when {
             !state.enabled -> stringResource(R.string.os_feature_settings_impl_summary_naming_off)
+
             preset == null -> stringResource(R.string.os_feature_settings_impl_summary_naming_custom)
+
             else -> stringResource(
                 R.string.os_feature_settings_impl_summary_naming_on,
                 // Mid-sentence, so "Named by date, issuer" rather than "Named by Date, issuer".

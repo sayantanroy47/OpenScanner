@@ -70,9 +70,7 @@ class ProfileStoreTest {
         val refusing = object : SecretVault {
             override fun read(name: String): String? = null
 
-            override fun write(name: String, value: String) {
-                throw java.io.IOException("the vault is full")
-            }
+            override fun write(name: String, value: String): Unit = throw java.io.IOException("the vault is full")
 
             override fun delete(name: String) = Unit
         }

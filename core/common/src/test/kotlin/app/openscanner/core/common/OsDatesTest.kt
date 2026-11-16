@@ -2,11 +2,11 @@
 package app.openscanner.core.common
 
 import com.google.common.truth.Truth.assertThat
+import org.junit.Test
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.util.Locale
-import org.junit.Test
 
 /** One way of writing a day and a time, in the phone's language (critique 2026-10-26). */
 class OsDatesTest {

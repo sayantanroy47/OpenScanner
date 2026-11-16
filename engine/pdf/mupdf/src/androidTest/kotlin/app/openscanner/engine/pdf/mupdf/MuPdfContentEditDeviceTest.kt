@@ -6,11 +6,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.pdf.PdfContentEdit
-import app.openscanner.engine.pdf.PdfImageInfo
-import app.openscanner.engine.pdf.PdfTextLine
 import app.openscanner.engine.pdf.PdfContentResult
+import app.openscanner.engine.pdf.PdfImageInfo
 import app.openscanner.engine.pdf.PdfReadResult
 import app.openscanner.engine.pdf.PdfRgb
+import app.openscanner.engine.pdf.PdfTextLine
 import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Test
@@ -116,7 +116,8 @@ class MuPdfContentEditDeviceTest {
             null,
             listOf(PdfContentEdit.AddText(0, "Original words", font, 24f, PdfRgb.BLACK, x = 72f, y = 160f)),
         )
-        val run = (editor.textLines(document(), null, 0) as PdfReadResult.Read<List<PdfTextLine>>).value.first { it.text.contains("Original") }
+        val run = (editor.textLines(document(), null, 0) as PdfReadResult.Read<List<PdfTextLine>>).value
+            .first { it.text.contains("Original") }
 
         val result = editor.editContent(
             document(),
@@ -173,7 +174,9 @@ class MuPdfContentEditDeviceTest {
 
         assertIs<PdfContentResult.Saved>(result)
         val lines = (editor.textLines(document(), null, 0) as PdfReadResult.Read<List<PdfTextLine>>).value
-        val seen = lines.joinToString(" | ") { "'${it.text}' ${it.left.toInt()}..${it.right.toInt()} x ${it.top.toInt()}..${it.bottom.toInt()}" }
+        val seen = lines.joinToString(" | ") {
+            "'${it.text}' ${it.left.toInt()}..${it.right.toInt()} x ${it.top.toInt()}..${it.bottom.toInt()}"
+        }
         // The words beside it stay, wherever the reader breaks the line after the edit.
         val words = lines.flatMap { it.text.trim().split(' ') }.filter { it.isNotEmpty() }
         assertTrue("Bravo" in words && "Charlie" in words, "the words beside the redacted one stay: $seen")
@@ -195,7 +198,9 @@ class MuPdfContentEditDeviceTest {
                 textured.setPixel(x, y, android.graphics.Color.rgb(v, v - 10, v - 20))
             }
         }
-        val scan = java.io.ByteArrayOutputStream().also { textured.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+        val scan = java.io.ByteArrayOutputStream()
+            .also { textured.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }
+            .toByteArray()
         editor.editContent(
             document(),
             null,

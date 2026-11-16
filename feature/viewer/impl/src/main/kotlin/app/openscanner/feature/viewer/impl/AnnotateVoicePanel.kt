@@ -37,12 +37,12 @@ import app.openscanner.core.designsystem.glass.GlassSurface
 import app.openscanner.core.designsystem.theme.AppType
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.engine.pdf.annot.PdfAttachment
-import app.openscanner.feature.viewer.impl.R as ViewerR
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
+import app.openscanner.feature.viewer.impl.R as ViewerR
 
 /**
  * The recording panel of a voice comment (FR-ANN-010): it asks for the microphone the first time, shows whether it is recording and for

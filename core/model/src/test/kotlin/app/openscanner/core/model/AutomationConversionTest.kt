@@ -194,7 +194,9 @@ class AutomationConversionTest {
     fun `a file that is not a recipe, or has no name or no steps, converts to nothing`() {
         assertThat(AutomationConversion.fromRecipeJson("x", "not json", 0, 0)).isNull()
         assertThat(AutomationConversion.fromRecipeJson("x", """{"schema":"other","name":"a","steps":[{"type":"rename"}]}""", 0, 0)).isNull()
-        assertThat(AutomationConversion.fromRecipeJson("x", """{"schema":"openscanner.recipe","name":" ","steps":[{"type":"rename"}]}""", 0, 0))
+        assertThat(
+            AutomationConversion.fromRecipeJson("x", """{"schema":"openscanner.recipe","name":" ","steps":[{"type":"rename"}]}""", 0, 0),
+        )
             .isNull()
         assertThat(AutomationConversion.fromRecipeJson("x", """{"schema":"openscanner.recipe","name":"a","steps":[]}""", 0, 0)).isNull()
     }

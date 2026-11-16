@@ -125,4 +125,3 @@ class PageRendererPruneTest {
         assertThat(File(base.originalPath).parentFile?.listFiles().orEmpty().filter { it.name.startsWith("render_") }).isEmpty()
     }
 }
-

@@ -95,16 +95,34 @@ object AcrobatNumber {
         var fractionDigits = 0
         for ((index, c) in text.withIndex()) {
             when {
-                c.isDigit() -> if (sawDecimal) fractionDigits++
+                c.isDigit() -> {
+                    if (sawDecimal) fractionDigits++
+                }
+
                 c == style.decimalMark -> {
                     if (sawDecimal || style.decimals == 0) return false
                     sawDecimal = true
                 }
-                style.groupingMark != null && c == style.groupingMark && !sawDecimal -> Unit
-                c == '-' -> if (index != 0) return false
-                c == '(' -> if (index != 0) return false
-                c == ')' -> if (index != text.length - 1) return false
-                else -> return false
+
+                style.groupingMark != null && c == style.groupingMark && !sawDecimal -> {
+                    Unit
+                }
+
+                c == '-' -> {
+                    if (index != 0) return false
+                }
+
+                c == '(' -> {
+                    if (index != 0) return false
+                }
+
+                c == ')' -> {
+                    if (index != text.length - 1) return false
+                }
+
+                else -> {
+                    return false
+                }
             }
         }
         return fractionDigits <= style.decimals
@@ -195,16 +213,24 @@ object AcrobatNumber {
                     decimalMark = if (lastDot > lastComma) '.' else ','
                     groupingMark = if (decimalMark == '.') ',' else '.'
                 }
+
                 body.count { it == '.' } > 1 -> {
                     decimalMark = ','
                     groupingMark = '.'
                 }
+
                 body.count { it == ',' } > 1 -> {
                     decimalMark = '.'
                     groupingMark = ','
                 }
+
                 else -> {
-                    decimalMark = if (lastDot >= 0) '.' else if (lastComma >= 0) ',' else '.'
+                    decimalMark = if (lastDot >= 0)
+                        '.'
+                    else if (lastComma >= 0)
+                        ','
+                    else
+                        '.'
                     groupingMark = null
                 }
             }

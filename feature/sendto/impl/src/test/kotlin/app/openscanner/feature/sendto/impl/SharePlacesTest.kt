@@ -114,7 +114,8 @@ class SharePlacesTest {
             PlaceDefault(ExportFormat.PDF, "email_10mb"),
             SharePlaces.ofDestination(SendToSettings.Default, DestinationIds.EMAIL_SELF),
         )
-        val original = SendToSettings(placePresets = mapOf(DestinationIds.EMAIL to SharePlaces.storedPresetFor(DestinationIds.EMAIL, null)!!))
+        val original =
+            SendToSettings(placePresets = mapOf(DestinationIds.EMAIL to SharePlaces.storedPresetFor(DestinationIds.EMAIL, null)!!))
         assertEquals(PlaceDefault(ExportFormat.PDF, null), SharePlaces.ofDestination(original, DestinationIds.EMAIL))
         // Only an email place keeps the Original entry; any other place keeps none, so it stays at Original by having no entry.
         assertNull(SharePlaces.storedPresetFor(DestinationIds.FOLDER, null))

@@ -445,7 +445,10 @@ class DropboxClientTest {
     @Test
     fun `every request is in the egress ledger with its purpose, and only the host is recorded`() = runTest {
         val file = source(SIZE)
-        server.fault(matches = { it.path.endsWith("/append_v2") }) { server.normal(it); Response.Drop }
+        server.fault(matches = { it.path.endsWith("/append_v2") }) {
+            server.normal(it)
+            Response.Drop
+        }
 
         client().upload(request(file, "Big.pdf"))
 

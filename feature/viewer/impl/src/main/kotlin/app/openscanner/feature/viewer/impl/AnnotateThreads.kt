@@ -69,9 +69,11 @@ internal object CommentThreads {
         ThreadSort.PAGE -> threads.sortedWith(
             compareBy<CommentThread> { it.page }.thenBy { it.root.rect.top }.thenBy { it.root.rect.left },
         )
+
         ThreadSort.AUTHOR -> threads.sortedWith(
             compareBy<CommentThread> { it.author.lowercase() }.thenBy { it.page }.thenBy { it.root.rect.top },
         )
+
         ThreadSort.STATUS -> threads.sortedWith(
             compareBy<CommentThread> { it.status.ordinal }.thenBy { it.page }.thenBy { it.root.rect.top },
         )

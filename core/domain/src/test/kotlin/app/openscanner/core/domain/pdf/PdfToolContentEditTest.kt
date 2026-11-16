@@ -186,7 +186,12 @@ class PdfToolContentEditTest {
         seedPdf()
         val locked = info.copy(encrypted = true)
 
-        val result = tools.compressInPlace(id, password = "secret", info = locked, compression = PdfCompression(maxDpi = 150, jpegQuality = 70))
+        val result = tools.compressInPlace(
+            id,
+            password = "secret",
+            info = locked,
+            compression = PdfCompression(maxDpi = 150, jpegQuality = 70),
+        )
 
         assertThat(result.isSuccess).isFalse()
         assertThat(editor.assemblies).isEmpty()

@@ -94,14 +94,23 @@ class LockViewModel(
     fun onAction(action: LockAction) {
         when (action) {
             is LockAction.Digit -> addDigit(action.digit)
+
             LockAction.Delete -> mutable.update { current ->
-                if (!current.keysEnabled) current else current.copy(digits = current.digits.dropLast(1), message = current.message.afterEntry())
+                if (!current.keysEnabled) {
+                    current
+                } else {
+                    current.copy(digits = current.digits.dropLast(1), message = current.message.afterEntry())
+                }
             }
 
             LockAction.Submit -> submit()
+
             LockAction.BiometricSucceeded -> lock.biometricUnlocked()
+
             LockAction.AskReset -> mutable.update { current -> if (current.resetOffered) current.copy(confirmingReset = true) else current }
+
             LockAction.CancelReset -> mutable.update { it.copy(confirmingReset = false) }
+
             LockAction.ConfirmReset -> confirmReset()
         }
     }
@@ -152,7 +161,9 @@ class LockViewModel(
             }
             mutable.update { it.copy(busy = false) }
             when (outcome) {
-                is PinCheck.Accepted, PinCheck.NotSet -> mutable.value = LockUiState()
+                is PinCheck.Accepted, PinCheck.NotSet -> {
+                    mutable.value = LockUiState()
+                }
 
                 is PinCheck.Wrong -> {
                     mutable.update { it.copy(digits = "", message = PinMessage.WrongPin(outcome.freeAttemptsLeft)) }
@@ -164,7 +175,9 @@ class LockViewModel(
                     countdown.start(clock.elapsedMillis() + outcome.waitMillis)
                 }
 
-                PinCheck.Unavailable -> mutable.update { it.copy(digits = "", message = PinMessage.Unavailable) }
+                PinCheck.Unavailable -> {
+                    mutable.update { it.copy(digits = "", message = PinMessage.Unavailable) }
+                }
             }
         }
     }

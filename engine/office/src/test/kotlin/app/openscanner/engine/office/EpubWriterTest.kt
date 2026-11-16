@@ -272,7 +272,9 @@ class EpubWriterTest {
 
     @Test
     fun a_document_with_no_pictures_has_no_image_entries() {
-        val plain = EpubWriter.write(book(page(0, Fixtures.block(BlockKind.PARAGRAPH, Fixtures.line("Only text", 0.1f, 0.1f, 0.5f, 0.12f)))))
+        val plain = EpubWriter.write(
+            book(page(0, Fixtures.block(BlockKind.PARAGRAPH, Fixtures.line("Only text", 0.1f, 0.1f, 0.5f, 0.12f)))),
+        )
         val names = Fixtures.unzip(plain).keys
         assertThat(names.none { it.startsWith("OEBPS/images/") }).isTrue()
     }

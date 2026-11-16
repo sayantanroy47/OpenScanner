@@ -147,7 +147,8 @@ class SuggestionActionsTest {
     @Test
     fun `accepting a folder moves the document and teaches the classifier the filing, and undo takes both back`() = runTest {
         val doc = world.document(invoice, title = "Scan 14:03")
-        val id = suggest(doc, Proposal(SuggestionKinds.FOLDER, "Tax", 0.7f, Reason(Reason.LEARNED_LABEL, "Tax"), "folder-1", learned = true))
+        val id =
+            suggest(doc, Proposal(SuggestionKinds.FOLDER, "Tax", 0.7f, Reason(Reason.LEARNED_LABEL, "Tax"), "folder-1", learned = true))
         val changeId = world.actions.accept(id).getOrNull()!!
         assertThat(world.documents.document(doc)?.folder).isEqualTo(FolderId("folder-1"))
         assertThat(world.classifier.examples(SuggestionKinds.FOLDER).map { it.label }).containsExactly("folder-1")
@@ -160,9 +161,11 @@ class SuggestionActionsTest {
     @Test
     fun `undoing a later filing teaches the earlier folder again, rather than forgetting it`() = runTest {
         val doc = world.document(invoice, title = "Scan 14:03")
-        val bills = suggest(doc, Proposal(SuggestionKinds.FOLDER, "Bills", 0.7f, Reason(Reason.LEARNED_LABEL, "Bills"), "folder-1", learned = true))
+        val bills =
+            suggest(doc, Proposal(SuggestionKinds.FOLDER, "Bills", 0.7f, Reason(Reason.LEARNED_LABEL, "Bills"), "folder-1", learned = true))
         world.actions.accept(bills)
-        val tax = suggest(doc, Proposal(SuggestionKinds.FOLDER, "Tax", 0.7f, Reason(Reason.LEARNED_LABEL, "Tax"), "folder-2", learned = true))
+        val tax =
+            suggest(doc, Proposal(SuggestionKinds.FOLDER, "Tax", 0.7f, Reason(Reason.LEARNED_LABEL, "Tax"), "folder-2", learned = true))
         val taxChange = world.actions.accept(tax).getOrNull()!!
         assertThat(world.classifier.examples(SuggestionKinds.FOLDER).map { it.label }).containsExactly("folder-2")
 
@@ -227,7 +230,10 @@ class SuggestionActionsTest {
     @Test
     fun `accepting a date settles it at full confidence, and undo puts back the value and confidence it had`() = runTest {
         val doc = world.document(invoice, title = "Scan 14:03")
-        world.extracted.replace(doc, listOf(ExtractedField(MetadataField.DATE, "2026-03-14", 0.6f, "p1", 0, PageBox(0.1f, 0.1f, 0.5f, 0.2f), "14/03/2026")))
+        world.extracted.replace(
+            doc,
+            listOf(ExtractedField(MetadataField.DATE, "2026-03-14", 0.6f, "p1", 0, PageBox(0.1f, 0.1f, 0.5f, 0.2f), "14/03/2026")),
+        )
         val id = suggest(doc, Proposal(SuggestionKinds.DATE, "2026-03-14", 0.6f, Reason(Reason.DATE_UNLABELLED, "14/03/2026")))
         val changeId = world.actions.accept(id).getOrNull()!!
         assertThat(world.extracted.valueOf(doc, MetadataField.DATE)?.confidence).isEqualTo(1f)
@@ -239,7 +245,10 @@ class SuggestionActionsTest {
     @Test
     fun `an edited date that is not a date is refused and nothing changes`() = runTest {
         val doc = world.document(invoice, title = "Scan 14:03")
-        world.extracted.replace(doc, listOf(ExtractedField(MetadataField.DATE, "2026-03-14", 0.6f, "p1", 0, PageBox(0.1f, 0.1f, 0.5f, 0.2f), "14/03/2026")))
+        world.extracted.replace(
+            doc,
+            listOf(ExtractedField(MetadataField.DATE, "2026-03-14", 0.6f, "p1", 0, PageBox(0.1f, 0.1f, 0.5f, 0.2f), "14/03/2026")),
+        )
         val id = suggest(doc, Proposal(SuggestionKinds.DATE, "2026-03-14", 0.6f, Reason(Reason.DATE_UNLABELLED, "14/03/2026")))
         assertThat(world.actions.accept(id, editedValue = "next week").isSuccess).isFalse()
         assertThat(world.extracted.valueOf(doc, MetadataField.DATE)?.confidence).isWithin(1e-6f).of(0.6f)
@@ -251,7 +260,17 @@ class SuggestionActionsTest {
     fun `an accepted custom field value is stored in its canonical form, as the person's, and undo clears it`() = runTest {
         val doc = world.document(invoice, title = "Scan 14:03")
         val definition = world.fields.addDef("receipt", "Expiry date", FieldKind.DATE)!!
-        val id = suggest(doc, Proposal(SuggestionKinds.field(definition.id), "2026-03-14", 0.85f, Reason(Reason.CUSTOM_LABELLED, "Expiry date"), validated = true))
+        val id =
+            suggest(
+                doc,
+                Proposal(
+                    SuggestionKinds.field(definition.id),
+                    "2026-03-14",
+                    0.85f,
+                    Reason(Reason.CUSTOM_LABELLED, "Expiry date"),
+                    validated = true,
+                ),
+            )
         val changeId = world.actions.accept(id, editedValue = "14.03.2026").getOrNull()!!
         val stored = world.fields.valuesOf(doc)[definition.id]!!
         assertThat(stored.value).isEqualTo("2026-03-14")
@@ -313,7 +332,8 @@ class SuggestionActionsTest {
     fun `an automatic custom field is filled, and a field kind that is not a field is not`() = runTest {
         val doc = world.document(invoice, title = "Scan 14:03")
         val definition = world.fields.addDef("receipt", "Policy no", FieldKind.TEXT)!!
-        val filled = Proposal(SuggestionKinds.field(definition.id), "4411-22", 0.85f, Reason(Reason.CUSTOM_LABELLED, "Policy no"), validated = true)
+        val filled =
+            Proposal(SuggestionKinds.field(definition.id), "4411-22", 0.85f, Reason(Reason.CUSTOM_LABELLED, "Policy no"), validated = true)
         assertThat(world.actions.applyAutomatically(doc, filled)).isTrue()
         assertThat(world.fields.valuesOf(doc)[definition.id]?.source).isEqualTo(ValueSource.AUTO)
         assertThat(world.actions.applyAutomatically(doc, filled.copy(kind = SuggestionKinds.TITLE))).isFalse()
@@ -322,12 +342,17 @@ class SuggestionActionsTest {
     @Test
     fun `the classifier learns from an accepted correspondent's name and not from a rejected one`() = runTest {
         val doc = world.document(invoice, title = "Scan 14:03")
-        val first = suggest(doc, Proposal(SuggestionKinds.CORRESPONDENT, "Acme Ltd", 0.7f, Reason(Reason.LETTERHEAD_CORRESPONDENT, "Acme Ltd")))
+        val first =
+            suggest(doc, Proposal(SuggestionKinds.CORRESPONDENT, "Acme Ltd", 0.7f, Reason(Reason.LETTERHEAD_CORRESPONDENT, "Acme Ltd")))
         world.actions.reject(first)
         assertThat(world.classifier.examples(SuggestionKinds.CORRESPONDENT)).isEmpty()
 
         // A different value makes a different suggestion: the rejected one keeps its id and stays rejected.
-        val second = suggest(doc, Proposal(SuggestionKinds.CORRESPONDENT, "Acme Limited", 0.7f, Reason(Reason.LETTERHEAD_CORRESPONDENT, "Acme Limited")))
+        val second =
+            suggest(
+                doc,
+                Proposal(SuggestionKinds.CORRESPONDENT, "Acme Limited", 0.7f, Reason(Reason.LETTERHEAD_CORRESPONDENT, "Acme Limited")),
+            )
         assertThat(world.actions.accept(second).isSuccess).isTrue()
         assertThat(world.classifier.examples(SuggestionKinds.CORRESPONDENT)).hasSize(1)
     }

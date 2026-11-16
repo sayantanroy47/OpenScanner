@@ -84,8 +84,14 @@ internal class SlackClient(
     )
 
     private fun answer(sent: EgressResult<HttpReply>): Answer = when (sent) {
-        is EgressResult.Blocked -> Answer.Unreached(UploadResult.Failed(ReasonKeys.EGRESS_BLOCKED))
-        is EgressResult.Failed -> Answer.Unreached(UploadResult.Retry(SlackReasons.NETWORK))
+        is EgressResult.Blocked -> {
+            Answer.Unreached(UploadResult.Failed(ReasonKeys.EGRESS_BLOCKED))
+        }
+
+        is EgressResult.Failed -> {
+            Answer.Unreached(UploadResult.Retry(SlackReasons.NETWORK))
+        }
+
         is EgressResult.Sent -> {
             val reply = sent.value
             val json = objectOf(reply)
@@ -130,13 +136,34 @@ internal object SlackErrors {
 
     /** The queue's result for a refused call. Anything this app does not name is logged by its error string and failed. */
     fun result(error: String, status: Int, retryAfterMillis: Long?, log: (String) -> Unit): UploadResult = when {
-        error in SIGN_IN -> UploadResult.NeedsSignIn
-        error == "ratelimited" || status == HTTP_TOO_MANY_REQUESTS -> UploadResult.Retry(SlackReasons.RATE_LIMITED, retryAfterMillis)
-        error in TRANSIENT || status >= HTTP_SERVER_ERROR -> UploadResult.Retry(SlackReasons.UNAVAILABLE, retryAfterMillis)
-        error == "missing_scope" -> UploadResult.Failed(SlackReasons.MISSING_SCOPE)
-        error == "not_in_channel" || error == "channel_not_found" -> UploadResult.Failed(SlackReasons.CHANNEL)
-        error == "storage_limit_reached" -> UploadResult.Failed(SlackReasons.STORAGE_FULL)
-        error == "file_upload_size_restricted" || error == "file_type_not_allowed" -> UploadResult.Failed(SlackReasons.REJECTED)
+        error in SIGN_IN -> {
+            UploadResult.NeedsSignIn
+        }
+
+        error == "ratelimited" || status == HTTP_TOO_MANY_REQUESTS -> {
+            UploadResult.Retry(SlackReasons.RATE_LIMITED, retryAfterMillis)
+        }
+
+        error in TRANSIENT || status >= HTTP_SERVER_ERROR -> {
+            UploadResult.Retry(SlackReasons.UNAVAILABLE, retryAfterMillis)
+        }
+
+        error == "missing_scope" -> {
+            UploadResult.Failed(SlackReasons.MISSING_SCOPE)
+        }
+
+        error == "not_in_channel" || error == "channel_not_found" -> {
+            UploadResult.Failed(SlackReasons.CHANNEL)
+        }
+
+        error == "storage_limit_reached" -> {
+            UploadResult.Failed(SlackReasons.STORAGE_FULL)
+        }
+
+        error == "file_upload_size_restricted" || error == "file_type_not_allowed" -> {
+            UploadResult.Failed(SlackReasons.REJECTED)
+        }
+
         else -> {
             log("Slack refused the upload: $error")
             UploadResult.Failed(SlackReasons.REFUSED)

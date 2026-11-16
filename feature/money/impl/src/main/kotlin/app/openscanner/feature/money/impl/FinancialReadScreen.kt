@@ -12,9 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -23,6 +22,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.A4_ASPECT
 import app.openscanner.core.designsystem.component.OsSecondaryButton
 import app.openscanner.core.designsystem.component.OsSectionHeader
@@ -159,10 +159,12 @@ private fun readJob(
             onNextStep = onOpenLedger,
             onUndo = onUndo,
         )
+
         state.problem == ReadProblem.STORAGE -> WorkbenchJob.Failed(
             reason = stringResource(R.string.os_feature_money_impl_read_problem_storage),
             onTryAgain = onFile,
         )
+
         else -> WorkbenchJob.Ready
     }
 }

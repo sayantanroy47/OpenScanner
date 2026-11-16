@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.pdf.forms
 
-import app.openscanner.engine.pdf.form.FormFieldType
 import app.openscanner.engine.pdf.form.FormFieldScripts
+import app.openscanner.engine.pdf.form.FormFieldType
 import app.openscanner.engine.pdf.form.PdfFormField
 import app.openscanner.engine.pdf.viewer.PdfRect
 import com.google.common.truth.Truth.assertThat

@@ -69,7 +69,10 @@ class WorkManagerWorkReporter(
                 val uuid = runCatching { UUID.fromString(id) }.getOrNull() ?: return false
                 runCatching { WorkManager.getInstance(context).cancelWorkById(uuid) }.isSuccess
             }
-            WorkAction.SEND_NOW, WorkAction.TRY_AGAIN -> handlers[item.kind]?.perform(item, action) ?: false
+
+            WorkAction.SEND_NOW, WorkAction.TRY_AGAIN -> {
+                handlers[item.kind]?.perform(item, action) ?: false
+            }
         }
     }
 

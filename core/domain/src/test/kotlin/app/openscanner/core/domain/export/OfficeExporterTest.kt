@@ -67,7 +67,10 @@ class OfficeExporterTest {
     @Test
     fun the_creation_time_is_the_persons_own_clock_so_a_note_made_after_midnight_has_that_days_date() {
         // 20:00 UTC on the 17th is half past one on the 18th in India: the note's date is the 18th, not the UTC day before.
-        val stamp = OfficeExporter.localTimestamp(Instant.parse("2026-10-17T20:00:00.456Z").toEpochMilliseconds(), java.time.ZoneId.of("Asia/Kolkata"))
+        val stamp = OfficeExporter.localTimestamp(
+            Instant.parse("2026-10-17T20:00:00.456Z").toEpochMilliseconds(),
+            java.time.ZoneId.of("Asia/Kolkata"),
+        )
 
         assertThat(stamp).isEqualTo("2026-10-18T01:30:00+05:30")
         assertThat(OfficeExporter.localTimestamp(0L, java.time.ZoneOffset.UTC)).isEqualTo("1970-01-01T00:00:00Z")

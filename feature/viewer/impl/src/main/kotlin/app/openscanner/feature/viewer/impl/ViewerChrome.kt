@@ -87,10 +87,10 @@ import app.openscanner.core.ui.DoMoreSheet
 import app.openscanner.engine.pdf.tiles.TileKey
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfSize
-import app.openscanner.feature.viewer.impl.R as ViewerR
 import java.util.Locale
 import kotlin.math.min
 import kotlin.math.roundToInt
+import app.openscanner.feature.viewer.impl.R as ViewerR
 
 private val BAR_SHAPE = RoundedCornerShape(28.dp)
 private val PANEL_SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
@@ -152,7 +152,11 @@ fun ChromeTop(
                         style = TITLE_STYLE.copy(color = OsTheme.colors.ink),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        autoSize = TextAutoSize.StepBased(minFontSize = TITLE_MIN_SIZE, maxFontSize = TITLE_STYLE.fontSize, stepSize = 1.sp),
+                        autoSize = TextAutoSize.StepBased(
+                            minFontSize = TITLE_MIN_SIZE,
+                            maxFontSize = TITLE_STYLE.fontSize,
+                            stepSize = 1.sp,
+                        ),
                         modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                     )
                     OsIconButton(
@@ -381,7 +385,11 @@ fun ChromeBottom(
                     // Fit page and fit width are one switch: the label names the zoom the tap goes to (A7a-D01).
                     OsChip(
                         text = stringResource(
-                            if (state.fitPage) ViewerR.string.os_feature_viewer_impl_fit_width else ViewerR.string.os_feature_viewer_impl_fit_page,
+                            if (state.fitPage) {
+                                ViewerR.string.os_feature_viewer_impl_fit_width
+                            } else {
+                                ViewerR.string.os_feature_viewer_impl_fit_page
+                            },
                         ),
                         selected = state.fitPage,
                         onClick = { onAction(PdfViewerAction.FitPage(!state.fitPage)) },
@@ -565,6 +573,7 @@ fun PanelHost(
             ) {
                 OutlineList(outline = state.outline, onAction = onAction)
             }
+
             ViewerPanel.THUMBNAILS -> PanelSheet(
                 title = stringResource(ViewerR.string.os_feature_viewer_impl_pages),
                 glass = glass,
@@ -572,6 +581,7 @@ fun PanelHost(
             ) {
                 ThumbnailGrid(state = state, images = images, onAction = onAction)
             }
+
             ViewerPanel.GO_TO -> PanelSheet(
                 title = stringResource(ViewerR.string.os_feature_viewer_impl_go_to),
                 glass = glass,
@@ -579,6 +589,7 @@ fun PanelHost(
             ) {
                 GoToField(missing = state.goToMissing, onAction = onAction)
             }
+
             ViewerPanel.TEXT_ACTIONS -> PanelSheet(
                 title = stringResource(ViewerR.string.os_feature_viewer_impl_text_actions_title),
                 glass = glass,
@@ -586,6 +597,7 @@ fun PanelHost(
             ) {
                 TextActionsPanel(text = state.selection?.text.orEmpty())
             }
+
             ViewerPanel.READING -> PanelSheet(
                 title = stringResource(ViewerR.string.os_feature_viewer_impl_reading_title),
                 glass = glass,
@@ -643,11 +655,13 @@ private fun OutlineList(outline: List<PdfOutlineItem>?, onAction: (PdfViewerActi
             style = BODY_STYLE,
             color = OsTheme.colors.inkMuted,
         )
+
         outline.isEmpty() -> Text(
             text = stringResource(ViewerR.string.os_feature_viewer_impl_outline_empty),
             style = BODY_STYLE,
             color = OsTheme.colors.inkMuted,
         )
+
         else -> LazyColumn(modifier = Modifier.fillMaxWidth()) {
             itemsIndexed(outline) { _, item ->
                 val untitled = stringResource(ViewerR.string.os_feature_viewer_impl_untitled)
@@ -835,16 +849,20 @@ fun ExternalLinkQuestion(
             Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                 Text(
                     text = stringResource(
-                        if (openable) ViewerR.string.os_feature_viewer_impl_external_title
-                        else ViewerR.string.os_feature_viewer_impl_external_refused_title,
+                        if (openable)
+                            ViewerR.string.os_feature_viewer_impl_external_title
+                        else
+                            ViewerR.string.os_feature_viewer_impl_external_refused_title,
                     ),
                     style = TITLE_STYLE,
                     color = OsTheme.colors.ink,
                 )
                 Text(
                     text = stringResource(
-                        if (openable) ViewerR.string.os_feature_viewer_impl_external_message
-                        else ViewerR.string.os_feature_viewer_impl_external_refused,
+                        if (openable)
+                            ViewerR.string.os_feature_viewer_impl_external_message
+                        else
+                            ViewerR.string.os_feature_viewer_impl_external_refused,
                         uri,
                     ),
                     style = BODY_STYLE,

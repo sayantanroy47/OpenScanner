@@ -374,11 +374,25 @@ private fun PageCell(
                                         onDragStart()
                                         true
                                     }
+
                                     PageRoute.DRAG_OUT -> {
-                                        pageUri()?.let { startDragOut(view, listOf(it), DRAG_OUT_PAGE_MIME, dragLabel, thumbSize.width, thumbSize.height, paper) }
+                                        pageUri()?.let {
+                                            startDragOut(
+                                                view,
+                                                listOf(it),
+                                                DRAG_OUT_PAGE_MIME,
+                                                dragLabel,
+                                                thumbSize.width,
+                                                thumbSize.height,
+                                                paper,
+                                            )
+                                        }
                                         false
                                     }
-                                    PageRoute.NONE -> false
+
+                                    PageRoute.NONE -> {
+                                        false
+                                    }
                                 }
                             },
                             onMove = { press, change ->
@@ -387,12 +401,26 @@ private fun PageCell(
                                         onDrag(change.positionChange())
                                         true
                                     }
+
                                     // A mouse drag that left the grid turns into a drag out: the reorder is cancelled first.
                                     PageRoute.DRAG_OUT -> {
-                                        pageUri()?.let { startDragOut(view, listOf(it), DRAG_OUT_PAGE_MIME, dragLabel, thumbSize.width, thumbSize.height, paper) }
+                                        pageUri()?.let {
+                                            startDragOut(
+                                                view,
+                                                listOf(it),
+                                                DRAG_OUT_PAGE_MIME,
+                                                dragLabel,
+                                                thumbSize.width,
+                                                thumbSize.height,
+                                                paper,
+                                            )
+                                        }
                                         false
                                     }
-                                    PageRoute.NONE -> false
+
+                                    PageRoute.NONE -> {
+                                        false
+                                    }
                                 }
                             },
                             onEnd = { cancelled -> onDragEnd(cancelled) },

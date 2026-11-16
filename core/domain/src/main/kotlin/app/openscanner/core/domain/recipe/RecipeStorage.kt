@@ -3,16 +3,16 @@ package app.openscanner.core.domain.recipe
 
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.data.document.DocumentRepository
-import app.openscanner.core.database.RecipeDao
 import app.openscanner.core.data.rules.RuleStore
+import app.openscanner.core.database.RecipeDao
 import app.openscanner.core.database.RecipeRunEntity
 import app.openscanner.core.database.RecipeRunItemEntity
-import app.openscanner.engine.pdf.PdfEditor
-import app.openscanner.engine.pdf.PdfOpenResult
 import app.openscanner.core.model.Automation
 import app.openscanner.core.model.AutomationConversion
 import app.openscanner.core.model.AutomationId
 import app.openscanner.core.model.DocumentId
+import app.openscanner.engine.pdf.PdfEditor
+import app.openscanner.engine.pdf.PdfOpenResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File

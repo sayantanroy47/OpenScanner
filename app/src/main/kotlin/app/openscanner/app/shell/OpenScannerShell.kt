@@ -81,8 +81,8 @@ import app.openscanner.core.designsystem.glass.ProvideTiltLight
 import app.openscanner.core.designsystem.glass.glassSource
 import app.openscanner.core.designsystem.glass.rememberGlassState
 import app.openscanner.core.designsystem.icon.OsIcons
-import app.openscanner.core.designsystem.layout.OsWindowClass
 import app.openscanner.core.designsystem.layout.LocalDockClearance
+import app.openscanner.core.designsystem.layout.OsWindowClass
 import app.openscanner.core.designsystem.layout.OsWindowLayout
 import app.openscanner.core.designsystem.motion.LocalOsSharedTransitionScope
 import app.openscanner.core.designsystem.motion.LocalOsVisibilityScope
@@ -99,18 +99,18 @@ import app.openscanner.core.navigation.LocalDockHold
 import app.openscanner.core.navigation.OpenScannerNavHost
 import app.openscanner.core.navigation.ReturnRoute
 import app.openscanner.core.navigation.dockDestination
+import app.openscanner.core.ui.LocalDragOutSource
 import app.openscanner.core.ui.LocalScanIconControl
 import app.openscanner.core.ui.LocalSnackbarHostState
-import app.openscanner.core.ui.LocalDragOutSource
 import app.openscanner.core.ui.LocalUndoHost
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
 import app.openscanner.core.ui.ScanIconControl
-import app.openscanner.feature.applock.impl.AppLockGate
 import app.openscanner.core.ui.adaptive.LocalOsWindowSize
 import app.openscanner.core.ui.adaptive.ProvideOsWindowSize
 import app.openscanner.core.ui.keyboard.LocalShortcutDispatcher
 import app.openscanner.core.ui.keyboard.OnShortcut
 import app.openscanner.core.ui.keyboard.OsShortcut
+import app.openscanner.feature.applock.impl.AppLockGate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -697,7 +697,8 @@ private val DOCK_CLEARANCE_AIR = 8.dp
  */
 private val DOCK_CLEARANCE_FALLBACK = 112.dp
 
-/** How far a list must move in one go before the dock slims or comes back, in pixels: a nudge does nothing. */
+// How far a list must move in one go before the dock slims or comes back, in pixels: a nudge does nothing.
+
 /** Keeps the dismissed failures' ledger keys across a rotation and a return from the background. */
 private val FailureKeysSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })
 
@@ -716,4 +717,3 @@ private val RAIL_CHIP_CLEARANCE_AIR = 16.dp
  */
 internal fun restingDockClearance(measuredDock: Dp, slim: Boolean): Dp =
     measuredDock + (if (slim) DOCK_BAR_HEIGHT - DOCK_BAR_SLIM_HEIGHT else 0.dp) + DOCK_CLEARANCE_AIR
-

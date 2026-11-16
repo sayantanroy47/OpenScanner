@@ -145,7 +145,11 @@ class LanguagePackManagerTest {
             script = Script.CJK,
             languageTags = listOf("zz"),
             files = listOf(
-                PackFile(PackCatalogue.MODEL_FILE, urls = listOf("https://x.invalid/huge"), sha256 = "0".repeat(64), bytes = Long.MAX_VALUE / 2),
+                PackFile(
+                    PackCatalogue.MODEL_FILE, urls = listOf("https://x.invalid/huge"), sha256 = "0".repeat(64),
+                    bytes =
+                        Long.MAX_VALUE / 2,
+                ),
             ),
         )
 

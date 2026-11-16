@@ -19,8 +19,13 @@ class TiffWriterTest {
         val random = Random(seed)
         val stride = (width + 7) / 8
         val bits = ByteArray(stride * height)
-        for (y in 0 until height) for (x in 0 until width) {
-            if (random.nextInt(10) != 0) bits[y * stride + (x ushr 3)] = (bits[y * stride + (x ushr 3)].toInt() or (0x80 ushr (x and 7))).toByte()
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                if (random.nextInt(10) !=
+                    0
+                )
+                    bits[y * stride + (x ushr 3)] = (bits[y * stride + (x ushr 3)].toInt() or (0x80 ushr (x and 7))).toByte()
+            }
         }
         return bits
     }

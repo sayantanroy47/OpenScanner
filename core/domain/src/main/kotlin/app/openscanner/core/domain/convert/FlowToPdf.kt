@@ -191,24 +191,46 @@ class FlowToPdf(
      * The styled text of [source], with its pictures placed and its outline marks, and how many of a web page's pictures were left out
      * because they are on another site. Failures are the caller's [ConversionException]s.
      */
-    private suspend fun contentOf(source: FlowSource, layout: FlowLayout, progress: Progress): Pair<FlowContent, Int> = withContext(dispatchers.io) {
+    private suspend fun contentOf(
+        source: FlowSource,
+        layout: FlowLayout,
+        progress: Progress,
+    ): Pair<FlowContent, Int> = withContext(dispatchers.io) {
         val context = currentCoroutineContext()
         val maxWidth = layout.contentWidthPt
         val maxHeight = layout.contentHeightPt * PICTURE_HEIGHT_SHARE / 100
         val dataPictures = PictureLookup { src -> pictureFromDataUri(src, maxWidth, maxHeight) }
         try {
             when (source) {
-                is FlowSource.PlainText -> FlowContent(TextDecoding.decode(readBounded(source.file))) to 0
-                is FlowSource.Markdown -> FlowContent(Markdown.toSpans(TextDecoding.decode(readBounded(source.file)), dataPictures)) to 0
-                is FlowSource.Html -> FlowContent(HtmlFlow.toSpans(HtmlFlow.decode(readBounded(source.file)), dataPictures)) to 0
+                is FlowSource.PlainText -> {
+                    FlowContent(TextDecoding.decode(readBounded(source.file))) to 0
+                }
+
+                is FlowSource.Markdown -> {
+                    FlowContent(Markdown.toSpans(TextDecoding.decode(readBounded(source.file)), dataPictures)) to 0
+                }
+
+                is FlowSource.Html -> {
+                    FlowContent(HtmlFlow.toSpans(HtmlFlow.decode(readBounded(source.file)), dataPictures)) to 0
+                }
+
                 is FlowSource.Epub -> {
                     // An EPUB is a zip, so its size is checked here as well: its entries are read whole and the book is not refused elsewhere.
                     checkSize(source.file)
                     epubContent(source.file, maxWidth, maxHeight, context, progress) to 0
                 }
-                is FlowSource.Fb2 -> Fb2.toFlow(Fb2.parse(readBounded(source.file)), maxWidth, maxHeight) to 0
-                is FlowSource.Mobi -> mobiContent(source.file, maxWidth, maxHeight, context, progress) to 0
-                is FlowSource.Web -> webContent(source.url, maxWidth, maxHeight)
+
+                is FlowSource.Fb2 -> {
+                    Fb2.toFlow(Fb2.parse(readBounded(source.file)), maxWidth, maxHeight) to 0
+                }
+
+                is FlowSource.Mobi -> {
+                    mobiContent(source.file, maxWidth, maxHeight, context, progress) to 0
+                }
+
+                is FlowSource.Web -> {
+                    webContent(source.url, maxWidth, maxHeight)
+                }
             }
         } catch (failure: ConversionException) {
             throw failure

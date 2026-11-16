@@ -31,9 +31,6 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
-import java.io.File
-import java.net.URLDecoder
-import java.net.URLEncoder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +38,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
+import java.net.URLDecoder
+import java.net.URLEncoder
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -297,7 +297,10 @@ class ContentEditViewModel(
 
     fun onAction(action: ContentEditAction) {
         when (action) {
-            is ContentEditAction.Unlock -> open(action.password)
+            is ContentEditAction.Unlock -> {
+                open(action.password)
+            }
+
             is ContentEditAction.ShowPage -> {
                 screen.update { it.copy(pageLoading = true) }
                 viewModelScope.launch {
@@ -309,13 +312,34 @@ class ContentEditViewModel(
                 }
             }
 
-            is ContentEditAction.Tap -> tap(action.x, action.y)
-            is ContentEditAction.SetMode -> setMode(action.mode)
-            is ContentEditAction.SetDraftText -> screen.update { it.copy(draftText = action.text) }
-            is ContentEditAction.SetDraftSize -> screen.update { it.copy(draftSizePt = clampTextSize(action.sizePt)) }
-            ContentEditAction.QueueText -> queueText()
-            is ContentEditAction.PickImage -> pickImage(action.image)
-            ContentEditAction.PictureUnreadable -> reject(REASON_PICTURE)
+            is ContentEditAction.Tap -> {
+                tap(action.x, action.y)
+            }
+
+            is ContentEditAction.SetMode -> {
+                setMode(action.mode)
+            }
+
+            is ContentEditAction.SetDraftText -> {
+                screen.update { it.copy(draftText = action.text) }
+            }
+
+            is ContentEditAction.SetDraftSize -> {
+                screen.update { it.copy(draftSizePt = clampTextSize(action.sizePt)) }
+            }
+
+            ContentEditAction.QueueText -> {
+                queueText()
+            }
+
+            is ContentEditAction.PickImage -> {
+                pickImage(action.image)
+            }
+
+            ContentEditAction.PictureUnreadable -> {
+                reject(REASON_PICTURE)
+            }
+
             is ContentEditAction.RemoveQueued -> {
                 screen.update { s ->
                     s.copy(queued = s.queued.filterIndexed { index, _ -> index != action.index })
@@ -323,12 +347,25 @@ class ContentEditViewModel(
                 keepQueue(screen.value.queued)
             }
 
-            is ContentEditAction.DrawRedaction -> drawRedaction(action)
-            is ContentEditAction.Sharpen -> sharpen(action.pixelsPerPoint)
+            is ContentEditAction.DrawRedaction -> {
+                drawRedaction(action)
+            }
 
-            is ContentEditAction.Save -> save(action.fontBytes)
-            ContentEditAction.Undo -> undo()
-            ContentEditAction.DismissMessage -> screen.update { it.copy(errorKey = null, missingGlyph = null, restoredNotKept = 0) }
+            is ContentEditAction.Sharpen -> {
+                sharpen(action.pixelsPerPoint)
+            }
+
+            is ContentEditAction.Save -> {
+                save(action.fontBytes)
+            }
+
+            ContentEditAction.Undo -> {
+                undo()
+            }
+
+            ContentEditAction.DismissMessage -> {
+                screen.update { it.copy(errorKey = null, missingGlyph = null, restoredNotKept = 0) }
+            }
         }
     }
 
@@ -342,9 +379,18 @@ class ContentEditViewModel(
             }
             sourceFile = file
             when (val inspected = tools.inspect(documentId, password)) {
-                PdfOpenResult.PasswordRequired -> screen.update { it.copy(status = ContentEditStatus.PASSWORD_REQUIRED) }
-                PdfOpenResult.WrongPassword -> screen.update { it.copy(status = ContentEditStatus.WRONG_PASSWORD) }
-                is PdfOpenResult.Unreadable -> fail(inspected.reasonKey)
+                PdfOpenResult.PasswordRequired -> {
+                    screen.update { it.copy(status = ContentEditStatus.PASSWORD_REQUIRED) }
+                }
+
+                PdfOpenResult.WrongPassword -> {
+                    screen.update { it.copy(status = ContentEditStatus.WRONG_PASSWORD) }
+                }
+
+                is PdfOpenResult.Unreadable -> {
+                    fail(inspected.reasonKey)
+                }
+
                 is PdfOpenResult.Opened -> {
                     this@ContentEditViewModel.password = password
                     val opened = openReader(file) ?: return@launch fail(PdfToolActions.REASON_UNREADABLE)
@@ -450,13 +496,18 @@ class ContentEditViewModel(
             null
         }
         val lines = when (val read = tools.textLines(documentId, password, index)) {
-            is PdfReadResult.Read -> read.value
+            is PdfReadResult.Read -> {
+                read.value
+            }
+
             is PdfReadResult.Unreadable -> {
                 screen.update { it.copy(errorKey = read.reasonKey) }
                 emptyList()
             }
 
-            else -> emptyList()
+            else -> {
+                emptyList()
+            }
         }
         screen.update {
             it.copy(
@@ -487,15 +538,21 @@ class ContentEditViewModel(
                     }
                 }
 
-                ContentEditMode.REPLACE_IMAGE -> s.copy(
-                    selectedImage = s.images.firstOrNull { it.contains(x, y) }?.resourceName,
-                    errorKey = null,
-                )
+                ContentEditMode.REPLACE_IMAGE -> {
+                    s.copy(
+                        selectedImage = s.images.firstOrNull { it.contains(x, y) }?.resourceName,
+                        errorKey = null,
+                    )
+                }
 
-                ContentEditMode.ADD_TEXT, ContentEditMode.ADD_IMAGE -> s.copy(placeX = x, placeY = y, errorKey = null)
+                ContentEditMode.ADD_TEXT, ContentEditMode.ADD_IMAGE -> {
+                    s.copy(placeX = x, placeY = y, errorKey = null)
+                }
 
                 // A redaction is a box, dragged; a tap on its own marks nothing.
-                ContentEditMode.REDACT -> s
+                ContentEditMode.REDACT -> {
+                    s
+                }
             }
         }
     }
@@ -554,7 +611,9 @@ class ContentEditViewModel(
             }
 
             // A redaction is queued by dragging a box (DrawRedaction), never by text.
-            ContentEditMode.REDACT -> return
+            ContentEditMode.REDACT -> {
+                return
+            }
 
             ContentEditMode.ADD_IMAGE, ContentEditMode.REPLACE_IMAGE -> {
                 reject(REASON_NO_TARGET)
@@ -587,7 +646,9 @@ class ContentEditViewModel(
                 screen.update { it.copy(selectedImage = null) }
             }
 
-            ContentEditMode.ADD_TEXT, ContentEditMode.EDIT_TEXT, ContentEditMode.REDACT -> Unit
+            ContentEditMode.ADD_TEXT, ContentEditMode.EDIT_TEXT, ContentEditMode.REDACT -> {
+                Unit
+            }
         }
     }
 
@@ -629,12 +690,16 @@ class ContentEditViewModel(
                     loadPage(screen.value.pageIndex)
                 }
 
-                is PdfContentResult.MissingGlyph -> screen.update {
-                    it.copy(busy = false, missingGlyph = result.character)
+                is PdfContentResult.MissingGlyph -> {
+                    screen.update {
+                        it.copy(busy = false, missingGlyph = result.character)
+                    }
                 }
 
-                is PdfContentResult.Failed -> screen.update {
-                    it.copy(busy = false, errorKey = result.reasonKey)
+                is PdfContentResult.Failed -> {
+                    screen.update {
+                        it.copy(busy = false, errorKey = result.reasonKey)
+                    }
                 }
             }
         }
@@ -658,7 +723,6 @@ class ContentEditViewModel(
             loadPage(screen.value.pageIndex)
         }
     }
-
 
     /**
      * Why a document has no PDF file to edit. A scan has none until its PDF copy is made, so it is told that it needs the copy
@@ -789,33 +853,43 @@ internal object QueueCopy {
 
 /** The engine edit a queued change becomes, with the font the new text is drawn in. */
 internal fun PendingEdit.toEdit(fontBytes: ByteArray): PdfContentEdit = when (this) {
-    is PendingEdit.Redact -> PdfContentEdit.Redact(pageIndex = pageIndex, left = left, top = top, right = right, bottom = bottom)
+    is PendingEdit.Redact -> {
+        PdfContentEdit.Redact(pageIndex = pageIndex, left = left, top = top, right = right, bottom = bottom)
+    }
 
-    is PendingEdit.AddText -> PdfContentEdit.AddText(
-        pageIndex = pageIndex,
-        text = text,
-        fontBytes = fontBytes,
-        sizePt = sizePt,
-        color = PdfRgb.BLACK,
-        x = x,
-        y = y,
-    )
+    is PendingEdit.AddText -> {
+        PdfContentEdit.AddText(
+            pageIndex = pageIndex,
+            text = text,
+            fontBytes = fontBytes,
+            sizePt = sizePt,
+            color = PdfRgb.BLACK,
+            x = x,
+            y = y,
+        )
+    }
 
-    is PendingEdit.ReplaceRun -> PdfContentEdit.ReplaceTextRun(
-        pageIndex = pageIndex,
-        left = line.left,
-        top = line.top,
-        right = line.right,
-        bottom = line.bottom,
-        text = text,
-        fontBytes = fontBytes,
-        sizePt = line.sizePt,
-        color = PdfRgb.BLACK,
-        x = x,
-        y = y,
-    )
+    is PendingEdit.ReplaceRun -> {
+        PdfContentEdit.ReplaceTextRun(
+            pageIndex = pageIndex,
+            left = line.left,
+            top = line.top,
+            right = line.right,
+            bottom = line.bottom,
+            text = text,
+            fontBytes = fontBytes,
+            sizePt = line.sizePt,
+            color = PdfRgb.BLACK,
+            x = x,
+            y = y,
+        )
+    }
 
-    is PendingEdit.AddImage -> PdfContentEdit.AddImage(pageIndex = pageIndex, bytes = image.jpeg, x = x, y = y, width = width, height = height)
+    is PendingEdit.AddImage -> {
+        PdfContentEdit.AddImage(pageIndex = pageIndex, bytes = image.jpeg, x = x, y = y, width = width, height = height)
+    }
 
-    is PendingEdit.ReplaceImage -> PdfContentEdit.ReplaceImage(pageIndex = pageIndex, resourceName = resourceName, bytes = image.jpeg)
+    is PendingEdit.ReplaceImage -> {
+        PdfContentEdit.ReplaceImage(pageIndex = pageIndex, resourceName = resourceName, bytes = image.jpeg)
+    }
 }

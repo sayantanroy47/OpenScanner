@@ -228,12 +228,16 @@ class MigrationScheduler(private val context: Context) {
 
     private fun <T> WorkInfo.toProgress(decode: (Data) -> T): WorkProgress<T> = when (state) {
         WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> WorkProgress.Queued
+
         WorkInfo.State.RUNNING -> WorkProgress.Running(
             progress.getInt(MigrationImportWorker.KEY_DONE, 0),
             progress.getInt(MigrationImportWorker.KEY_TOTAL, 0),
         )
+
         WorkInfo.State.SUCCEEDED -> WorkProgress.Finished(decode(outputData))
+
         WorkInfo.State.FAILED -> WorkProgress.Failed
+
         WorkInfo.State.CANCELLED -> WorkProgress.Cancelled
     }
 

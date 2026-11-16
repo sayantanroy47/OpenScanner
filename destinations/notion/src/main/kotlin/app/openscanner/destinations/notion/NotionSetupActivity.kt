@@ -24,9 +24,9 @@ import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.OsTextField
 import app.openscanner.core.designsystem.component.PaperSurface
+import app.openscanner.core.designsystem.theme.OpenScannerTheme
 import app.openscanner.core.designsystem.theme.OsSpacing
 import app.openscanner.core.designsystem.theme.OsTheme
-import app.openscanner.core.designsystem.theme.OpenScannerTheme
 import app.openscanner.core.security.KeystoreSecretVault
 import app.openscanner.core.security.SecretVault
 import app.openscanner.core.ui.OsScreen
@@ -133,13 +133,20 @@ internal fun NotionSetupScreen(vault: SecretVault, onDone: () -> Unit) {
 /** The words for the last check's failure, or null when it did not fail. */
 internal fun notionErrorText(reason: String?): Int? = when (reason) {
     null -> null
+
     NotionReasons.TOKEN_REJECTED -> R.string.os_destinations_notion_error_rejected
+
     NotionReasons.PAGE_NOT_SHARED -> R.string.os_destinations_notion_error_page
+
     ReasonKeys.EGRESS_BLOCKED -> R.string.os_destinations_notion_error_egress
+
     NotionReasons.NETWORK -> R.string.os_destinations_notion_error_network
+
     // Notion answered, but is busy or throttling: the check can simply be made again later.
     NotionReasons.RATE_LIMITED, NotionReasons.UNAVAILABLE -> R.string.os_destinations_notion_error_busy
+
     // Notion answered and refused the check, or answered in a form the app could not read.
     NotionReasons.REFUSED, NotionReasons.BAD_REPLY, NotionReasons.REJECTED -> R.string.os_destinations_notion_error_other
+
     else -> R.string.os_destinations_notion_error_other
 }

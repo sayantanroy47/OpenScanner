@@ -6,8 +6,8 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.ProcessingState
 import com.google.common.truth.Truth.assertThat
-import kotlin.time.Instant
 import org.junit.Test
+import kotlin.time.Instant
 
 /** The rules the "Do more" tools share for when they apply (Milestone R, R.6): Make searchable and Remove password. */
 class DocumentApplicabilityTest {

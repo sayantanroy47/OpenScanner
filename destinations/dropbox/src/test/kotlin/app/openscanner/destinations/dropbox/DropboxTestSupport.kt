@@ -181,7 +181,10 @@ class FakeDropboxServer : AutoCloseable {
                 normal(recorded)
             }
             when (response) {
-                Response.Drop -> exchange.close()
+                Response.Drop -> {
+                    exchange.close()
+                }
+
                 is Response.Http -> {
                     response.headers.forEach { (name, value) -> exchange.responseHeaders.add(name, value) }
                     if (response.body.isEmpty()) {
@@ -211,10 +214,15 @@ class FakeDropboxServer : AutoCloseable {
             )
 
             "/2/files/get_metadata" -> metadata(request)
+
             "/content/2/files/upload" -> upload(request)
+
             "/content/2/files/upload_session/start" -> startSession(request)
+
             "/content/2/files/upload_session/append_v2" -> append(request)
+
             "/content/2/files/upload_session/finish" -> finish(request)
+
             else -> Response.Http(404)
         }
     }

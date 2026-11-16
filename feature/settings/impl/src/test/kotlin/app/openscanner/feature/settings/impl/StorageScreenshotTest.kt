@@ -49,7 +49,11 @@ class StorageScreenshotTest(
                     usage = usage,
                     largest = listOf(
                         DocumentUsage(DocumentId("d1"), "Annual report", StorageBreakdown(originalBytes = 20_000_000L)),
-                        DocumentUsage(DocumentId("d2"), "Holiday photos", StorageBreakdown(originalBytes = 9_000_000L, cacheBytes = 1_000_000L)),
+                        DocumentUsage(
+                            DocumentId("d2"),
+                            "Holiday photos",
+                            StorageBreakdown(originalBytes = 9_000_000L, cacheBytes = 1_000_000L),
+                        ),
                     ),
                 ),
                 onAction = {},

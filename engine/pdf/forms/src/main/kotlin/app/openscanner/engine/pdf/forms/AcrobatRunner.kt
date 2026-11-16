@@ -56,7 +56,11 @@ object AcrobatRunner {
 
     /** True when [script] is in the subset and calls at least one function the app runs. A script that is not is left unrun, and the form says so. */
     fun isSupported(script: String): Boolean =
-        AcrobatScript.parse(script)?.any { it.function in FORMAT_FUNCTIONS || it.function in KEYSTROKE_FUNCTIONS || it.function == CALCULATE_FUNCTION } == true
+        AcrobatScript.parse(script)?.any {
+            it.function in FORMAT_FUNCTIONS || it.function in KEYSTROKE_FUNCTIONS ||
+                it.function == CALCULATE_FUNCTION
+        } ==
+            true
 
     /** The text [value] takes when the script's format call runs on it. */
     fun format(script: String, value: String): ScriptOutcome<String> {
@@ -75,17 +79,35 @@ object AcrobatRunner {
         if (value.isEmpty()) return ScriptOutcome.Ran(true)
         val call = find(script) { it in KEYSTROKE_FUNCTIONS } ?: return ScriptOutcome.Unsupported
         val complete = when (call.function) {
-            "AFNumber_Keystroke" -> AcrobatNumber.parse(value, numberStyle(call)) != null
-            "AFPercent_Keystroke" -> AcrobatNumber.parse(value) != null
-            "AFDate_KeystrokeEx" -> AcrobatDateTime.isComplete(value, call.text(0))
+            "AFNumber_Keystroke" -> {
+                AcrobatNumber.parse(value, numberStyle(call)) != null
+            }
+
+            "AFPercent_Keystroke" -> {
+                AcrobatNumber.parse(value) != null
+            }
+
+            "AFDate_KeystrokeEx" -> {
+                AcrobatDateTime.isComplete(value, call.text(0))
+            }
+
             // An index with no pattern cannot be checked, so it is allowed, as the keystroke rule allows it: refusing a value
             // nobody can complete would leave the field unable to take one.
-            "AFDate_Keystroke" ->
+            "AFDate_Keystroke" -> {
                 AcrobatDateTime.dateFormat(call.int(0, -1))?.let { AcrobatDateTime.isComplete(value, it) } ?: true
-            "AFTime_Keystroke" ->
+            }
+
+            "AFTime_Keystroke" -> {
                 AcrobatDateTime.timeFormat(call.int(0, -1))?.let { AcrobatDateTime.isComplete(value, it) } ?: true
-            "AFSpecial_Keystroke" -> AcrobatSpecial.isComplete(value, call.int(0, -1))
-            else -> false
+            }
+
+            "AFSpecial_Keystroke" -> {
+                AcrobatSpecial.isComplete(value, call.int(0, -1))
+            }
+
+            else -> {
+                false
+            }
         }
         return ScriptOutcome.Ran(complete)
     }
@@ -115,26 +137,43 @@ object AcrobatRunner {
 
     private fun formatWith(call: AcrobatCall, value: String): String = when (call.function) {
         "AFNumber_Format" -> AcrobatNumber.formatText(value, numberStyle(call))
-        "AFPercent_Format" -> AcrobatNumber.formatPercentText(value, call.int(0, 2).coerceIn(0, NumberStyle.MAX_DECIMALS), call.int(1, 0).coerceIn(0, 3))
+
+        "AFPercent_Format" -> AcrobatNumber.formatPercentText(
+            value,
+            call.int(0, 2).coerceIn(0, NumberStyle.MAX_DECIMALS),
+            call.int(1, 0).coerceIn(0, 3),
+        )
+
         "AFDate_FormatEx" -> AcrobatDateTime.formatDate(value, call.text(0))
+
         "AFDate_Format" -> AcrobatDateTime.dateFormat(call.int(0, -1))?.let { AcrobatDateTime.formatDate(value, it) } ?: value
+
         "AFTime_FormatEx" -> AcrobatDateTime.formatTime(value, call.text(0))
+
         "AFTime_Format" -> AcrobatDateTime.timeFormat(call.int(0, -1))?.let { AcrobatDateTime.formatTime(value, it) } ?: value
+
         "AFSpecial_Format" -> AcrobatSpecial.format(value, call.int(0, -1))
+
         else -> value
     }
 
     private fun keystrokeWith(call: AcrobatCall, candidate: String): Boolean = when (call.function) {
         "AFNumber_Keystroke" -> AcrobatNumber.acceptsKeystroke(candidate, numberStyle(call))
+
         "AFPercent_Keystroke" -> AcrobatNumber.acceptsPercentKeystroke(
             candidate,
             call.int(0, 2).coerceIn(0, NumberStyle.MAX_DECIMALS),
             call.int(1, 0).coerceIn(0, 3),
         )
+
         "AFDate_KeystrokeEx" -> AcrobatDateTime.acceptsKeystroke(candidate, call.text(0))
+
         "AFDate_Keystroke" -> AcrobatDateTime.dateFormat(call.int(0, -1))?.let { AcrobatDateTime.acceptsKeystroke(candidate, it) } ?: true
+
         "AFTime_Keystroke" -> AcrobatDateTime.timeFormat(call.int(0, -1))?.let { AcrobatDateTime.acceptsKeystroke(candidate, it) } ?: true
+
         "AFSpecial_Keystroke" -> AcrobatSpecial.acceptsKeystroke(candidate, call.int(0, -1))
+
         else -> true
     }
 }
@@ -151,11 +190,16 @@ object AcrobatCalculation {
         }
         return when (function) {
             "SUM" -> values.fold(BigDecimal.ZERO) { sum, v -> sum.add(v) }
+
             "AVG" -> values.fold(BigDecimal.ZERO) { sum, v -> sum.add(v) }
                 .divide(BigDecimal(values.size), MathContext(MATH_DIGITS, RoundingMode.HALF_UP))
+
             "PRD" -> values.fold(BigDecimal.ONE) { product, v -> product.multiply(v) }
+
             "MIN" -> values.minOrNull() ?: BigDecimal.ZERO
+
             "MAX" -> values.maxOrNull() ?: BigDecimal.ZERO
+
             else -> null
         }
     }

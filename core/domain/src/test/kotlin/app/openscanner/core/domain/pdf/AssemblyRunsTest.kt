@@ -13,7 +13,12 @@ import org.junit.Test
 class AssemblyRunsTest {
     private val other = DocumentId("other")
     private val inserted = mapOf(
-        other to InsertedFile(path = "/library/other.pdf", password = null, info = PdfInfo(0, emptyList(), emptyList(), false, PdfPermissions.ALL)),
+        other to
+            InsertedFile(
+                path = "/library/other.pdf",
+                password = null,
+                info = PdfInfo(0, emptyList(), emptyList(), false, PdfPermissions.ALL),
+            ),
     )
 
     private fun own(index: Int, rotation: Int = 0) = OutputPage(index, rotation)

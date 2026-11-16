@@ -21,9 +21,9 @@ import app.openscanner.engine.imaging.DetectionSource
 import app.openscanner.engine.imaging.ImageImporter
 import app.openscanner.engine.imaging.ImportedImage
 import app.openscanner.engine.pdf.DocumentRasterizer
-import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import app.openscanner.engine.pdf.PageRenderer
 import app.openscanner.engine.pdf.RasterizedPage
+import app.openscanner.engine.pdf.viewer.PdfOpenFailure
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -338,7 +338,18 @@ class ImportJobTest {
             override suspend fun open(source: app.openscanner.engine.pdf.viewer.PdfSource, password: String?) = pdfDocument
         }
         val text = PdfTextIndex(repository, engine, dispatchers)
-        val job = ImportJob(repository, persistence, images, documents, requester, dispatchers, { DeviceTier.T1_STANDARD }, { 0L }, pdfText = text)
+        val job =
+            ImportJob(
+                repository,
+                persistence,
+                images,
+                documents,
+                requester,
+                dispatchers,
+                { DeviceTier.T1_STANDARD },
+                { 0L },
+                pdfText = text,
+            )
         val seen = mutableListOf<Pair<Int, Int>>()
 
         val outcome = job.run(ImportRequest(listOf(pdf("lease.pdf", 3)))) { done, total -> seen += done to total }

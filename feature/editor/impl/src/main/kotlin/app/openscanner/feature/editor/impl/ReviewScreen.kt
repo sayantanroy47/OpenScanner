@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,10 +37,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PageSize as PagerPageSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -63,13 +62,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Path
@@ -134,6 +133,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.min
+import androidx.compose.foundation.pager.PageSize as PagerPageSize
 
 /**
  * The review screen (FR-CAP-004, FR-EDT-001..008), as the darkroom artboard draws it (R.11, R2).
@@ -220,13 +220,20 @@ fun ReviewScreen(
     val back: () -> Unit = {
         when {
             state.cropCheckOpen -> viewModel.onAction(ReviewAction.ShowCropCheck(false))
+
             state.cropChanged -> askKeepCrop = true
+
             state.isCropping -> viewModel.onAction(ReviewAction.CancelCrop)
+
             // Marks not yet applied are said to be lost before they are, because they would go without a word (A8-020).
             state.isErasing && state.eraserStrokes.isNotEmpty() -> discardStrokesOf = ReviewMode.ERASE
+
             state.isErasing -> viewModel.onAction(ReviewAction.CancelErase)
+
             state.isBlurring && state.blurStrokes.isNotEmpty() -> discardStrokesOf = ReviewMode.BLUR
+
             state.isBlurring -> viewModel.onAction(ReviewAction.CancelBlur)
+
             else -> leave()
         }
     }
@@ -326,25 +333,31 @@ fun ReviewScreen(
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     when {
-                        state.isCropping -> OsTextButton(
-                            text = stringResource(R.string.os_feature_editor_impl_done),
-                            color = OsTheme.colors.ink,
-                            onClick = { viewModel.onAction(ReviewAction.CommitCrop) },
-                        )
+                        state.isCropping -> {
+                            OsTextButton(
+                                text = stringResource(R.string.os_feature_editor_impl_done),
+                                color = OsTheme.colors.ink,
+                                onClick = { viewModel.onAction(ReviewAction.CommitCrop) },
+                            )
+                        }
 
-                        state.isErasing -> OsTextButton(
-                            text = stringResource(R.string.os_feature_editor_impl_done),
-                            color = OsTheme.colors.ink,
-                            enabled = state.eraserStrokes.isNotEmpty(),
-                            onClick = { viewModel.onAction(ReviewAction.ApplyErase) },
-                        )
+                        state.isErasing -> {
+                            OsTextButton(
+                                text = stringResource(R.string.os_feature_editor_impl_done),
+                                color = OsTheme.colors.ink,
+                                enabled = state.eraserStrokes.isNotEmpty(),
+                                onClick = { viewModel.onAction(ReviewAction.ApplyErase) },
+                            )
+                        }
 
-                        state.isBlurring -> OsTextButton(
-                            text = stringResource(R.string.os_feature_editor_impl_done),
-                            color = OsTheme.colors.ink,
-                            enabled = state.blurStrokes.isNotEmpty(),
-                            onClick = { viewModel.onAction(ReviewAction.ApplyBlur) },
-                        )
+                        state.isBlurring -> {
+                            OsTextButton(
+                                text = stringResource(R.string.os_feature_editor_impl_done),
+                                color = OsTheme.colors.ink,
+                                enabled = state.blurStrokes.isNotEmpty(),
+                                onClick = { viewModel.onAction(ReviewAction.ApplyBlur) },
+                            )
+                        }
 
                         state.hasPages -> {
                             // Share saves the pages and opens the share at once: Done, Share, the app (FR-UX-003, PRD F1).
@@ -365,7 +378,9 @@ fun ReviewScreen(
                             }
                         }
 
-                        else -> Unit
+                        else -> {
+                            Unit
+                        }
                     }
                 }
             },
@@ -493,7 +508,12 @@ fun ReviewScreen(
         discardStrokesOf?.let { mode ->
             ConfirmSheet(
                 title = stringResource(
-                    if (mode == ReviewMode.ERASE) R.string.os_feature_editor_impl_discard_erase_title else R.string.os_feature_editor_impl_discard_blur_title,
+                    if (mode ==
+                        ReviewMode.ERASE
+                    )
+                        R.string.os_feature_editor_impl_discard_erase_title
+                    else
+                        R.string.os_feature_editor_impl_discard_blur_title,
                 ),
                 consequence = stringResource(R.string.os_feature_editor_impl_discard_strokes_body),
                 confirmLabel = stringResource(R.string.os_feature_editor_impl_discard_strokes_confirm),
@@ -546,9 +566,18 @@ fun ReviewScreen(
         }
 
         when {
-            state.isCropping -> CropToolbar(state = state, onAction = viewModel::onAction)
-            state.isErasing -> EraserToolbar(state = state, onAction = viewModel::onAction)
-            state.isBlurring -> BlurToolbar(state = state, onAction = viewModel::onAction)
+            state.isCropping -> {
+                CropToolbar(state = state, onAction = viewModel::onAction)
+            }
+
+            state.isErasing -> {
+                EraserToolbar(state = state, onAction = viewModel::onAction)
+            }
+
+            state.isBlurring -> {
+                BlurToolbar(state = state, onAction = viewModel::onAction)
+            }
+
             state.hasPages && !state.summaryOpen -> {
                 // The chips and the bar take the few values they show, not the whole state: the state changes on every live
                 // preview tick during a slider drag, and these would otherwise redraw on each one.
@@ -571,7 +600,9 @@ fun ReviewScreen(
                 )
             }
 
-            else -> Unit
+            else -> {
+                Unit
+            }
         }
 
         if (adjustOpen && state.hasPages && !state.isBrushing && !state.isCropping) {

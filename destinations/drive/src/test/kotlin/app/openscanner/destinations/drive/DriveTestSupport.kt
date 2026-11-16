@@ -190,7 +190,10 @@ class FakeDriveServer : AutoCloseable {
                 normal(recorded)
             }
             when (response) {
-                Response.Drop -> exchange.close()
+                Response.Drop -> {
+                    exchange.close()
+                }
+
                 is Response.Http -> {
                     response.headers.forEach { (name, value) -> exchange.responseHeaders.add(name, value) }
                     if (response.body.isEmpty()) {
@@ -218,7 +221,9 @@ class FakeDriveServer : AutoCloseable {
         if (bearer == null || bearer !in validAccessTokens) return json(401, """{"error":{"code":401}}""")
         return when {
             request.path == "/drive/v3/files" && request.method == "GET" -> list(request)
+
             request.path == "/drive/v3/files" && request.method == "POST" -> createFolder(request)
+
             request.path == "/upload/drive/v3/files" && request.method == "POST" &&
                 request.query["uploadType"] == "multipart" -> multipart(request)
 
@@ -226,7 +231,9 @@ class FakeDriveServer : AutoCloseable {
                 request.query["uploadType"] == "resumable" -> startSession(request)
 
             request.path == "/upload/drive/v3/files" && request.method == "PUT" -> chunk(request, keep = null)
+
             request.method == "PATCH" && request.path.startsWith("/upload/drive/v3/files/") -> update(request)
+
             else -> Response.Http(404)
         }
     }
@@ -332,8 +339,13 @@ class FakeDriveServer : AutoCloseable {
                 json(200, fileJson(replaceFile(fileId, metadata, parts[1].second)))
             }
 
-            "resumable" -> startSession(request, target = fileId)
-            else -> Response.Http(400)
+            "resumable" -> {
+                startSession(request, target = fileId)
+            }
+
+            else -> {
+                Response.Http(400)
+            }
         }
     }
 

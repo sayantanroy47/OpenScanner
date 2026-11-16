@@ -114,18 +114,27 @@ class PdfToOfficeViewModel
         fun onAction(action: PdfToOfficeAction) {
             when (action) {
                 is PdfToOfficeAction.Picked -> pick(action.uri)
+
                 // Another format is another file to make: the last one's "Document saved." and its Done button go, or choosing EPUB
                 // after a DOCX showed "saved" for an EPUB that was never written.
                 is PdfToOfficeAction.SetFormat -> state.update {
                     it.copy(format = action.format, phase = if (it.phase == ConvertPhase.Working) it.phase else ConvertPhase.Choosing)
                 }
+
                 is PdfToOfficeAction.SetPages -> setPages(action.text)
+
                 is PdfToOfficeAction.Save -> save(action.output)
+
                 is PdfToOfficeAction.ReviewEdit -> reviewEdit(action.pageIndex, action.text)
+
                 is PdfToOfficeAction.ReviewWrite -> reviewWrite(action.skipChecks)
+
                 PdfToOfficeAction.ReviewCancel -> reviewCancel()
+
                 PdfToOfficeAction.Stop -> stop()
+
                 is PdfToOfficeAction.SetReviewWanted -> setReviewWanted(action.wanted)
+
                 PdfToOfficeAction.Reset -> state.update { it.copy(phase = ConvertPhase.Choosing) }
             }
         }

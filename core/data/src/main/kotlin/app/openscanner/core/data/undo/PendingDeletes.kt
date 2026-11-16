@@ -145,7 +145,7 @@ class PendingDeletes(
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (failure: Exception) {
-            OsLog.w(TAG, "commit of ${kind} failed (${failure::class.simpleName}); kept for the next start")
+            OsLog.w(TAG, "commit of $kind failed (${failure::class.simpleName}); kept for the next start")
         }
     }
 

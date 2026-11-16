@@ -31,6 +31,7 @@ class AppDragExports(
                 sizeBytes = if (document.kind == DocumentKind.PDF) documents.pdfFile(document.id)?.length() else null,
             )
         }
+
         is DragItem.Page -> {
             val document = document(item.documentId) ?: return null
             val picture = pictureOf(item) ?: return null
@@ -49,6 +50,7 @@ class AppDragExports(
                 DragFile(file = java.io.File(artifact.path), mimeType = artifact.mimeType, displayName = artifact.displayName)
             }
         }
+
         is DragItem.Page -> {
             val document = document(item.documentId) ?: return null
             val picture = pictureOf(item) ?: return null

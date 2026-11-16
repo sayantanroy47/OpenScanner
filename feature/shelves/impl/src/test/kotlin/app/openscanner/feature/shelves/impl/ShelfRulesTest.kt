@@ -4,9 +4,9 @@ package app.openscanner.feature.shelves.impl
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.ExpiryState
+import app.openscanner.core.model.KitId
 import app.openscanner.core.model.KitItem
 import app.openscanner.core.model.KitItemId
-import app.openscanner.core.model.KitId
 import app.openscanner.core.model.PersonDocument
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

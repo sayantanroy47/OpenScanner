@@ -18,13 +18,13 @@ import app.openscanner.core.model.TagId
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.ThemeVariant
 import kotlinx.serialization.json.JsonObject
-import org.junit.Rule as JUnitRule
 import org.junit.Test
 import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.junit.Rule as JUnitRule
 
 /**
  * The automation screens in the matrix (R.7): the list loading, empty and with sentences, the sentence builder on a new automation

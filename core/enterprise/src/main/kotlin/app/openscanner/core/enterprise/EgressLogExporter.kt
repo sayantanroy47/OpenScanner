@@ -20,7 +20,6 @@ import java.time.Instant
  *   is the whole record.
  */
 class EgressLogExporter(private val auditLog: EgressAuditLog) {
-
     /**
      * Writes every ledger row to [output] as CSV. The caller owns [output] and closes it.
      *

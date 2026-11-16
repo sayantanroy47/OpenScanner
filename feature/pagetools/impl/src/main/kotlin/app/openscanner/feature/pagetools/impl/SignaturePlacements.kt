@@ -78,8 +78,13 @@ internal object SignaturePlacementRemap {
                     turnedOff++
                 }
 
-                newIndex == null -> removedIds += placement.id
-                newIndex != placement.pageIndex -> moved += placement.copy(pageIndex = newIndex)
+                newIndex == null -> {
+                    removedIds += placement.id
+                }
+
+                newIndex != placement.pageIndex -> {
+                    moved += placement.copy(pageIndex = newIndex)
+                }
             }
         }
         return Result(moved, removedIds, turnedOff)

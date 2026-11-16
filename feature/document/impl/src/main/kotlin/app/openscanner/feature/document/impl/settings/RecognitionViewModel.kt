@@ -3,6 +3,7 @@ package app.openscanner.feature.document.impl.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.undo.PendingDeleteKinds
 import app.openscanner.core.data.undo.PendingDeletes
 import app.openscanner.core.datastore.SettingsStoreFactory
@@ -25,7 +26,6 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
-import app.openscanner.core.common.launchSafely
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -208,7 +208,9 @@ class RecognitionViewModel(
             }
 
             is RecognitionAction.SetMobileData -> {
-                viewModelScope.launchSafely("RecognitionViewModel.mobileData") { privacy.update { it.copy(downloadOnMobileData = action.allowed) } }
+                viewModelScope.launchSafely("RecognitionViewModel.mobileData") {
+                    privacy.update { it.copy(downloadOnMobileData = action.allowed) }
+                }
             }
 
             RecognitionAction.DismissSideloadResult -> {

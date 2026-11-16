@@ -248,8 +248,14 @@ object HeuristicLayoutEngine : LayoutEngine {
                 }
                 LayoutBlock(BlockKind.HEADING, run, level = level)
             }
-            startsItem(run.first().text) -> LayoutBlock(BlockKind.LIST_ITEM, run)
-            else -> LayoutBlock(BlockKind.PARAGRAPH, run)
+
+            startsItem(run.first().text) -> {
+                LayoutBlock(BlockKind.LIST_ITEM, run)
+            }
+
+            else -> {
+                LayoutBlock(BlockKind.PARAGRAPH, run)
+            }
         }
     }
 

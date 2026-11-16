@@ -5,10 +5,10 @@ import android.content.Context
 import android.content.Intent
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.feature.sendto.api.DestinationConnection
 import app.openscanner.feature.sendto.api.UploadDestination
 import app.openscanner.feature.sendto.api.UploadRequest
 import app.openscanner.feature.sendto.api.UploadResult
-import app.openscanner.feature.sendto.api.DestinationConnection
 
 /**
  * What Google Docs and Google Sheets share (FR-SND-014): the Drive sign-in, and the upload of a body the destination makes from

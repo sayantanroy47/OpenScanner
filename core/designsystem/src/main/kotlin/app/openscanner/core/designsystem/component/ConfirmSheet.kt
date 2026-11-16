@@ -116,7 +116,9 @@ fun ConfirmDeleteForeverSheet(
             pageCount,
             pageCount,
         )
+
         consequence != null -> consequence
+
         else -> ""
     }
     ConfirmSheet(

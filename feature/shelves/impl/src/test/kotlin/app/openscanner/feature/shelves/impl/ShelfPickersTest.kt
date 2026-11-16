@@ -4,8 +4,8 @@ package app.openscanner.feature.shelves.impl
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import com.google.common.truth.Truth.assertThat
-import kotlin.time.Instant
 import org.junit.Test
+import kotlin.time.Instant
 
 /** The document pickers' search and order (A9c-019), and the accent-blind matching behind them. */
 class ShelfPickersTest {

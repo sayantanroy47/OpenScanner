@@ -108,8 +108,13 @@ class EpubBook private constructor(
                         }
                     }
 
-                    "itemref" -> parser.getAttributeValue(null, "idref")?.let { spine += it }
-                    else -> Unit
+                    "itemref" -> {
+                        parser.getAttributeValue(null, "idref")?.let { spine += it }
+                    }
+
+                    else -> {
+                        Unit
+                    }
                 }
             }
             val base = packagePath.substringBeforeLast('/', "")
@@ -146,7 +151,9 @@ class EpubBook private constructor(
                         tocId = parser.getAttributeValue(null, "toc")
                     }
 
-                    else -> Unit
+                    else -> {
+                        Unit
+                    }
                 }
             }
             val base = packagePath.substringBeforeLast('/', "")
@@ -185,20 +192,25 @@ class EpubBook private constructor(
                             if (inToc) lists++
                         }
 
-                        "a" -> if (inToc && link == null) {
-                            val href = parser.getAttributeValue(null, "href")
-                            if (href != null) {
-                                link = StringBuilder()
-                                linkHref = href
-                                linkDepth = (lists - 1).coerceAtLeast(0)
+                        "a" -> {
+                            if (inToc && link == null) {
+                                val href = parser.getAttributeValue(null, "href")
+                                if (href != null) {
+                                    link = StringBuilder()
+                                    linkHref = href
+                                    linkDepth = (lists - 1).coerceAtLeast(0)
+                                }
                             }
                         }
                     }
 
                     XmlPullParser.TEXT -> link?.append(parser.text)
+
                     XmlPullParser.END_TAG -> when (localName(parser.name)) {
                         "nav" -> inToc = false
+
                         "ol", "ul" -> if (inToc) lists--
+
                         "a" -> link?.let {
                             points += RawNavPoint(normaliseTitle(it.toString()), linkHref, linkDepth)
                             link = null
@@ -230,20 +242,25 @@ class EpubBook private constructor(
                             label = StringBuilder()
                         }
 
-                        "content" -> parser.getAttributeValue(null, "src")?.let { src ->
-                            // The label came before the content, so the point takes the title the label gave.
-                            points += RawNavPoint(title, src, depth.coerceAtLeast(0))
+                        "content" -> {
+                            parser.getAttributeValue(null, "src")?.let { src ->
+                                // The label came before the content, so the point takes the title the label gave.
+                                points += RawNavPoint(title, src, depth.coerceAtLeast(0))
+                            }
                         }
                     }
 
                     XmlPullParser.TEXT -> label?.append(parser.text)
+
                     XmlPullParser.END_TAG -> when (localName(parser.name)) {
                         "navLabel" -> {
                             label?.let { title = normaliseTitle(it.toString()) }
                             label = null
                         }
 
-                        "navPoint" -> depth--
+                        "navPoint" -> {
+                            depth--
+                        }
                     }
                 }
                 event = parser.next()

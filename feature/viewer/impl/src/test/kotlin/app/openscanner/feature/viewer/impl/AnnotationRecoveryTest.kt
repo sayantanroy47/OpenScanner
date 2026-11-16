@@ -120,7 +120,14 @@ class AnnotationRecoveryTest {
 
     @Test
     fun kept_parts_of_annotations_without_an_object_number_are_not_kept() {
-        val unnumbered = PdfAnnotation(id = 0, page = 0, kind = AnnotationKind.STAMP, rect = PdfRect(0f, 0f, 1f, 1f), image = PdfImage(byteArrayOf(1), 1f))
+        val unnumbered =
+            PdfAnnotation(
+                id = 0,
+                page = 0,
+                kind = AnnotationKind.STAMP,
+                rect = PdfRect(0f, 0f, 1f, 1f),
+                image = PdfImage(byteArrayOf(1), 1f),
+            )
 
         assertThat(KeptParts.of(listOf(unnumbered)).images).isEmpty()
     }

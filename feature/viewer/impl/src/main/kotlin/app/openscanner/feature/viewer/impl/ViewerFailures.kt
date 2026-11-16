@@ -41,6 +41,7 @@ fun remedyOf(failure: ViewerFailure, library: Boolean, canOpenElsewhere: Boolean
         fix = FailureWay.ENTER_PASSWORD,
         otherWay = if (canOpenElsewhere) FailureWay.OTHER_APP else FailureWay.BACK,
     )
+
     ViewerFailure.NOT_FOUND,
     ViewerFailure.UNREADABLE,
     ViewerFailure.NO_PAGES,
@@ -50,6 +51,7 @@ fun remedyOf(failure: ViewerFailure, library: Boolean, canOpenElsewhere: Boolean
         canOpenElsewhere && failure != ViewerFailure.NOT_FOUND -> FailureRemedy(fix = FailureWay.OTHER_APP, otherWay = FailureWay.BACK)
         else -> FailureRemedy(fix = FailureWay.BACK, otherWay = null)
     }
+
     // The other app's permission has gone: only that app can grant it again, so the way back is the fix.
     ViewerFailure.NO_ACCESS -> FailureRemedy(fix = FailureWay.BACK, otherWay = null)
 }

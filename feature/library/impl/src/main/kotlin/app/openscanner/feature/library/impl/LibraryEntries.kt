@@ -15,7 +15,6 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
-import app.openscanner.core.navigation.RecipesRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.ExternalViewerRoute
 import app.openscanner.core.navigation.ImportRoute
@@ -25,6 +24,7 @@ import app.openscanner.core.navigation.LibraryRoute
 import app.openscanner.core.navigation.NavScoped
 import app.openscanner.core.navigation.PdfMergeRoute
 import app.openscanner.core.navigation.PersonRoute
+import app.openscanner.core.navigation.RecipesRoute
 import app.openscanner.core.navigation.SearchRoute
 import app.openscanner.core.navigation.ShareRoute
 import app.openscanner.core.navigation.ShelfRoute

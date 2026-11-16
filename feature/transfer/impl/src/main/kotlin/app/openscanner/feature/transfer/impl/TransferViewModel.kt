@@ -196,7 +196,9 @@ class TransferViewModel(
 
     fun onAction(action: TransferAction) {
         when (action) {
-            is TransferAction.Search -> query.value = action.query
+            is TransferAction.Search -> {
+                query.value = action.query
+            }
 
             is TransferAction.Toggle -> {
                 if (controller.isActive) return
@@ -209,13 +211,21 @@ class TransferViewModel(
                 controller.start(wifi.value, chosenInOrder())
             }
 
-            TransferAction.Stop -> controller.stop()
+            TransferAction.Stop -> {
+                controller.stop()
+            }
 
-            TransferAction.Share -> share()
+            TransferAction.Share -> {
+                share()
+            }
 
-            TransferAction.ShareOpened -> share.value = share.value.copy(files = null, openFailed = false)
+            TransferAction.ShareOpened -> {
+                share.value = share.value.copy(files = null, openFailed = false)
+            }
 
-            TransferAction.ShareNotOpened -> share.value = share.value.copy(files = null, openFailed = true)
+            TransferAction.ShareNotOpened -> {
+                share.value = share.value.copy(files = null, openFailed = true)
+            }
 
             TransferAction.Dismiss -> {
                 controller.dismiss()

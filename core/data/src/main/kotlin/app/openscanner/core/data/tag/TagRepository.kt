@@ -78,7 +78,10 @@ class TagRepository(
         if (tags.byId(id.value) == null) return@withContext OsResult.failure(OsError.NotFound)
         val clash = named(clean, except = id.value)
         if (clash != null) return@withContext OsResult.failure(OsError.Failed("error_tag_exists"))
-        writeResult("error_tag_rename") { tags.rename(id.value, clean, NameSortKey.of(clean)); Unit }
+        writeResult("error_tag_rename") {
+            tags.rename(id.value, clean, NameSortKey.of(clean))
+            Unit
+        }
     }
 
     /**

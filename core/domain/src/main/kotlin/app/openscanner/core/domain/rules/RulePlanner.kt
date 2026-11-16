@@ -137,25 +137,32 @@ object RulePlanner {
     }
 
     fun plan(action: RuleAction, facts: DocumentFacts, context: PlanContext): PlannedStep = when (action) {
-        is RuleAction.MoveToFolder -> when {
-            action.folder != null && action.folder !in context.folders -> PlannedStep.Skipped(action, SkipReason.FOLDER_MISSING)
-            action.folder == facts.folder -> PlannedStep.Unchanged(action)
-            else -> PlannedStep.Move(facts.folder, action.folder)
+        is RuleAction.MoveToFolder -> {
+            when {
+                action.folder != null && action.folder !in context.folders -> PlannedStep.Skipped(action, SkipReason.FOLDER_MISSING)
+                action.folder == facts.folder -> PlannedStep.Unchanged(action)
+                else -> PlannedStep.Move(facts.folder, action.folder)
+            }
         }
 
-        is RuleAction.Rename -> when {
-            facts.titleLocked -> PlannedStep.Skipped(action, SkipReason.TITLE_LOCKED)
-            else -> {
-                val name = NamingTemplate.render(
-                    template = action.template,
-                    facts = namingFacts(facts),
-                    locale = context.locale,
-                    takenTitles = context.takenTitles,
-                )
-                when {
-                    name == null -> PlannedStep.Skipped(action, SkipReason.NAME_EMPTY)
-                    name == facts.title -> PlannedStep.Unchanged(action)
-                    else -> PlannedStep.Rename(facts.title, name)
+        is RuleAction.Rename -> {
+            when {
+                facts.titleLocked -> {
+                    PlannedStep.Skipped(action, SkipReason.TITLE_LOCKED)
+                }
+
+                else -> {
+                    val name = NamingTemplate.render(
+                        template = action.template,
+                        facts = namingFacts(facts),
+                        locale = context.locale,
+                        takenTitles = context.takenTitles,
+                    )
+                    when {
+                        name == null -> PlannedStep.Skipped(action, SkipReason.NAME_EMPTY)
+                        name == facts.title -> PlannedStep.Unchanged(action)
+                        else -> PlannedStep.Rename(facts.title, name)
+                    }
                 }
             }
         }
@@ -172,19 +179,25 @@ object RulePlanner {
             if (present.isEmpty()) PlannedStep.Unchanged(action) else PlannedStep.RemoveTags(present)
         }
 
-        is RuleAction.SetColor -> when (action.color) {
-            facts.color -> PlannedStep.Unchanged(action)
-            else -> PlannedStep.SetColor(facts.color, action.color)
+        is RuleAction.SetColor -> {
+            when (action.color) {
+                facts.color -> PlannedStep.Unchanged(action)
+                else -> PlannedStep.SetColor(facts.color, action.color)
+            }
         }
 
-        is RuleAction.SetPinned -> when (action.pinned) {
-            facts.pinned -> PlannedStep.Unchanged(action)
-            else -> PlannedStep.SetPinned(facts.pinned, action.pinned)
+        is RuleAction.SetPinned -> {
+            when (action.pinned) {
+                facts.pinned -> PlannedStep.Unchanged(action)
+                else -> PlannedStep.SetPinned(facts.pinned, action.pinned)
+            }
         }
 
-        is RuleAction.SendTo -> when (action.destinationId) {
-            in context.destinations -> PlannedStep.Send(action.destinationId)
-            else -> PlannedStep.Skipped(action, SkipReason.DESTINATION_UNAVAILABLE)
+        is RuleAction.SendTo -> {
+            when (action.destinationId) {
+                in context.destinations -> PlannedStep.Send(action.destinationId)
+                else -> PlannedStep.Skipped(action, SkipReason.DESTINATION_UNAVAILABLE)
+            }
         }
     }
 

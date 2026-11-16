@@ -98,6 +98,7 @@ class ViewerLayout private constructor(
                 x = frame.centreX - viewportWidth / 2f,
                 y = frame.top + frame.height * fraction.coerceIn(0f, 1f),
             )
+
             PdfViewMode.SINGLE_PAGE -> Scroll(
                 x = frame.centreX - viewportWidth / 2f,
                 y = frame.centreY - viewportHeight / 2f,

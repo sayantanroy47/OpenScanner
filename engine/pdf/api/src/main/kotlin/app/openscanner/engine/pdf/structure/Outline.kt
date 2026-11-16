@@ -94,7 +94,8 @@ object Outline {
         if (index !in entries.indices) return entries
         val sibling = previousSibling(entries, index) ?: return entries
         val end = subtreeEnd(entries, index)
-        return entries.subList(0, sibling) + entries.subList(index, end) + entries.subList(sibling, index) + entries.subList(end, entries.size)
+        return entries.subList(0, sibling) + entries.subList(index, end) + entries.subList(sibling, index) +
+            entries.subList(end, entries.size)
     }
 
     /** Moves the bookmark at [index] and its subtree below its next sibling. Refused when there is none. */
@@ -103,7 +104,8 @@ object Outline {
         val end = subtreeEnd(entries, index)
         if (end >= entries.size || entries[end].depth != entries[index].depth) return entries
         val nextEnd = subtreeEnd(entries, end)
-        return entries.subList(0, index) + entries.subList(end, nextEnd) + entries.subList(index, end) + entries.subList(nextEnd, entries.size)
+        return entries.subList(0, index) + entries.subList(end, nextEnd) + entries.subList(index, end) +
+            entries.subList(nextEnd, entries.size)
     }
 
     /**

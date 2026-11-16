@@ -126,7 +126,9 @@ class WorkbenchPlannerTest {
             WorkbenchPlanner.plan(job(page(a, 0), page(b, 0), page(a, 1), page(b, 1))),
         )
 
-        assertThat(runs.map { it.path }).containsExactly("/files/doc-a.pdf", "/files/doc-b.pdf", "/files/doc-a.pdf", "/files/doc-b.pdf").inOrder()
+        assertThat(runs.map { it.path })
+            .containsExactly("/files/doc-a.pdf", "/files/doc-b.pdf", "/files/doc-a.pdf", "/files/doc-b.pdf")
+            .inOrder()
         assertThat(runs.map { it.pages.single().index }).containsExactly(0, 0, 1, 1).inOrder()
     }
 
@@ -312,7 +314,9 @@ class WorkbenchPlannerTest {
     @Test
     fun `n-up puts two pages side by side on a sheet the size of the first page`() {
         val plan = composition(
-            WorkbenchPlanner.plan(job(page(a, 0), page(a, 1), page(a, 2), layout = WorkbenchLayout.NUp(2, 1, marginPt = 0f, gutterPt = 0f))),
+            WorkbenchPlanner.plan(
+                job(page(a, 0), page(a, 1), page(a, 2), layout = WorkbenchLayout.NUp(2, 1, marginPt = 0f, gutterPt = 0f)),
+            ),
         )
 
         assertThat(plan.pages).hasSize(2)
@@ -359,7 +363,8 @@ class WorkbenchPlannerTest {
         val pages = (0 until 5).map { page(a, it) }
 
         // The default sources have four pages, so this five-page booklet needs a five-page file to take its pages from.
-        val plan = composition(WorkbenchPlanner.plan(job(*pages.toTypedArray(), sources = listOf(file(a, 5)), layout = WorkbenchLayout.Booklet())))
+        val plan =
+            composition(WorkbenchPlanner.plan(job(*pages.toTypedArray(), sources = listOf(file(a, 5)), layout = WorkbenchLayout.Booklet())))
 
         assertThat(plan.pages).hasSize(4)
         assertThat(plan.pages[0].pieces).containsExactly(0).inOrder()
@@ -452,7 +457,8 @@ class WorkbenchPlannerTest {
 
     @Test
     fun `a text watermark is one mark in the middle of the page, behind the content when asked to be`() {
-        val stamps = StampPlan(watermark = WatermarkMark(text = "DRAFT", image = null, rotationDegrees = 0f, tiled = false, overContent = false))
+        val stamps =
+            StampPlan(watermark = WatermarkMark(text = "DRAFT", image = null, rotationDegrees = 0f, tiled = false, overContent = false))
 
         val plan = WorkbenchPlanner.plan(job(page(a, 0), stamps = stamps))
         val content = contentOf(plan, 0)
@@ -517,7 +523,8 @@ class WorkbenchPlannerTest {
 
     @Test
     fun `a page with no watermark names no opacity`() {
-        assertThat(composition(WorkbenchPlanner.plan(job(page(a, 0), stamps = StampPlan(lines = listOf(StampLine("x", StampAnchor.TOP_LEFT)))))).pages[0].alphas)
+        val stamped = WorkbenchPlanner.plan(job(page(a, 0), stamps = StampPlan(lines = listOf(StampLine("x", StampAnchor.TOP_LEFT)))))
+        assertThat(composition(stamped).pages[0].alphas)
             .isEmpty()
     }
 

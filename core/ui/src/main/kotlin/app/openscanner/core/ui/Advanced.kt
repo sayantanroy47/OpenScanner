@@ -98,9 +98,12 @@ fun advancedSummaryText(names: List<String>): String? {
     val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
     return when (val summary = remember(names, locale) { AdvancedSummary.of(names, locale) }) {
         AdvancedSummary.Empty -> null
+
         is AdvancedSummary.Names -> when (summary.names.size) {
             1 -> summary.names[0]
+
             2 -> stringResource(R.string.os_core_ui_advanced_summary_two, summary.names[0], summary.names[1])
+
             else -> stringResource(
                 R.string.os_core_ui_advanced_summary_three,
                 summary.names[0],
@@ -108,6 +111,7 @@ fun advancedSummaryText(names: List<String>): String? {
                 summary.names[2],
             )
         }
+
         is AdvancedSummary.NamesAndMore -> pluralStringResource(
             R.plurals.os_core_ui_advanced_summary_more,
             summary.more,

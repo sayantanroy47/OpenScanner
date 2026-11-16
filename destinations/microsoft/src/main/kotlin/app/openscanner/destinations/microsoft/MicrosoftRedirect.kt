@@ -24,7 +24,9 @@ internal object MicrosoftRedirect {
         val state = query["state"]
         // Any installed app can fire this scheme at the activity. Only a redirect that carries the state this app sent is the browser's
         // answer, so a stray one cannot abort the sign-in or replace its code.
-        if (state == null || !java.security.MessageDigest.isEqual(state.toByteArray(Charsets.UTF_8), pendingState.toByteArray(Charsets.UTF_8))) {
+        if (state == null ||
+            !java.security.MessageDigest.isEqual(state.toByteArray(Charsets.UTF_8), pendingState.toByteArray(Charsets.UTF_8))
+        ) {
             return false
         }
         return when {
@@ -39,7 +41,9 @@ internal object MicrosoftRedirect {
                 true
             }
 
-            else -> false
+            else -> {
+                false
+            }
         }
     }
 }

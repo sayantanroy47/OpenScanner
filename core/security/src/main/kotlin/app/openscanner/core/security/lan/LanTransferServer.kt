@@ -521,7 +521,9 @@ class LanTransferServer internal constructor(
                 Outcome(null)
             }
 
-            request.method == "POST" && request.path == LOGIN_PATH -> login(request, out, host)
+            request.method == "POST" && request.path == LOGIN_PATH -> {
+                login(request, out, host)
+            }
 
             request.method == "GET" && request.path.startsWith(FILES_PREFIX) -> {
                 if (!signedIn) {

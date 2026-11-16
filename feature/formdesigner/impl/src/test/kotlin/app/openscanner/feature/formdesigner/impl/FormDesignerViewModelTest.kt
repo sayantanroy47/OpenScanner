@@ -3,11 +3,11 @@ package app.openscanner.feature.formdesigner.impl
 
 import app.openscanner.core.domain.pdf.FormDesignOpenResult
 import app.openscanner.core.model.DocumentId
+import app.openscanner.engine.pdf.form.DrawnBoxKind
 import app.openscanner.engine.pdf.form.FormDesignKind
 import app.openscanner.engine.pdf.form.FormFieldOption
 import app.openscanner.engine.pdf.form.FormFieldType
 import app.openscanner.engine.pdf.form.PdfDrawnBox
-import app.openscanner.engine.pdf.form.DrawnBoxKind
 import app.openscanner.engine.pdf.forms.FdfFormat
 import app.openscanner.engine.pdf.forms.FormDataEntry
 import app.openscanner.engine.pdf.forms.FormDesignProblem
@@ -84,7 +84,8 @@ class FormDesignerViewModelTest {
 
     @Test
     fun `an encrypted document asks for its password, and opens with the right one`() {
-        api.answer = { password -> if (password == "open") FormDesignOpenResult.Opened(api.session) else FormDesignOpenResult.PasswordRequired }
+        api.answer =
+            { password -> if (password == "open") FormDesignOpenResult.Opened(api.session) else FormDesignOpenResult.PasswordRequired }
         val model = model()
         assertThat(model.state.value.status).isEqualTo(DesignerStatus.PASSWORD_REQUIRED)
         model.onAction(FormDesignerAction.Unlock("open"))
@@ -94,7 +95,8 @@ class FormDesignerViewModelTest {
 
     @Test
     fun `a wrong password is said so, and the document stays closed`() {
-        api.answer = { password -> if (password == "open") FormDesignOpenResult.Opened(api.session) else FormDesignOpenResult.WrongPassword }
+        api.answer =
+            { password -> if (password == "open") FormDesignOpenResult.Opened(api.session) else FormDesignOpenResult.WrongPassword }
         val model = model()
         model.onAction(FormDesignerAction.Unlock("nope"))
         assertThat(model.state.value.status).isEqualTo(DesignerStatus.WRONG_PASSWORD)
@@ -297,7 +299,8 @@ class FormDesignerViewModelTest {
 
     @Test
     fun `discard closes the document and reopens it with the same password, dropping the changes`() {
-        api.answer = { password -> if (password == "open") FormDesignOpenResult.Opened(api.session) else FormDesignOpenResult.PasswordRequired }
+        api.answer =
+            { password -> if (password == "open") FormDesignOpenResult.Opened(api.session) else FormDesignOpenResult.PasswordRequired }
         val model = model()
         model.onAction(FormDesignerAction.Unlock("open"))
         model.onAction(FormDesignerAction.SelectTool(DesignTool.TEXT))

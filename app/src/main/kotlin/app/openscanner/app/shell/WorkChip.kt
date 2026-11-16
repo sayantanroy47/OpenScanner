@@ -399,16 +399,20 @@ private fun actionLabel(action: WorkAction): Int = when (action) {
 @Composable
 private fun stateLine(item: WorkItem): String = when (val state = item.state) {
     WorkState.Queued -> stringResource(R.string.os_app_work_state_queued)
+
     WorkState.Running -> item.progress?.let { progress ->
         stringResource(R.string.os_app_work_state_progress, progress.done, progress.total)
     } ?: stringResource(R.string.os_app_work_state_running)
+
     // Reading text that waits for the charger is the catching up on older pages, which the person can change; it says so (D3-015).
     is WorkState.Waiting -> if (item.kind == WorkKind.READING_TEXT && state.reason == WaitReason.CHARGING) {
         stringResource(R.string.os_app_work_state_charging_reading)
     } else {
         stringResource(waitLabel(state.reason))
     }
+
     is WorkState.Failed -> stringResource(failLabel(state.reason))
+
     is WorkState.Done -> stringResource(R.string.os_app_work_state_done)
 }
 

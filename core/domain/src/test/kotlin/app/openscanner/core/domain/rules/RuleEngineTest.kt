@@ -229,7 +229,13 @@ class RuleEngineTest {
     @Test
     fun `an unsure match is held, and applying the held entry runs its actions`() = runTest {
         docs.docs[d1] = Facts.doc(typeConfidence = 0.5f)
-        save(rule("unsure", condition = RuleCondition.DocumentTypeIs(DocumentType.RECEIPT, 0.8f), actions = listOf(RuleAction.AddTags(listOf(TAX)))))
+        save(
+            rule(
+                "unsure",
+                condition = RuleCondition.DocumentTypeIs(DocumentType.RECEIPT, 0.8f),
+                actions = listOf(RuleAction.AddTags(listOf(TAX))),
+            ),
+        )
 
         val held = engine.documentFinished(d1).single()
         assertThat(held.status).isEqualTo(RuleLogStatus.HELD)
@@ -246,7 +252,13 @@ class RuleEngineTest {
     @Test
     fun `dismissing a held entry runs nothing, and it cannot be applied afterwards`() = runTest {
         docs.docs[d1] = Facts.doc(typeConfidence = 0.5f)
-        save(rule("unsure", condition = RuleCondition.DocumentTypeIs(DocumentType.RECEIPT, 0.8f), actions = listOf(RuleAction.AddTags(listOf(TAX)))))
+        save(
+            rule(
+                "unsure",
+                condition = RuleCondition.DocumentTypeIs(DocumentType.RECEIPT, 0.8f),
+                actions = listOf(RuleAction.AddTags(listOf(TAX))),
+            ),
+        )
         val held = engine.documentFinished(d1).single()
 
         assertThat(engine.dismissHeld(held.entryId)).isTrue()
@@ -259,7 +271,13 @@ class RuleEngineTest {
     @Test
     fun `a held entry whose send dies part way stays pending, and applying it again does not send`() = runTest {
         docs.docs[d1] = Facts.doc(typeConfidence = 0.5f)
-        save(rule("unsure", condition = RuleCondition.DocumentTypeIs(DocumentType.RECEIPT, 0.8f), actions = listOf(RuleAction.SendTo("drive"))))
+        save(
+            rule(
+                "unsure",
+                condition = RuleCondition.DocumentTypeIs(DocumentType.RECEIPT, 0.8f),
+                actions = listOf(RuleAction.SendTo("drive")),
+            ),
+        )
         val held = engine.documentFinished(d1).single()
         var failOnce = true
         val flaky = object : RuleSender {
@@ -285,7 +303,14 @@ class RuleEngineTest {
     @Test
     fun `an unsure match with holding switched off is left alone and logged nowhere`() = runTest {
         docs.docs[d1] = Facts.doc(typeConfidence = 0.5f)
-        save(rule("unsure", hold = false, condition = RuleCondition.DocumentTypeIs(DocumentType.RECEIPT, 0.8f), actions = listOf(RuleAction.AddTags(listOf(TAX)))))
+        save(
+            rule(
+                "unsure",
+                hold = false,
+                condition = RuleCondition.DocumentTypeIs(DocumentType.RECEIPT, 0.8f),
+                actions = listOf(RuleAction.AddTags(listOf(TAX))),
+            ),
+        )
 
         assertThat(engine.documentFinished(d1)).isEmpty()
         assertThat(store.entriesSnapshot).isEmpty()
@@ -336,7 +361,11 @@ class RuleEngineTest {
         save(
             rule(
                 "filer",
-                actions = listOf(RuleAction.Rename("Receipt {issuer} {date:yyyy-MM-dd}"), RuleAction.MoveToFolder(EXPENSES), RuleAction.AddTags(listOf(TAX))),
+                actions = listOf(
+                    RuleAction.Rename("Receipt {issuer} {date:yyyy-MM-dd}"),
+                    RuleAction.MoveToFolder(EXPENSES),
+                    RuleAction.AddTags(listOf(TAX)),
+                ),
             ),
         )
         val run = engine.documentFinished(d1).single()
@@ -553,7 +582,14 @@ class RuleEngineTest {
 
     @Test
     fun `a disabled scheduled rule never runs`() = runTest {
-        save(rule("monthly", enabled = false, trigger = RuleTrigger.Scheduled(Cadence.DAILY), actions = listOf(RuleAction.AddTags(listOf(TAX)))))
+        save(
+            rule(
+                "monthly",
+                enabled = false,
+                trigger = RuleTrigger.Scheduled(Cadence.DAILY),
+                actions = listOf(RuleAction.AddTags(listOf(TAX))),
+            ),
+        )
 
         assertThat(engine.runScheduled()).isEqualTo(0)
         assertThat(docs.facts(d1)!!.tags).isEmpty()
@@ -580,7 +616,11 @@ class RuleEngineTest {
     fun `a dry run of an unsure match says it would be held for review`() = runTest {
         docs.docs[d1] = Facts.doc(typeConfidence = 0.5f)
         val report = engine.dryRun(
-            rule("unsure", condition = RuleCondition.DocumentTypeIs(DocumentType.RECEIPT, 0.8f), actions = listOf(RuleAction.AddTags(listOf(TAX)))),
+            rule(
+                "unsure",
+                condition = RuleCondition.DocumentTypeIs(DocumentType.RECEIPT, 0.8f),
+                actions = listOf(RuleAction.AddTags(listOf(TAX))),
+            ),
             listOf(d1),
         )
 
@@ -612,7 +652,8 @@ class RuleEngineTest {
     fun `a dry run with a send to a destination that is off shows it would be skipped`() = runTest {
         val report = engine.dryRun(rule("sender", actions = listOf(RuleAction.SendTo("email"))), listOf(d1))
 
-        assertThat(report.lines.single().steps.single()).isEqualTo(PlannedStep.Skipped(RuleAction.SendTo("email"), SkipReason.DESTINATION_UNAVAILABLE))
+        assertThat(report.lines.single().steps.single())
+            .isEqualTo(PlannedStep.Skipped(RuleAction.SendTo("email"), SkipReason.DESTINATION_UNAVAILABLE))
     }
 
     /** A sender whose every send throws, as a queue that is down would. */

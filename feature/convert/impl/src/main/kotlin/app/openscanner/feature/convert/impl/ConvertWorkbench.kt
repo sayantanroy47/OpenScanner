@@ -71,13 +71,16 @@ internal fun convertJob(
     onStop: (() -> Unit)? = null,
 ): WorkbenchJob = when (phase) {
     ConvertPhase.Choosing, ConvertPhase.Cancelled -> WorkbenchJob.Ready
+
     ConvertPhase.Working -> WorkbenchJob.Working(title = workingTitle, fraction = fraction, count = count, onStop = onStop)
+
     ConvertPhase.Done -> WorkbenchJob.Done(
         title = doneTitle,
         whereItWent = doneWhere,
         nextStep = nextLabel,
         onNextStep = onNext,
     )
+
     is ConvertPhase.Failed -> WorkbenchJob.Failed(
         reason = stringResource(phase.failure.messageRes()),
         onTryAgain = onTryAgain,

@@ -40,10 +40,12 @@ class MessengerPdfWorkerLink private constructor(
     /** Ids for the closes this link sends on its own, negative so they never meet the connection's (which count up from 1). */
     private val orphanCloseIds = AtomicInteger(Int.MIN_VALUE)
     private val connected = CompletableDeferred<Messenger>()
-    private val replyTo: Messenger = Messenger(Handler(PdfWireReplies.looper) { message ->
-        deliver(message.what, message.arg1, message)
-        true
-    })
+    private val replyTo: Messenger = Messenger(
+        Handler(PdfWireReplies.looper) { message ->
+            deliver(message.what, message.arg1, message)
+            true
+        },
+    )
 
     private val deathRecipient = IBinder.DeathRecipient { markDead() }
 
@@ -83,6 +85,7 @@ class MessengerPdfWorkerLink private constructor(
                 // The file could not be read by the app, so the worker never sees it.
                 return PdfWorkerReply.Failed(PdfWorkerFailure.UNREADABLE, "The file cannot be read")
             }
+
             else -> null
         }
         val waiting = CompletableDeferred<PdfWorkerReply>()

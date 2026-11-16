@@ -7,8 +7,8 @@ import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.SourceMode
 import app.openscanner.core.navigation.WarrantyRoute
 import com.google.common.truth.Truth.assertThat
-import kotlin.time.Instant
 import org.junit.Test
+import kotlin.time.Instant
 
 /** R.6 gap, R.14c: "Keep for a warranty" is offered on a receipt, and opens a new warranty with that document as its receipt. */
 class KeepForWarrantyDocumentActionTest {

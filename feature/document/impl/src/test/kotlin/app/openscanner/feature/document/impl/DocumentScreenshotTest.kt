@@ -7,7 +7,6 @@ import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Ids
-import app.openscanner.core.testing.trashOver
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.core.testing.SCREENSHOT_NOW
@@ -15,6 +14,7 @@ import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.core.testing.TestViewModelFactory
 import app.openscanner.core.testing.ThemeVariant
+import app.openscanner.core.testing.trashOver
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule

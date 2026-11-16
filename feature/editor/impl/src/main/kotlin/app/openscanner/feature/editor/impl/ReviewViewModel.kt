@@ -18,8 +18,8 @@ import app.openscanner.core.domain.document.UndoToken
 import app.openscanner.core.domain.filter.FilterSpec
 import app.openscanner.core.domain.imaging.FilterSwatches
 import app.openscanner.core.domain.imaging.PageRenderer
-import app.openscanner.core.domain.imaging.StraightenedCache
 import app.openscanner.core.domain.imaging.StillPageDetector
+import app.openscanner.core.domain.imaging.StraightenedCache
 import app.openscanner.core.domain.imaging.detect
 import app.openscanner.core.domain.ops.BlurMode
 import app.openscanner.core.domain.ops.BlurOp
@@ -37,20 +37,20 @@ import app.openscanner.core.domain.ops.OpSchema
 import app.openscanner.core.domain.quality.PageQualities
 import app.openscanner.core.model.Adjustments
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
-import app.openscanner.core.model.FilterRef
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
 import app.openscanner.core.model.PageSize
 import app.openscanner.core.model.Point
 import app.openscanner.core.model.Quad
 import app.openscanner.core.model.Recipe
-import app.openscanner.core.ui.crop.CropEditor
 import app.openscanner.core.model.RecipeOp
 import app.openscanner.core.model.RecipeOpIds
 import app.openscanner.core.model.RotationSource
 import app.openscanner.core.model.SourceMode
+import app.openscanner.core.ui.crop.CropEditor
 import app.openscanner.engine.ocr.PageQualityReport
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
@@ -712,8 +712,10 @@ class ReviewViewModel(
                                     it.eraserGroups + outcome.strokes.size,
                             )
                         }
+
                         // A tap that reaches most of the page is refused, so the person is told why rather than seeing nothing happen.
                         MagicWand.Outcome.TooMuch -> state.update { it.copy(messageKey = ERROR_WAND_TOO_MUCH) }
+
                         MagicWand.Outcome.NoPicture -> Unit
                     }
                 }
@@ -1026,12 +1028,13 @@ class ReviewViewModel(
         state.update { it.copy(folder = chosen, folderSheetOpen = false) }
     }
 
-    /**
+    /*
      * Writes the filter and the adjustments into the page's recipe.
      *
      * Separate from [commitCrop] because the two are committed at different moments: the crop when the user lets go
      * of a handle and moves on, and the appearance when they ask for a render - a slider drag emits a value per frame.
      */
+
     /** Writes the look into the page's recipe if it changed. Returns false when the write failed. */
     private suspend fun commitAppearance(): Boolean {
         val page = state.value.currentPage ?: return true
@@ -1090,9 +1093,13 @@ class ReviewViewModel(
         state.update {
             it.copy(
                 cropCheckFound = tokens.size,
-                undo = if (tokens.isEmpty()) it.undo else UndoToken(UndoToken.Operation.CROP) {
-                    tokens.asReversed().map { token -> token.undo() }.firstOrNull { result -> !result.isSuccess } ?: OsResult.success(Unit)
-                },
+                undo = if (tokens.isEmpty())
+                    it.undo
+                else
+                    UndoToken(UndoToken.Operation.CROP) {
+                        tokens.asReversed().map { token -> token.undo() }.firstOrNull { result -> !result.isSuccess }
+                            ?: OsResult.success(Unit)
+                    },
             )
         }
     }

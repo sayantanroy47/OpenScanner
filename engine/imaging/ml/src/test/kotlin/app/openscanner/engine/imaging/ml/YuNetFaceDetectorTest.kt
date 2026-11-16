@@ -55,7 +55,16 @@ class YuNetFaceDetectorTest {
     fun a_cell_with_a_strong_score_gives_its_box_and_eyes_scaled_to_the_picture() {
         val maps = emptyMaps()
         // Cell (row 2, column 3) of the stride-8 grid: centre (28, 20) in the network's pixels, 32 by 32, eyes at (24.8, 17.6) and (31.2, 17.6).
-        putFace(maps, 2, 3, score = 0.9f, centre = 0.5f to 0.5f, logSize = ln(4f) to ln(4f), rightEye = 0.1f to 0.2f, leftEye = 0.9f to 0.2f)
+        putFace(
+            maps,
+            2,
+            3,
+            score = 0.9f,
+            centre = 0.5f to 0.5f,
+            logSize = ln(4f) to ln(4f),
+            rightEye = 0.1f to 0.2f,
+            leftEye = 0.9f to 0.2f,
+        )
 
         val faces = YuNetDecoder.decode(maps, inputWidth = 64, inputHeight = 64, scaleX = 1f, scaleY = 1f)
 
@@ -74,7 +83,16 @@ class YuNetFaceDetectorTest {
     @Test
     fun the_boxes_are_scaled_back_to_the_picture_it_was_shrunk_from() {
         val maps = emptyMaps()
-        putFace(maps, 2, 3, score = 0.9f, centre = 0.5f to 0.5f, logSize = ln(4f) to ln(4f), rightEye = 0.1f to 0.2f, leftEye = 0.9f to 0.2f)
+        putFace(
+            maps,
+            2,
+            3,
+            score = 0.9f,
+            centre = 0.5f to 0.5f,
+            logSize = ln(4f) to ln(4f),
+            rightEye = 0.1f to 0.2f,
+            leftEye = 0.9f to 0.2f,
+        )
 
         val face = YuNetDecoder.decode(maps, 64, 64, scaleX = 2f, scaleY = 0.5f).single()
 

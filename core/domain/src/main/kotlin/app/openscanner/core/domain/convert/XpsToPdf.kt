@@ -32,7 +32,10 @@ class XpsToPdf(
         return withContext(dispatchers.io) {
             destination.absoluteFile.parentFile?.mkdirs()
             when (val result = converter.convert(source.absolutePath, format, destination.absolutePath, title)) {
-                is PdfConversionResult.Converted -> FlowConversion(result.path, result.pageCount)
+                is PdfConversionResult.Converted -> {
+                    FlowConversion(result.path, result.pageCount)
+                }
+
                 is PdfConversionResult.Failed -> {
                     destination.delete()
                     throw ConversionException(ConversionFailure.UNREADABLE_FILE)

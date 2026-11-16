@@ -34,23 +34,38 @@ internal object StoredAnnotationRect {
                 val side = minOf(width, height).coerceIn(10f, 20f)
                 PdfRect(r.left, r.top, r.left + side, r.top + side)
             }
-            AnnotationKind.STAMP -> if (annotation.image != null) {
-                r
-            } else {
-                val xs = width / STAMP_WIDTH
-                val ys = height / STAMP_HEIGHT
-                val cx = (r.left + r.right) / 2f
-                val cy = (r.top + r.bottom) / 2f
-                if (xs > ys) {
-                    PdfRect(cx - STAMP_WIDTH / 2f * ys, r.top, cx + STAMP_WIDTH / 2f * ys, r.bottom)
+
+            AnnotationKind.STAMP -> {
+                if (annotation.image != null) {
+                    r
                 } else {
-                    PdfRect(r.left, cy - STAMP_HEIGHT / 2f * xs, r.right, cy + STAMP_HEIGHT / 2f * xs)
+                    val xs = width / STAMP_WIDTH
+                    val ys = height / STAMP_HEIGHT
+                    val cx = (r.left + r.right) / 2f
+                    val cy = (r.top + r.bottom) / 2f
+                    if (xs > ys) {
+                        PdfRect(cx - STAMP_WIDTH / 2f * ys, r.top, cx + STAMP_WIDTH / 2f * ys, r.bottom)
+                    } else {
+                        PdfRect(r.left, cy - STAMP_HEIGHT / 2f * xs, r.right, cy + STAMP_HEIGHT / 2f * xs)
+                    }
                 }
             }
-            AnnotationKind.RECTANGLE, AnnotationKind.ELLIPSE -> r.takeUnless { annotation.cloudy }
-            AnnotationKind.FREE_TEXT -> r.takeIf { annotation.callout.isEmpty() }
-            AnnotationKind.LINK -> r
-            else -> null
+
+            AnnotationKind.RECTANGLE, AnnotationKind.ELLIPSE -> {
+                r.takeUnless { annotation.cloudy }
+            }
+
+            AnnotationKind.FREE_TEXT -> {
+                r.takeIf { annotation.callout.isEmpty() }
+            }
+
+            AnnotationKind.LINK -> {
+                r
+            }
+
+            else -> {
+                null
+            }
         }
     }
 }

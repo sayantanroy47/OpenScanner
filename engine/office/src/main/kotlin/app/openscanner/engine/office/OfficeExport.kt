@@ -42,11 +42,19 @@ object OfficeExport {
     fun files(format: OfficeFormat, document: OfficeDocument, baseName: String): List<OfficeFile> {
         val stem = fileStem(baseName)
         return when (format) {
-            OfficeFormat.DOCX -> listOf(OfficeFile("$stem.${format.extension}", format.mimeType, DocxWriter.write(document)))
-            OfficeFormat.PPTX -> listOf(OfficeFile("$stem.${format.extension}", format.mimeType, PptxWriter.write(document)))
-            OfficeFormat.HTML -> listOf(
-                OfficeFile("$stem.${format.extension}", format.mimeType, HtmlWriter.write(document).toByteArray(Charsets.UTF_8)),
-            )
+            OfficeFormat.DOCX -> {
+                listOf(OfficeFile("$stem.${format.extension}", format.mimeType, DocxWriter.write(document)))
+            }
+
+            OfficeFormat.PPTX -> {
+                listOf(OfficeFile("$stem.${format.extension}", format.mimeType, PptxWriter.write(document)))
+            }
+
+            OfficeFormat.HTML -> {
+                listOf(
+                    OfficeFile("$stem.${format.extension}", format.mimeType, HtmlWriter.write(document).toByteArray(Charsets.UTF_8)),
+                )
+            }
 
             OfficeFormat.MARKDOWN -> {
                 val slug = OfficeText.slug(baseName)
@@ -55,15 +63,25 @@ object OfficeExport {
                     MarkdownWriter.pictureFiles(document, slug)
             }
 
-            OfficeFormat.JSON -> listOf(
-                OfficeFile("$stem.${format.extension}", format.mimeType, StructuredJson.write(document).toByteArray(Charsets.UTF_8)),
-            )
+            OfficeFormat.JSON -> {
+                listOf(
+                    OfficeFile("$stem.${format.extension}", format.mimeType, StructuredJson.write(document).toByteArray(Charsets.UTF_8)),
+                )
+            }
 
-            OfficeFormat.EPUB -> listOf(OfficeFile("$stem.${format.extension}", format.mimeType, EpubWriter.write(document)))
-            OfficeFormat.XLSX -> listOf(OfficeFile("$stem.${format.extension}", format.mimeType, XlsxWriter.write(OfficeSheets.of(document))))
-            OfficeFormat.TXT -> listOf(
-                OfficeFile("$stem.${format.extension}", format.mimeType, PlainTextWriter.write(document).toByteArray(Charsets.UTF_8)),
-            )
+            OfficeFormat.EPUB -> {
+                listOf(OfficeFile("$stem.${format.extension}", format.mimeType, EpubWriter.write(document)))
+            }
+
+            OfficeFormat.XLSX -> {
+                listOf(OfficeFile("$stem.${format.extension}", format.mimeType, XlsxWriter.write(OfficeSheets.of(document))))
+            }
+
+            OfficeFormat.TXT -> {
+                listOf(
+                    OfficeFile("$stem.${format.extension}", format.mimeType, PlainTextWriter.write(document).toByteArray(Charsets.UTF_8)),
+                )
+            }
         }
     }
 

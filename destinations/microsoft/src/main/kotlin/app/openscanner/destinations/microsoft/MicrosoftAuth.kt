@@ -142,11 +142,17 @@ internal class MicrosoftAuth(
      * [MicrosoftAccount.connection]'s job.
      */
     fun state(): DestinationConnection = when {
-        vault.read(sign.vaultName(REFRESH_TOKEN)) != null ->
+        vault.read(sign.vaultName(REFRESH_TOKEN)) != null -> {
             DestinationConnection.Connected(account = vault.read(sign.vaultName(ACCOUNT)))
+        }
 
-        vault.read(sign.vaultName(SIGN_IN_AGAIN)) != null -> DestinationConnection.SignInAgain
-        else -> DestinationConnection.NotConnected
+        vault.read(sign.vaultName(SIGN_IN_AGAIN)) != null -> {
+            DestinationConnection.SignInAgain
+        }
+
+        else -> {
+            DestinationConnection.NotConnected
+        }
     }
 
     /** Keeps the account's name, once Microsoft has said it, so Settings does not ask Microsoft again. */
@@ -232,10 +238,13 @@ internal class MicrosoftAuth(
                     MicrosoftToken.Refused(UploadResult.NeedsSignIn)
                 }
 
-                "invalid_client", "unauthorized_client" ->
+                "invalid_client", "unauthorized_client" -> {
                     MicrosoftToken.Refused(UploadResult.Failed(MicrosoftReasons.CLIENT_REFUSED))
+                }
 
-                else -> MicrosoftToken.Refused(UploadResult.Failed(MicrosoftReasons.REFUSED))
+                else -> {
+                    MicrosoftToken.Refused(UploadResult.Failed(MicrosoftReasons.REFUSED))
+                }
             }
 
             reply.code == HTTP_TOO_MANY_REQUESTS -> MicrosoftToken.Refused(

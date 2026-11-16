@@ -15,9 +15,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -68,12 +68,11 @@ import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import app.openscanner.core.common.OsDates
 import app.openscanner.core.data.signature.SignatureAssetRecord
-import app.openscanner.core.designsystem.R as DesignR
+import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
-import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsSegmentedControl
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextField
@@ -90,12 +89,13 @@ import app.openscanner.engine.signature.SignatureKind
 import app.openscanner.engine.signature.StrokePoint
 import app.openscanner.engine.signature.StrokeRenderer
 import app.openscanner.engine.signature.StrokeStyle
-import app.openscanner.feature.signature.impl.R as SignatureR
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import app.openscanner.core.designsystem.R as DesignR
+import app.openscanner.feature.signature.impl.R as SignatureR
 
 /**
  * The panel that lists the library and places a signature on the page being read (M3 3.4, FR-SIG-002 and FR-SIG-003).
@@ -653,8 +653,8 @@ internal fun DrawPad(
     }
 }
 
+// How long a single tap is drawn, in pixels: a dot of the pen's width, so an "i" or a full stop shows.
 
-/** How long a single tap is drawn, in pixels: a dot of the pen's width, so an "i" or a full stop shows. */
 /** A point of the pad in dp, timed for the pen's speed. A pen with no pressure reading is taken as a medium press. */
 private fun pointAt(position: Offset, pressure: Float?, unitPx: Float): StrokePoint {
     val level = if (pressure == null || pressure <= 0f) MEDIUM_PRESSURE else pressure.coerceAtMost(1f)

@@ -236,7 +236,10 @@ class PdfAnnotationCodecTest {
         val raw = rawOf(voice).also { it[24] = ByteArray(0) }
         val asked = mutableListOf<Int>()
         val decoded = PdfAnnotationCodec.decode(raw, page = 3) { id ->
-            { asked += id; byteArrayOf(7, 8) }
+            {
+                asked += id
+                byteArrayOf(7, 8)
+            }
         }.single().attachment
 
         assertThat(decoded?.name).isEqualTo("note.m4a")

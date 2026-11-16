@@ -6,8 +6,8 @@ import app.openscanner.core.domain.recipe.RecipeEngine
 import app.openscanner.core.domain.recipe.RecipeItem
 import app.openscanner.core.domain.recipe.RecipeItemState
 import app.openscanner.core.domain.recipe.RecipeRunHistory
-import app.openscanner.core.domain.recipe.RoomRecipeRunStore
 import app.openscanner.core.domain.recipe.RecipeStep
+import app.openscanner.core.domain.recipe.RoomRecipeRunStore
 import app.openscanner.core.testing.TestDispatchers
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers

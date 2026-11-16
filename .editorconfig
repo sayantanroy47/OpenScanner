@@ -18,14 +18,18 @@ trim_trailing_whitespace = true
 # ---------------------------------------------------------------------------------------------
 # Kotlin
 #
-# The project's own style, taken from the code that exists rather than from a default: prose wraps
-# near 110 columns, and a trailing comma on the last element of a multi-line argument list or an
-# enum is deliberate — it keeps the diff of adding one more entry to a single line.
+# The project's own style, taken from the code that exists rather than from a default: a trailing
+# comma on the last element of a multi-line argument list or an enum is deliberate — it keeps the
+# diff of adding one more entry to a single line.
+#
+# The line limit is 140. It was 120 when this file was written, but everything built from M2 on
+# wraps its code and its comments near 140: before the 1.0.0 release 17 900 lines were over 120 and
+# 735 over 140. The limit states what the code does, and the 735 were wrapped.
 # ---------------------------------------------------------------------------------------------
 [*.{kt,kts}]
 indent_size = 4
 indent_style = space
-max_line_length = 120
+max_line_length = 140
 ij_kotlin_allow_trailing_comma = true
 ij_kotlin_allow_trailing_comma_on_call_site = true
 # A wildcard import hides which package a name came from, which is the one thing a reader needs to
@@ -40,7 +44,7 @@ ktlint_function_naming_ignore_when_annotated_with = Composable, Preview
 # The wrapping rules, deliberately off.
 #
 # ktlint 1.8's `ktlint_official` style wraps a declaration as soon as it does not fit on one line, and
-# this repository wraps at 120 columns by hand instead. Turning the rules off is a decision, not an
+# this repository wraps at 140 columns by hand instead. Turning the rules off is a decision, not an
 # oversight, and the reason is the same for all of them: on this codebase they produce a change to
 # roughly every file without changing what any of it does, which would bury the review of everything
 # else in the first formatting commit. There is no formatter override that reproduces hand wrapping.
@@ -67,12 +71,23 @@ ktlint_standard_spacing-between-declarations-with-comments = disabled
 ktlint_standard_multiline-if-else = disabled
 ktlint_standard_string-template-indent = disabled
 ktlint_standard_comment-wrapping = disabled
+# A file is named for its subject (`Docx.kt`, `RuleSending.kt`), which is not always the name of the one declaration
+# in it; renaming forty files to match would change nothing a reader needs.
+ktlint_standard_filename = disabled
+
+# Room's convention for a migration is an object named MIGRATION_<from>_<to>.
+[**/core/database/**/Migration*.kt]
+ktlint_standard_class-naming = disabled
+
+# Robolectric calls a shadow's constructor through a method named `__constructor__`.
+[**/Shadow*.kt]
+ktlint_standard_function-naming = disabled
 
 # ---------------------------------------------------------------------------------------------
 # Build scripts
 # ---------------------------------------------------------------------------------------------
 [*.gradle.kts]
-max_line_length = 120
+max_line_length = 140
 
 # ---------------------------------------------------------------------------------------------
 # Resources and data

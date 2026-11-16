@@ -149,7 +149,12 @@ class RecipeFiftyPdfsTest {
         override suspend fun assemble(assembly: PdfAssembly): PdfWriteResult {
             val name = File(assembly.sources.first().path).name
             log += "assemble:$name"
-            return if (name == failAssembleFor) PdfWriteResult.Failed("pdf_write_failed") else PdfWriteResult.Written(assembly.destination, 1L)
+            return if (name ==
+                failAssembleFor
+            )
+                PdfWriteResult.Failed("pdf_write_failed")
+            else
+                PdfWriteResult.Written(assembly.destination, 1L)
         }
 
         override suspend fun editContent(path: String, password: String?, edits: List<PdfContentEdit>): PdfContentResult {

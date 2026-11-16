@@ -166,11 +166,22 @@ internal fun componentCount(jpeg: ByteArray): Int {
         if (jpeg[at] != 0xFF.toByte()) return -1
         val marker = jpeg[at + 1].toInt() and 0xFF
         when {
-            marker == 0xFF -> at++
-            marker == 0x01 || marker == 0xD8 || marker in 0xD0..0xD7 -> at += 2
-            marker == 0xDA || marker == 0xD9 -> return -1
-            marker in 0xC0..0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC ->
+            marker == 0xFF -> {
+                at++
+            }
+
+            marker == 0x01 || marker == 0xD8 || marker in 0xD0..0xD7 -> {
+                at += 2
+            }
+
+            marker == 0xDA || marker == 0xD9 -> {
+                return -1
+            }
+
+            marker in 0xC0..0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC -> {
                 return if (at + 9 < jpeg.size) jpeg[at + 9].toInt() and 0xFF else -1
+            }
+
             else -> {
                 val length = ((jpeg[at + 2].toInt() and 0xFF) shl 8) or (jpeg[at + 3].toInt() and 0xFF)
                 if (length < 2) return -1

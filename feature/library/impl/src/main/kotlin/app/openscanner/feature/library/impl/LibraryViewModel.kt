@@ -6,8 +6,8 @@ import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.launchSafely
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderContents
-import app.openscanner.core.data.pdf.ExternalPdfRepository
 import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.data.pdf.ExternalPdfRepository
 import app.openscanner.core.data.tag.TagRepository
 import app.openscanner.core.data.trash.TrashRepository
 import app.openscanner.core.datastore.TypedSettingsStore
@@ -19,10 +19,10 @@ import app.openscanner.core.domain.organize.OrganizeUndo
 import app.openscanner.core.domain.suggest.SuggestionRepository
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentColor
+import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.ExternalPdf
-import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.LibraryFilter
@@ -621,22 +621,34 @@ class LibraryViewModel(
                     nav.update { it.copy(window = it.window + PAGE) }
                 }
 
-                is LibraryAction.OpenSheet -> transient.update { it.copy(sheet = action.sheet) }
+                is LibraryAction.OpenSheet -> {
+                    transient.update { it.copy(sheet = action.sheet) }
+                }
 
-                LibraryAction.DismissSheet -> transient.update { it.copy(sheet = null) }
+                LibraryAction.DismissSheet -> {
+                    transient.update { it.copy(sheet = null) }
+                }
 
-                is LibraryAction.TagSelection -> tagSelection(action.add, action.remove)
+                is LibraryAction.TagSelection -> {
+                    tagSelection(action.add, action.remove)
+                }
 
                 is LibraryAction.CreateTag -> {
                     // The picker's field is cleared as soon as Add is tapped, so a tag that could not be made is said here, not left silent.
                     if (!organize.createTag(action.name).isSuccess) notify(NoticeKind.FAILED, 0, undo = null)
                 }
 
-                is LibraryAction.MoveSelection -> moveSelection(action.folder)
+                is LibraryAction.MoveSelection -> {
+                    moveSelection(action.folder)
+                }
 
-                is LibraryAction.PinSelection -> pinSelection(action.pinned)
+                is LibraryAction.PinSelection -> {
+                    pinSelection(action.pinned)
+                }
 
-                is LibraryAction.ColorSelection -> colorSelection(action.color)
+                is LibraryAction.ColorSelection -> {
+                    colorSelection(action.color)
+                }
 
                 is LibraryAction.CreateFolder -> {
                     val result = organize.createFolder(action.name, nav.value.filter.folder)
@@ -653,9 +665,13 @@ class LibraryViewModel(
                     if (result.isSuccess) transient.update { it.copy(sheet = null) } else notify(NoticeKind.FAILED, 0, undo = null)
                 }
 
-                is LibraryAction.DeleteFolder -> deleteFolder(action.id, action.contents)
+                is LibraryAction.DeleteFolder -> {
+                    deleteFolder(action.id, action.contents)
+                }
 
-                is LibraryAction.MoveFolder -> moveFolder(action.id, action.parent)
+                is LibraryAction.MoveFolder -> {
+                    moveFolder(action.id, action.parent)
+                }
 
                 is LibraryAction.DeleteTag -> {
                     val undo = organize.deleteTag(action.id).getOrNull()
@@ -670,11 +686,17 @@ class LibraryViewModel(
                     }
                 }
 
-                LibraryAction.DismissNotice -> transient.update { it.copy(notice = null) }
+                LibraryAction.DismissNotice -> {
+                    transient.update { it.copy(notice = null) }
+                }
 
-                LibraryAction.BeginChoosing -> selection.update { it.copy(choosing = true) }
+                LibraryAction.BeginChoosing -> {
+                    selection.update { it.copy(choosing = true) }
+                }
 
-                is LibraryAction.RenameShared -> renameShared(action.title)
+                is LibraryAction.RenameShared -> {
+                    renameShared(action.title)
+                }
             }
         }
     }

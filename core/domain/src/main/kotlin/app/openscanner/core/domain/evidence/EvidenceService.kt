@@ -211,9 +211,13 @@ class EvidenceService(
                     val entry = zip.nextEntry ?: break
                     if (entry.isDirectory) continue
                     when {
-                        entry.name in EvidenceBundle.NAMES ->
+                        entry.name in EvidenceBundle.NAMES -> {
                             files[entry.name] = readCapped(zip, MAX_RECORD_FILE_BYTES) ?: return@withContext null
-                        entry.name.startsWith("pages/") -> digests[entry.name] = PageDigest.of(zip)
+                        }
+
+                        entry.name.startsWith("pages/") -> {
+                            digests[entry.name] = PageDigest.of(zip)
+                        }
                     }
                 }
             }

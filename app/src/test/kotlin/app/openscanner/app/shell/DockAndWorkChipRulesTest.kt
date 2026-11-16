@@ -36,6 +36,7 @@ class DockAndWorkChipRulesTest {
         assertThat(DOCK_BAR_HEIGHT.value).isEqualTo(56f)
         assertThat(DOCK_BAR_SLIM_HEIGHT.value).isEqualTo(52f)
     }
+
     @Test
     fun the_dock_clearance_is_the_same_slimmed_or_at_rest_so_a_list_does_not_re_pad() {
         // At rest the dock measures 56 dp of bar plus 48 dp of padding; slimmed it measures 4 dp less. The clearance is equal either way.

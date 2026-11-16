@@ -43,7 +43,9 @@ object MarkdownWriter {
                         out.append("#".repeat(level)).append(' ').append(inline(block)).append("\n\n")
                     }
 
-                    BlockKind.PARAGRAPH -> out.append(paragraph(inline(block))).append("\n\n")
+                    BlockKind.PARAGRAPH -> {
+                        out.append(paragraph(inline(block))).append("\n\n")
+                    }
 
                     BlockKind.LIST_ITEM -> {
                         val level = OfficeText.listLevel(block.level)
@@ -68,7 +70,9 @@ object MarkdownWriter {
                         }
                     }
 
-                    BlockKind.HEADER, BlockKind.FOOTER -> Unit
+                    BlockKind.HEADER, BlockKind.FOOTER -> {
+                        Unit
+                    }
                 }
                 // A list item is followed by the next block with a blank line, so the list ends cleanly.
                 if (block.kind == BlockKind.LIST_ITEM) {

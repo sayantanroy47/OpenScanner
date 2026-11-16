@@ -83,6 +83,7 @@ class MuPdfOverlayWriter(
                         height = rect.height,
                         degrees = overlay.rotationDegrees,
                     )
+
                     is PdfPathOverlay -> NativePdfEditor.addPaths(
                         handle = handle,
                         pageIndex = overlay.pageIndex,
@@ -95,6 +96,7 @@ class MuPdfOverlayWriter(
                         degrees = overlay.rotationDegrees,
                         rgb = overlay.rgb,
                     )
+
                     is PdfTextOverlay -> NativePdfEditor.addText(
                         handle = handle,
                         pageIndex = overlay.pageIndex,

@@ -5,13 +5,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.model.Document
+import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.navigation.DocumentAction
 import app.openscanner.core.navigation.DocumentRoute
 import com.google.common.truth.Truth.assertThat
-import kotlin.time.Instant
 import org.junit.Test
-import app.openscanner.core.model.DocumentId
+import kotlin.time.Instant
 
 class DocumentToolMenuTest {
     private val scan = Document(

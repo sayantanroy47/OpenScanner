@@ -271,8 +271,14 @@ internal object PdfAnnotationCodec {
     internal fun colorOf(values: FloatArray?): PdfColor? {
         if (values == null) return null
         return when (values.size) {
-            1 -> gray(values[0])
-            3 -> PdfColor(values[0].clampUnit(), values[1].clampUnit(), values[2].clampUnit())
+            1 -> {
+                gray(values[0])
+            }
+
+            3 -> {
+                PdfColor(values[0].clampUnit(), values[1].clampUnit(), values[2].clampUnit())
+            }
+
             4 -> {
                 val c = values[0].clampUnit()
                 val m = values[1].clampUnit()
@@ -280,7 +286,10 @@ internal object PdfAnnotationCodec {
                 val k = values[3].clampUnit()
                 PdfColor((1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k))
             }
-            else -> null
+
+            else -> {
+                null
+            }
         }
     }
 

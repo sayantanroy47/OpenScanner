@@ -65,8 +65,23 @@ class ShelvesMoreScreenshotTest(
                     loaded = true,
                     document = doc,
                     notes = listOf(
-                        DocumentNote(NoteId("n1"), doc.id, NoteKind.TEXT, body = "Call the landlord about the deposit", createdAt = stamp, updatedAt = stamp),
-                        DocumentNote(NoteId("n2"), doc.id, NoteKind.VOICE, audioPath = "/x/n2.m4a", durationMs = 65_000L, createdAt = stamp, updatedAt = stamp),
+                        DocumentNote(
+                            NoteId("n1"),
+                            doc.id,
+                            NoteKind.TEXT,
+                            body = "Call the landlord about the deposit",
+                            createdAt = stamp,
+                            updatedAt = stamp,
+                        ),
+                        DocumentNote(
+                            NoteId("n2"),
+                            doc.id,
+                            NoteKind.VOICE,
+                            audioPath = "/x/n2.m4a",
+                            durationMs = 65_000L,
+                            createdAt = stamp,
+                            updatedAt = stamp,
+                        ),
                     ),
                     linked = listOf(LinkedDocument(DocumentId("d2"), "Deposit receipt", 1, stamp)),
                     linkable = listOf(document("d3", "Inspection report")),
@@ -121,7 +136,8 @@ class ShelvesMoreScreenshotTest(
                     assignable = listOf(document("d3", "Visa")),
                     now = stamp,
                     suggestions = mapOf(
-                        DocumentId("d2") to ExpirySuggester.Suggestion(LocalDate.of(2031, 4, 2), "Valid until 2031-04-02", fromKeyword = true),
+                        DocumentId("d2") to
+                            ExpirySuggester.Suggestion(LocalDate.of(2031, 4, 2), "Valid until 2031-04-02", fromKeyword = true),
                     ),
                 ),
                 onAction = {},
@@ -138,7 +154,16 @@ class ShelvesMoreScreenshotTest(
             KitsContent(
                 state = KitsUiState(
                     kits = listOf(
-                        Kit(KitId("k1"), "Visa for Japan", KitTemplate.VISA, sizeCapBytes = 2_097_152L, itemCount = 5, filledCount = 2, createdAt = stamp, updatedAt = stamp),
+                        Kit(
+                            KitId("k1"),
+                            "Visa for Japan",
+                            KitTemplate.VISA,
+                            sizeCapBytes = 2_097_152L,
+                            itemCount = 5,
+                            filledCount = 2,
+                            createdAt = stamp,
+                            updatedAt = stamp,
+                        ),
                     ),
                     loaded = true,
                 ),
@@ -152,7 +177,17 @@ class ShelvesMoreScreenshotTest(
 
     @Test
     fun aKitsChecklistWithFilledAndEmptyLines() {
-        val kit = Kit(KitId("k1"), "Visa for Japan", KitTemplate.VISA, sizeCapBytes = 1_048_576L, itemCount = 3, filledCount = 1, createdAt = stamp, updatedAt = stamp)
+        val kit =
+            Kit(
+                KitId("k1"),
+                "Visa for Japan",
+                KitTemplate.VISA,
+                sizeCapBytes = 1_048_576L,
+                itemCount = 3,
+                filledCount = 1,
+                createdAt = stamp,
+                updatedAt = stamp,
+            )
         val photo = document("d1", "Passport photo")
         screenshot.setContent {
             KitContent(
@@ -160,8 +195,24 @@ class ShelvesMoreScreenshotTest(
                     loaded = true,
                     kit = kit,
                     items = listOf(
-                        KitItem(KitItemId("i1"), kit.id, "Passport photo", templateKey = "visa_photo", documentId = photo.id, position = 0, capBytes = null),
-                        KitItem(KitItemId("i2"), kit.id, "Bank statement", templateKey = "bank_statement", documentId = null, position = 1, capBytes = 204_800L),
+                        KitItem(
+                            KitItemId("i1"),
+                            kit.id,
+                            "Passport photo",
+                            templateKey = "visa_photo",
+                            documentId = photo.id,
+                            position = 0,
+                            capBytes = null,
+                        ),
+                        KitItem(
+                            KitItemId("i2"),
+                            kit.id,
+                            "Bank statement",
+                            templateKey = "bank_statement",
+                            documentId = null,
+                            position = 1,
+                            capBytes = 204_800L,
+                        ),
                         KitItem(KitItemId("i3"), kit.id, "Itinerary", templateKey = null, documentId = null, position = 2, capBytes = null),
                     ),
                     documents = listOf(photo),

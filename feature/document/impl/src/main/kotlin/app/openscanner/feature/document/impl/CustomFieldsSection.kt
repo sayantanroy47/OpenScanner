@@ -119,23 +119,29 @@ private fun FieldEditor(
                     }
                 }
             }
-            FieldKind.MONEY -> MoneyEditor(
-                current = current,
-                onSave = { value ->
-                    onSave(value)
-                    editing = false
-                },
-                onCancel = { editing = false },
-            )
-            else -> PlainEditor(
-                kind = definition.kind,
-                current = current,
-                onSave = { value ->
-                    onSave(value)
-                    editing = false
-                },
-                onCancel = { editing = false },
-            )
+
+            FieldKind.MONEY -> {
+                MoneyEditor(
+                    current = current,
+                    onSave = { value ->
+                        onSave(value)
+                        editing = false
+                    },
+                    onCancel = { editing = false },
+                )
+            }
+
+            else -> {
+                PlainEditor(
+                    kind = definition.kind,
+                    current = current,
+                    onSave = { value ->
+                        onSave(value)
+                        editing = false
+                    },
+                    onCancel = { editing = false },
+                )
+            }
         }
     }
 }

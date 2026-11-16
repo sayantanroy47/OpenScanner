@@ -120,26 +120,53 @@ internal object PdfWire {
                 val descriptor = data.getParcelable<ParcelFileDescriptor>(K_FD) ?: return null
                 PdfWorkerRequest.Open(id, { descriptor }, data.getString(K_PASSWORD))
             }
-            OP_PAGE_SIZE -> PdfWorkerRequest.PageSize(id, data.getLong(K_HANDLE), data.getInt(K_PAGE))
-            OP_PAGE_SIZES -> PdfWorkerRequest.PageSizes(id, data.getLong(K_HANDLE), data.getInt(K_PAGE), data.getInt(K_COUNT))
-            OP_PAGE_LABEL -> PdfWorkerRequest.PageLabel(id, data.getLong(K_HANDLE), data.getInt(K_PAGE))
-            OP_OUTLINE -> PdfWorkerRequest.Outline(id, data.getLong(K_HANDLE))
-            OP_LINKS -> PdfWorkerRequest.Links(id, data.getLong(K_HANDLE), data.getInt(K_PAGE))
-            OP_PAGE_TEXT -> PdfWorkerRequest.PageText(id, data.getLong(K_HANDLE), data.getInt(K_PAGE))
-            OP_RENDER -> PdfWorkerRequest.Render(
-                id,
-                data.getLong(K_HANDLE),
-                TileRequest(
-                    page = data.getInt(K_PAGE),
-                    scale = data.getFloat(K_SCALE),
-                    left = data.getInt(K_LEFT),
-                    top = data.getInt(K_TOP),
-                    width = data.getInt(K_WIDTH),
-                    height = data.getInt(K_HEIGHT),
-                ),
-            )
-            OP_CLOSE -> PdfWorkerRequest.Close(id, data.getLong(K_HANDLE))
-            else -> null
+
+            OP_PAGE_SIZE -> {
+                PdfWorkerRequest.PageSize(id, data.getLong(K_HANDLE), data.getInt(K_PAGE))
+            }
+
+            OP_PAGE_SIZES -> {
+                PdfWorkerRequest.PageSizes(id, data.getLong(K_HANDLE), data.getInt(K_PAGE), data.getInt(K_COUNT))
+            }
+
+            OP_PAGE_LABEL -> {
+                PdfWorkerRequest.PageLabel(id, data.getLong(K_HANDLE), data.getInt(K_PAGE))
+            }
+
+            OP_OUTLINE -> {
+                PdfWorkerRequest.Outline(id, data.getLong(K_HANDLE))
+            }
+
+            OP_LINKS -> {
+                PdfWorkerRequest.Links(id, data.getLong(K_HANDLE), data.getInt(K_PAGE))
+            }
+
+            OP_PAGE_TEXT -> {
+                PdfWorkerRequest.PageText(id, data.getLong(K_HANDLE), data.getInt(K_PAGE))
+            }
+
+            OP_RENDER -> {
+                PdfWorkerRequest.Render(
+                    id,
+                    data.getLong(K_HANDLE),
+                    TileRequest(
+                        page = data.getInt(K_PAGE),
+                        scale = data.getFloat(K_SCALE),
+                        left = data.getInt(K_LEFT),
+                        top = data.getInt(K_TOP),
+                        width = data.getInt(K_WIDTH),
+                        height = data.getInt(K_HEIGHT),
+                    ),
+                )
+            }
+
+            OP_CLOSE -> {
+                PdfWorkerRequest.Close(id, data.getLong(K_HANDLE))
+            }
+
+            else -> {
+                null
+            }
         }
     }
 
@@ -155,11 +182,13 @@ internal object PdfWire {
                 bundle.putInt(K_PAGE_COUNT, reply.pageCount)
                 RE_OPENED
             }
+
             is PdfWorkerReply.Size -> {
                 bundle.putFloat(K_WIDTH_PT, reply.width)
                 bundle.putFloat(K_HEIGHT_PT, reply.height)
                 RE_SIZE
             }
+
             is PdfWorkerReply.Sizes -> {
                 // Width and height alternate, page by page: a window of 64 pages is 512 bytes, far under one transaction.
                 val flat = FloatArray(2 * reply.sizes.size)
@@ -170,23 +199,28 @@ internal object PdfWire {
                 bundle.putFloatArray(K_SIZES, flat)
                 RE_SIZES
             }
+
             is PdfWorkerReply.Label -> {
                 bundle.putString(K_TEXT, reply.text)
                 RE_LABEL
             }
+
             is PdfWorkerReply.OutlineItems -> {
                 bundle.putParcelableArrayList(K_ITEMS, ArrayList(reply.items.map(::outlineBundle)))
                 RE_OUTLINE
             }
+
             is PdfWorkerReply.LinkList -> {
                 bundle.putParcelableArrayList(K_ITEMS, ArrayList(reply.links.map(::linkBundle)))
                 RE_LINKS
             }
+
             is PdfWorkerReply.Text -> {
                 memory = putBulk(bundle, textBytes(reply.text))
                 bundle.putInt(K_COUNT, reply.text.size)
                 RE_TEXT
             }
+
             is PdfWorkerReply.Tile -> {
                 val tile = reply.tile
                 if (tile != null) {
@@ -199,7 +233,11 @@ internal object PdfWire {
                 }
                 RE_TILE
             }
-            PdfWorkerReply.Closed -> RE_CLOSED
+
+            PdfWorkerReply.Closed -> {
+                RE_CLOSED
+            }
+
             is PdfWorkerReply.Failed -> {
                 bundle.putString(K_FAILURE, reply.failure.name)
                 bundle.putString(K_MESSAGE, reply.message)
@@ -216,33 +254,63 @@ internal object PdfWire {
     fun decodeReply(message: Message): PdfWorkerReply {
         val data = message.data ?: throw IllegalArgumentException("A reply without data")
         return when (message.arg2) {
-            RE_OPENED -> PdfWorkerReply.Opened(data.getLong(K_HANDLE), data.getInt(K_PAGE_COUNT))
-            RE_SIZE -> PdfWorkerReply.Size(data.getFloat(K_WIDTH_PT), data.getFloat(K_HEIGHT_PT))
+            RE_OPENED -> {
+                PdfWorkerReply.Opened(data.getLong(K_HANDLE), data.getInt(K_PAGE_COUNT))
+            }
+
+            RE_SIZE -> {
+                PdfWorkerReply.Size(data.getFloat(K_WIDTH_PT), data.getFloat(K_HEIGHT_PT))
+            }
+
             RE_SIZES -> {
                 val flat = data.getFloatArray(K_SIZES) ?: FloatArray(0)
                 PdfWorkerReply.Sizes(List(flat.size / 2) { PdfSize(flat[2 * it], flat[2 * it + 1]) })
             }
-            RE_LABEL -> PdfWorkerReply.Label(data.getString(K_TEXT).orEmpty())
-            RE_OUTLINE -> PdfWorkerReply.OutlineItems(
-                data.getParcelableArrayList<Bundle>(K_ITEMS).orEmpty().map(::outlineFrom),
-            )
-            RE_LINKS -> PdfWorkerReply.LinkList(
-                data.getParcelableArrayList<Bundle>(K_ITEMS).orEmpty().map(::linkFrom),
-            )
-            RE_TEXT -> PdfWorkerReply.Text(textFrom(readBulk(data), data.getInt(K_COUNT)))
-            RE_TILE -> if (data.getBoolean(K_HAS_TILE)) {
-                val width = data.getInt(K_WIDTH)
-                val height = data.getInt(K_HEIGHT)
-                PdfWorkerReply.Tile(RenderedTile(width, height, readBulk(data)))
-            } else {
-                PdfWorkerReply.Tile(null)
+
+            RE_LABEL -> {
+                PdfWorkerReply.Label(data.getString(K_TEXT).orEmpty())
             }
-            RE_CLOSED -> PdfWorkerReply.Closed
-            RE_FAILED -> PdfWorkerReply.Failed(
-                failure = enumValueOf<PdfWorkerFailure>(data.getString(K_FAILURE).orEmpty()),
-                message = data.getString(K_MESSAGE).orEmpty(),
-            )
-            else -> throw IllegalArgumentException("An unknown reply kind ${message.arg2}")
+
+            RE_OUTLINE -> {
+                PdfWorkerReply.OutlineItems(
+                    data.getParcelableArrayList<Bundle>(K_ITEMS).orEmpty().map(::outlineFrom),
+                )
+            }
+
+            RE_LINKS -> {
+                PdfWorkerReply.LinkList(
+                    data.getParcelableArrayList<Bundle>(K_ITEMS).orEmpty().map(::linkFrom),
+                )
+            }
+
+            RE_TEXT -> {
+                PdfWorkerReply.Text(textFrom(readBulk(data), data.getInt(K_COUNT)))
+            }
+
+            RE_TILE -> {
+                if (data.getBoolean(K_HAS_TILE)) {
+                    val width = data.getInt(K_WIDTH)
+                    val height = data.getInt(K_HEIGHT)
+                    PdfWorkerReply.Tile(RenderedTile(width, height, readBulk(data)))
+                } else {
+                    PdfWorkerReply.Tile(null)
+                }
+            }
+
+            RE_CLOSED -> {
+                PdfWorkerReply.Closed
+            }
+
+            RE_FAILED -> {
+                PdfWorkerReply.Failed(
+                    failure = enumValueOf<PdfWorkerFailure>(data.getString(K_FAILURE).orEmpty()),
+                    message = data.getString(K_MESSAGE).orEmpty(),
+                )
+            }
+
+            else -> {
+                throw IllegalArgumentException("An unknown reply kind ${message.arg2}")
+            }
         }
     }
 
@@ -266,28 +334,37 @@ internal object PdfWire {
                 // The password is sent only in this request, and only when the viewer has one to try.
                 request.password?.let { bundle.putString(K_PASSWORD, it) }
             }
+
             is PdfWorkerRequest.PageSize -> {
                 bundle.putLong(K_HANDLE, request.handle)
                 bundle.putInt(K_PAGE, request.page)
             }
+
             is PdfWorkerRequest.PageSizes -> {
                 bundle.putLong(K_HANDLE, request.handle)
                 bundle.putInt(K_PAGE, request.from)
                 bundle.putInt(K_COUNT, request.count)
             }
+
             is PdfWorkerRequest.PageLabel -> {
                 bundle.putLong(K_HANDLE, request.handle)
                 bundle.putInt(K_PAGE, request.page)
             }
-            is PdfWorkerRequest.Outline -> bundle.putLong(K_HANDLE, request.handle)
+
+            is PdfWorkerRequest.Outline -> {
+                bundle.putLong(K_HANDLE, request.handle)
+            }
+
             is PdfWorkerRequest.Links -> {
                 bundle.putLong(K_HANDLE, request.handle)
                 bundle.putInt(K_PAGE, request.page)
             }
+
             is PdfWorkerRequest.PageText -> {
                 bundle.putLong(K_HANDLE, request.handle)
                 bundle.putInt(K_PAGE, request.page)
             }
+
             is PdfWorkerRequest.Render -> {
                 bundle.putLong(K_HANDLE, request.handle)
                 bundle.putInt(K_PAGE, request.tile.page)
@@ -297,7 +374,10 @@ internal object PdfWire {
                 bundle.putInt(K_WIDTH, request.tile.width)
                 bundle.putInt(K_HEIGHT, request.tile.height)
             }
-            is PdfWorkerRequest.Close -> bundle.putLong(K_HANDLE, request.handle)
+
+            is PdfWorkerRequest.Close -> {
+                bundle.putLong(K_HANDLE, request.handle)
+            }
         }
         return bundle
     }
@@ -421,11 +501,15 @@ internal object PdfWire {
 
     private fun putTarget(bundle: Bundle, target: PdfLinkTarget?) {
         when (target) {
-            null -> bundle.putInt(K_TARGET, TARGET_NONE)
+            null -> {
+                bundle.putInt(K_TARGET, TARGET_NONE)
+            }
+
             is PdfLinkTarget.Page -> {
                 bundle.putInt(K_TARGET, TARGET_PAGE)
                 bundle.putInt(K_TARGET_PAGE, target.index)
             }
+
             is PdfLinkTarget.External -> {
                 bundle.putInt(K_TARGET, TARGET_EXTERNAL)
                 bundle.putString(K_TARGET_URI, target.uri)
@@ -472,9 +556,18 @@ class PdfWorkerServer(
                     host.submit(requestId, request) { reply -> send(replyTo, requestId, reply) }
                 }
             }
-            PdfWire.MSG_CANCEL -> host.cancel(message.arg1)
-            PdfWire.MSG_SHUTDOWN -> onShutdown()
-            else -> Unit
+
+            PdfWire.MSG_CANCEL -> {
+                host.cancel(message.arg1)
+            }
+
+            PdfWire.MSG_SHUTDOWN -> {
+                onShutdown()
+            }
+
+            else -> {
+                Unit
+            }
         }
     }
 

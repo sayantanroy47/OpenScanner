@@ -1,102 +1,75 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.app
 
-import app.openscanner.core.ui.NetworkSlice
-import app.openscanner.core.domain.rules.AutomationCopies
-import app.openscanner.core.domain.rules.AutomationMoney
-import app.openscanner.feature.sendto.api.RecentShareControl
-import app.openscanner.feature.sendto.api.UploadDestination
-import app.openscanner.core.datastore.document.DocumentViewSettings
 import android.app.Application
-import app.openscanner.core.data.versions.DocumentVersions
-import app.openscanner.core.domain.recipe.RecipeEngine
-import app.openscanner.core.domain.recipe.RecipeRunHistory
-import app.openscanner.core.domain.recipe.RecipeRunHost
-import app.openscanner.core.domain.recipe.RecipeLibrary
-import app.openscanner.core.domain.recipe.RecipeStepExecutor
-import app.openscanner.core.domain.recipe.RecipeStepRegistry
-import app.openscanner.core.domain.recipe.WorkRecipeRunHost
-import app.openscanner.engine.pdf.DocumentRasterizer
-import app.openscanner.engine.pdf.PdfEditor
+import android.content.Context
 import app.openscanner.app.shell.settingsSectionsOf
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.TierPolicy
 import app.openscanner.core.data.barcode.BarcodeHistory
 import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.card.CardRepository
+import app.openscanner.core.data.document.DocumentFileChanges
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.folder.FolderRepository
+import app.openscanner.core.data.form.FillProfileRepository
+import app.openscanner.core.data.home.HomeTileRepository
+import app.openscanner.core.data.kit.KitRepository
 import app.openscanner.core.data.money.ExpenseRepository
 import app.openscanner.core.data.money.FinancialReadRepository
 import app.openscanner.core.data.money.WarrantyRepository
-import app.openscanner.core.domain.money.MoneyActions
-import app.openscanner.core.data.home.HomeTileRepository
-import app.openscanner.core.data.kit.KitRepository
 import app.openscanner.core.data.note.LinkRepository
 import app.openscanner.core.data.note.NoteRepository
-import app.openscanner.core.data.people.PersonRepository
-import app.openscanner.core.data.storage.StorageRepository
-import app.openscanner.core.data.tag.TagRepository
-import app.openscanner.core.data.send.UploadQueueRepository
-import app.openscanner.core.security.EgressHttp
-import app.openscanner.core.security.SecretVault
-import app.openscanner.feature.sendto.impl.AutoExportCoordinator
-import app.openscanner.feature.sendto.impl.SendQueue
-import app.openscanner.core.data.send.DestinationProfileRepository
-import app.openscanner.core.enterprise.EnterprisePolicy
-import app.openscanner.feature.automation.impl.AutomationService
-import app.openscanner.feature.automation.impl.AutomationSettings
-import app.openscanner.feature.provider.impl.LibraryAppSearch
-import app.openscanner.feature.provider.impl.LibraryReadService
-import app.openscanner.feature.backup.impl.ScheduledBackup
-import app.openscanner.core.database.OpenScannerDatabase
-import app.openscanner.feature.transfer.impl.TransferDebugLoopback
-import app.openscanner.feature.transfer.impl.TransferPolicy
-import app.openscanner.feature.sendto.api.DestinationIds
-import app.openscanner.feature.sendto.api.DestinationPolicy
-import kotlinx.coroutines.flow.StateFlow
-import android.content.Context
 import app.openscanner.core.data.pdf.ExternalPdfRepository
-import app.openscanner.core.data.form.FillProfileRepository
 import app.openscanner.core.data.pdf.PdfPasswordRepository
 import app.openscanner.core.data.pdf.PdfReadingRepository
 import app.openscanner.core.data.pdf.PdfViewStateRepository
-import app.openscanner.core.data.document.DocumentFileChanges
+import app.openscanner.core.data.people.PersonRepository
+import app.openscanner.core.data.rules.RuleStore
+import app.openscanner.core.data.send.DestinationProfileRepository
+import app.openscanner.core.data.send.UploadQueueRepository
 import app.openscanner.core.data.signature.SignatureRepository
-import app.openscanner.core.datastore.signature.SignatureSettings
-import app.openscanner.feature.applock.api.AppLockConfirmation
+import app.openscanner.core.data.storage.StorageRepository
+import app.openscanner.core.data.tag.TagRepository
+import app.openscanner.core.data.trash.TrashKindHandler
+import app.openscanner.core.data.trash.TrashRepository
+import app.openscanner.core.data.undo.PendingDeleteCommitter
+import app.openscanner.core.data.undo.PendingDeleteFile
+import app.openscanner.core.data.undo.PendingDeletes
+import app.openscanner.core.data.undo.SettingsPendingDeleteStore
+import app.openscanner.core.data.versions.DocumentVersions
+import app.openscanner.core.database.OpenScannerDatabase
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.annotation.AnnotationStyleSettings
+import app.openscanner.core.datastore.document.DocumentViewSettings
 import app.openscanner.core.datastore.library.LibraryViewSettings
 import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.datastore.sendto.SendToSettings
+import app.openscanner.core.datastore.signature.SignatureSettings
 import app.openscanner.core.datastore.versions.VersionSettings
-import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.convert.ArchivalImages
 import app.openscanner.core.domain.convert.ComicToPdf
-import app.openscanner.core.domain.convert.XpsToPdf
 import app.openscanner.core.domain.convert.ConversionWorkspace
 import app.openscanner.core.domain.convert.FlowToPdf
 import app.openscanner.core.domain.convert.ImagesToPdf
 import app.openscanner.core.domain.convert.PdfToImages
 import app.openscanner.core.domain.convert.PdfToOffice
-import app.openscanner.core.domain.pdf.GarbledPageFallback
-import app.openscanner.core.domain.pdf.PdfStructureActions
+import app.openscanner.core.domain.convert.XpsToPdf
+import app.openscanner.core.domain.correspondent.CorrespondentRepository
+import app.openscanner.core.domain.diagnostics.DiagnosticsProvider
 import app.openscanner.core.domain.document.DocumentActions
-import app.openscanner.core.domain.pdf.FormDesignApi
-import app.openscanner.core.domain.pdf.PdfToolApi
-import app.openscanner.core.domain.pdf.workbench.PdfWorkbenchApi
 import app.openscanner.core.domain.document.PageMoves
 import app.openscanner.core.domain.document.PageOperations
 import app.openscanner.core.domain.evidence.EvidenceService
 import app.openscanner.core.domain.export.ExportDocument
-import app.openscanner.core.domain.export.MakePdfCopy
 import app.openscanner.core.domain.export.FilenameTemplate
+import app.openscanner.core.domain.export.MakePdfCopy
 import app.openscanner.core.domain.export.PresetRepository
 import app.openscanner.core.domain.extract.DocumentFieldsRepository
 import app.openscanner.core.domain.extract.DocumentFieldsStage
 import app.openscanner.core.domain.extract.ExpiryReader
+import app.openscanner.core.domain.fields.CustomFieldRepository
 import app.openscanner.core.domain.filter.FilterRegistry
 import app.openscanner.core.domain.filter.FilterSpec
 import app.openscanner.core.domain.idphoto.IdPhotoMaker
@@ -107,63 +80,89 @@ import app.openscanner.core.domain.imaging.StillPageDetector
 import app.openscanner.core.domain.importing.ImportScheduler
 import app.openscanner.core.domain.importing.ImportStager
 import app.openscanner.core.domain.kit.KitExporter
+import app.openscanner.core.domain.money.MoneyActions
 import app.openscanner.core.domain.naming.ExtractedFieldRepository
-import app.openscanner.core.domain.correspondent.CorrespondentRepository
-import app.openscanner.core.domain.fields.CustomFieldRepository
-import app.openscanner.core.domain.suggest.SuggestionActions
-import app.openscanner.core.domain.suggest.SuggestionRepository
 import app.openscanner.core.domain.ocr.OcrBackfillScheduler
 import app.openscanner.core.domain.ocr.OcrJob
 import app.openscanner.core.domain.organize.OrganizeActions
 import app.openscanner.core.domain.pack.PackDownloadScheduler
+import app.openscanner.core.domain.pdf.FormDesignApi
+import app.openscanner.core.domain.pdf.GarbledPageFallback
+import app.openscanner.core.domain.pdf.PdfStructureActions
+import app.openscanner.core.domain.pdf.PdfToolApi
+import app.openscanner.core.domain.pdf.workbench.PdfWorkbenchApi
+import app.openscanner.core.domain.pipeline.DocumentPipeline
 import app.openscanner.core.domain.proactive.ProactiveInsights
 import app.openscanner.core.domain.proactive.ProactiveStore
 import app.openscanner.core.domain.proactive.ReminderScheduler
-import app.openscanner.core.domain.pipeline.DocumentPipeline
+import app.openscanner.core.domain.quality.PageQualities
+import app.openscanner.core.domain.recipe.RecipeEngine
+import app.openscanner.core.domain.recipe.RecipeLibrary
+import app.openscanner.core.domain.recipe.RecipeRunHistory
+import app.openscanner.core.domain.recipe.RecipeRunHost
+import app.openscanner.core.domain.recipe.RecipeStepExecutor
+import app.openscanner.core.domain.recipe.RecipeStepRegistry
+import app.openscanner.core.domain.recipe.WorkRecipeRunHost
+import app.openscanner.core.domain.rules.AutomationCopies
+import app.openscanner.core.domain.rules.AutomationMoney
 import app.openscanner.core.domain.rules.RuleDocuments
 import app.openscanner.core.domain.rules.RuleEngine
 import app.openscanner.core.domain.rules.RuleSender
-import app.openscanner.core.data.rules.RuleStore
-import app.openscanner.core.domain.quality.PageQualities
 import app.openscanner.core.domain.search.NaturalSearch
 import app.openscanner.core.domain.search.SearchProvider
 import app.openscanner.core.domain.search.SmartFolders
+import app.openscanner.core.domain.suggest.SuggestionActions
+import app.openscanner.core.domain.suggest.SuggestionRepository
 import app.openscanner.core.domain.table.DocumentTablesStage
+import app.openscanner.core.domain.work.WorkActionHandler
+import app.openscanner.core.domain.work.WorkLedger
+import app.openscanner.core.domain.work.WorkManagerWorkReporter
+import app.openscanner.core.domain.work.WorkReporter
+import app.openscanner.core.enterprise.EnterprisePolicy
+import app.openscanner.core.model.DocumentId
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.ToolDescriptor
 import app.openscanner.core.security.EgressAuditLog
 import app.openscanner.core.security.EgressConsent
+import app.openscanner.core.security.EgressHttp
 import app.openscanner.core.security.LanguagePackManager
+import app.openscanner.core.security.SecretVault
+import app.openscanner.core.ui.NetworkSlice
 import app.openscanner.core.ui.SettingsSection
 import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.imaging.DetectorRegistry
 import app.openscanner.engine.imaging.ImageImporter
+import app.openscanner.engine.pdf.DocumentRasterizer
+import app.openscanner.engine.pdf.PdfEditor
 import app.openscanner.engine.pdf.PdfOverlayWriter
+import app.openscanner.engine.pdf.isolated.IsolatedPdfEngine
+import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.feature.applock.api.AppLock
+import app.openscanner.feature.applock.api.AppLockConfirmation
 import app.openscanner.feature.applock.impl.AppLockController
 import app.openscanner.feature.applock.impl.LockClock
 import app.openscanner.feature.applock.impl.SystemLockClock
-import app.openscanner.engine.pdf.isolated.IsolatedPdfEngine
-import app.openscanner.engine.pdf.viewer.PdfEngine
+import app.openscanner.feature.automation.impl.AutomationService
+import app.openscanner.feature.automation.impl.AutomationSettings
+import app.openscanner.feature.backup.impl.ScheduledBackup
 import app.openscanner.feature.camera.contract.CaptureModeRegistry
 import app.openscanner.feature.camera.contract.EvidenceCapture
 import app.openscanner.feature.camera.contract.TextGrabber
 import app.openscanner.feature.convert.impl.ImportQueue
 import app.openscanner.feature.convert.impl.PickedFiles
+import app.openscanner.feature.provider.impl.LibraryAppSearch
+import app.openscanner.feature.provider.impl.LibraryReadService
+import app.openscanner.feature.sendto.api.DestinationIds
+import app.openscanner.feature.sendto.api.DestinationPolicy
+import app.openscanner.feature.sendto.api.RecentShareControl
+import app.openscanner.feature.sendto.api.UploadDestination
+import app.openscanner.feature.sendto.impl.AutoExportCoordinator
+import app.openscanner.feature.sendto.impl.SendQueue
 import app.openscanner.feature.tools.impl.RecentTools
 import app.openscanner.feature.tools.impl.ToolDocuments
-import app.openscanner.core.data.trash.TrashKindHandler
-import app.openscanner.core.data.trash.TrashRepository
-import app.openscanner.core.data.undo.PendingDeleteCommitter
-import app.openscanner.core.data.undo.PendingDeleteFile
-import app.openscanner.core.data.undo.PendingDeletes
-import app.openscanner.core.data.undo.SettingsPendingDeleteStore
-import app.openscanner.core.domain.work.WorkActionHandler
-import app.openscanner.core.domain.work.WorkLedger
-import app.openscanner.core.domain.work.WorkManagerWorkReporter
-import app.openscanner.core.domain.work.WorkReporter
-import app.openscanner.core.model.DocumentId
+import app.openscanner.feature.transfer.impl.TransferDebugLoopback
+import app.openscanner.feature.transfer.impl.TransferPolicy
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Multibinds
@@ -175,6 +174,7 @@ import dev.zacsweers.metrox.viewmodel.ViewModelGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * The application's dependency graph (ADR-0008, M1 task 1.1-19).
@@ -281,7 +281,12 @@ interface AppGraph : ViewModelGraph {
     /** Every background job in one list, for the work chip and its sheet (R.1, P2). */
     @Provides
     @SingleIn(AppScope::class)
-    fun workLedger(context: Context, reporters: Set<WorkReporter>, handlers: Set<WorkActionHandler>, documents: DocumentRepository): WorkLedger =
+    fun workLedger(
+        context: Context,
+        reporters: Set<WorkReporter>,
+        handlers: Set<WorkActionHandler>,
+        documents: DocumentRepository,
+    ): WorkLedger =
         WorkLedger(reporters + WorkManagerWorkReporter(context, handlers) { id -> documents.document(DocumentId(id))?.title })
 
     /**
@@ -333,6 +338,7 @@ interface AppGraph : ViewModelGraph {
     @Provides
     @SingleIn(AppScope::class)
     fun pdfWorkbenchApi(container: AppContainer): PdfWorkbenchApi = container.pdfWorkbenchActions
+
     /** The form designer's document operations (M4 4.2), which its screen opens and saves through. */
     @Provides
     @SingleIn(AppScope::class)
@@ -350,7 +356,7 @@ interface AppGraph : ViewModelGraph {
     @SingleIn(AppScope::class)
     fun stillDetector(container: AppContainer): StillPageDetector = container.stillDetector
 
-    /**
+    /*
      * The rest of what the eight navigation installers need.
      *
      * Added together, in one place, because they arrived together: with these the last six installers can be
@@ -363,6 +369,7 @@ interface AppGraph : ViewModelGraph {
      * already returns the same instance for each of these, so scoping preserves its behaviour rather than
      * adding to it.
      */
+
     /**
      * The PDF reader the viewer opens documents with (M3 3.1). It routes by source: a library document is read in process, and a
      * document from outside the app is read in the isolated parser process (phase 4.5, FR-SEC-013) through [isolatedPdfEngine].

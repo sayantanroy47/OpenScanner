@@ -9,8 +9,8 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.DocumentType
 import com.google.common.truth.Truth.assertThat
-import kotlin.time.Instant
 import org.junit.Test
+import kotlin.time.Instant
 
 /** The "Do more" offer (R.6, R.fixB2): the ranking table as the sheet shows it, on the JVM, in the module the offer lives in. */
 class DoMoreOfferTest {

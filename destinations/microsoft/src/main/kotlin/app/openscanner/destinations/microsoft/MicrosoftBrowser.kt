@@ -51,8 +51,14 @@ internal class MicrosoftBrowser(private val graph: MicrosoftGraph) {
                 HttpCall(method = "GET", url = target, headers = graph.authorized(token))
             }
             when (exchange) {
-                is GraphExchange.Stop -> return Browse.Stopped(exchange.result)
-                is GraphExchange.Lost -> return Browse.Stopped(UploadResult.Retry(MicrosoftReasons.NETWORK))
+                is GraphExchange.Stop -> {
+                    return Browse.Stopped(exchange.result)
+                }
+
+                is GraphExchange.Lost -> {
+                    return Browse.Stopped(UploadResult.Retry(MicrosoftReasons.NETWORK))
+                }
+
                 is GraphExchange.Reply -> {
                     if (!exchange.reply.isSuccess) return Browse.Stopped(graph.failureFor(exchange.reply))
                     items += MicrosoftJson.collectionOf(exchange.reply).mapNotNull(read)

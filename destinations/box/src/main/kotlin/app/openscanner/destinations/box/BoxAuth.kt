@@ -131,11 +131,17 @@ internal class BoxAuth(
 
     /** What is connected, from what the vault holds. No request is made. */
     fun connection(): DestinationConnection = when {
-        vault.read(BoxVaultNames.REFRESH_TOKEN) != null ->
+        vault.read(BoxVaultNames.REFRESH_TOKEN) != null -> {
             DestinationConnection.Connected(account = vault.read(BoxVaultNames.ACCOUNT))
+        }
 
-        vault.read(BoxVaultNames.SIGN_IN_AGAIN) != null -> DestinationConnection.SignInAgain
-        else -> DestinationConnection.NotConnected
+        vault.read(BoxVaultNames.SIGN_IN_AGAIN) != null -> {
+            DestinationConnection.SignInAgain
+        }
+
+        else -> {
+            DestinationConnection.NotConnected
+        }
     }
 
     /**
@@ -201,33 +207,42 @@ internal class BoxAuth(
             return AccessToken.Granted(token)
         }
         return when {
-            reply.code == HTTP_BAD_REQUEST || reply.code == HTTP_UNAUTHORIZED -> when (json.string("error")) {
-                // The person revoked the app, or the refresh token was spent or expired: only a new sign-in helps.
-                "invalid_grant" -> {
-                    vault.delete(BoxVaultNames.REFRESH_TOKEN)
-                    vault.write(BoxVaultNames.SIGN_IN_AGAIN, "1")
-                    AccessToken.Refused(UploadResult.NeedsSignIn)
-                }
+            reply.code == HTTP_BAD_REQUEST || reply.code == HTTP_UNAUTHORIZED -> {
+                when (json.string("error")) {
+                    // The person revoked the app, or the refresh token was spent or expired: only a new sign-in helps.
+                    "invalid_grant" -> {
+                        vault.delete(BoxVaultNames.REFRESH_TOKEN)
+                        vault.write(BoxVaultNames.SIGN_IN_AGAIN, "1")
+                        AccessToken.Refused(UploadResult.NeedsSignIn)
+                    }
 
-                "invalid_client", "unauthorized_client" ->
-                    AccessToken.Refused(UploadResult.Failed(BoxReasons.CLIENT_REFUSED))
+                    "invalid_client", "unauthorized_client" -> {
+                        AccessToken.Refused(UploadResult.Failed(BoxReasons.CLIENT_REFUSED))
+                    }
 
-                // A 401 from the token endpoint is about the client (RFC 6749 §5.2). HttpURLConnection does not read a 401's body when
-                // the request streamed, which a refresh must (it is never sent twice), so the code alone has to say it.
-                else -> if (reply.code == HTTP_UNAUTHORIZED) {
-                    AccessToken.Refused(UploadResult.Failed(BoxReasons.CLIENT_REFUSED))
-                } else {
-                    AccessToken.Refused(UploadResult.Failed(BoxReasons.REFUSED))
+                    // A 401 from the token endpoint is about the client (RFC 6749 §5.2). HttpURLConnection does not read a 401's body when
+                    // the request streamed, which a refresh must (it is never sent twice), so the code alone has to say it.
+                    else -> {
+                        if (reply.code == HTTP_UNAUTHORIZED) {
+                            AccessToken.Refused(UploadResult.Failed(BoxReasons.CLIENT_REFUSED))
+                        } else {
+                            AccessToken.Refused(UploadResult.Failed(BoxReasons.REFUSED))
+                        }
+                    }
                 }
             }
 
-            reply.code == HTTP_TOO_MANY_REQUESTS ->
+            reply.code == HTTP_TOO_MANY_REQUESTS -> {
                 AccessToken.Refused(UploadResult.Retry(BoxReasons.RATE_LIMITED, BoxJson.retryAfterMillis(reply)))
+            }
 
-            reply.code >= HTTP_SERVER_ERROR ->
+            reply.code >= HTTP_SERVER_ERROR -> {
                 AccessToken.Refused(UploadResult.Retry(BoxReasons.UNAVAILABLE, BoxJson.retryAfterMillis(reply)))
+            }
 
-            else -> AccessToken.Refused(UploadResult.Failed(BoxReasons.REFUSED))
+            else -> {
+                AccessToken.Refused(UploadResult.Failed(BoxReasons.REFUSED))
+            }
         }
     }
 

@@ -9,10 +9,10 @@ import app.openscanner.core.domain.pdf.FormDesignSession
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.form.FormDesignKind
 import app.openscanner.engine.pdf.form.FormFieldSpec
+import app.openscanner.engine.pdf.form.FormFieldType
 import app.openscanner.engine.pdf.form.FormRadioOption
 import app.openscanner.engine.pdf.form.PdfDrawnBox
 import app.openscanner.engine.pdf.form.PdfFormField
-import app.openscanner.engine.pdf.form.FormFieldType
 import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize

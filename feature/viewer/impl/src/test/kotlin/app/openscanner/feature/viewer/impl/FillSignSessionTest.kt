@@ -463,7 +463,10 @@ class FillSignSessionTest {
 
     @Test
     fun `a scan with no PDF copy is sent to the copy step, not told its file could not be written`() = runTest {
-        val library = FakeFillSignLibrary().apply { drawFails = true; scanNeedsCopy = true }
+        val library = FakeFillSignLibrary().apply {
+            drawFails = true
+            scanNeedsCopy = true
+        }
         val session = session(FakeFormPdf(pages = 2), library)
         send(session, FillSignAction.ApplyToPages(pages = "all", stamp = FillStamp.TRUE_COPY, pictureId = null))
         val refused = send(session, FillSignAction.ConfirmApplyToPages)
@@ -619,7 +622,8 @@ class FillSignSessionTest {
         val pdf = FakeFormPdf(widgets = listOf(textField(1, "Passport", tooltip = "Passport number")))
         val session = session(pdf, library)
         val focused = send(session, FillSignAction.Focus(1))
-        assertThat(focused.suggestions).containsExactly(FillSuggestion("PASSPORT_NUMBER", "X1234567", scanned = true, source = "Passport scan"))
+        assertThat(focused.suggestions)
+            .containsExactly(FillSuggestion("PASSPORT_NUMBER", "X1234567", scanned = true, source = "Passport scan"))
     }
 
     @Test
@@ -791,7 +795,8 @@ class FillSignSessionTest {
         gate.complete(Unit)
         advanceUntilIdle()
         val offered = session.state.value
-        assertThat(offered.suggestions).containsExactly(FillSuggestion("PASSPORT_NUMBER", "X1234567", scanned = true, source = "Passport scan"))
+        assertThat(offered.suggestions)
+            .containsExactly(FillSuggestion("PASSPORT_NUMBER", "X1234567", scanned = true, source = "Passport scan"))
         // Filling the suggestions in leaves what was typed as it was.
         assertThat(offered.draft).isEqualTo("X")
     }

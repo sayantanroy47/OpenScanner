@@ -241,8 +241,11 @@ internal fun PinMessageText(message: PinMessage?, modifier: Modifier = Modifier)
         )
 
         PinMessage.Unavailable -> stringResource(R.string.os_feature_applock_impl_pin_unavailable)
+
         PinMessage.Mismatch -> stringResource(R.string.os_feature_applock_impl_pin_mismatch)
+
         PinMessage.ResetFailed -> stringResource(R.string.os_feature_applock_impl_reset_failed)
+
         PinMessage.CheckExpired -> stringResource(R.string.os_feature_applock_impl_check_expired)
     }
     val announce = message !is PinMessage.Waiting

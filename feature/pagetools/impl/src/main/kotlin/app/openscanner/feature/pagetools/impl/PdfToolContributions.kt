@@ -2,11 +2,11 @@
 package app.openscanner.feature.pagetools.impl
 
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.model.Document
 import app.openscanner.core.navigation.DocumentAction
 import app.openscanner.core.navigation.DocumentApplicability
-import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.navigation.PdfCompressRoute
 import app.openscanner.core.navigation.PdfExpertCompressRoute
 import app.openscanner.core.navigation.PdfMergeRoute

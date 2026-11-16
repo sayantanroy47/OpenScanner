@@ -57,7 +57,9 @@ class ExtractionSuggestions : SuggestionSource {
         if (field.value.isBlank()) return@mapNotNull null
         val kind = when (field.field) {
             MetadataField.DATE -> SuggestionKinds.DATE
+
             MetadataField.TITLE -> SuggestionKinds.TITLE
+
             // An issuer is proposed as the correspondent it names, by [CorrespondentSuggestions].
             MetadataField.ISSUER -> return@mapNotNull null
         }
@@ -198,11 +200,9 @@ class LearnedSuggestions(
 class CustomFieldSuggestions(
     private val fields: CustomFieldRepository,
 ) : SuggestionSource {
-    override suspend fun propose(facts: DocumentFacts): List<Proposal> {
-        return fields.defsFor(facts.docType)
-            .filter { it.id !in facts.customValues }
-            .mapNotNull { def -> fromDate(def.id, def.name, def.kind, facts) ?: fromLabel(def.id, def.name, def.kind, def.choices, facts) }
-    }
+    override suspend fun propose(facts: DocumentFacts): List<Proposal> = fields.defsFor(facts.docType)
+        .filter { it.id !in facts.customValues }
+        .mapNotNull { def -> fromDate(def.id, def.name, def.kind, facts) ?: fromLabel(def.id, def.name, def.kind, def.choices, facts) }
 
     private fun fromDate(fieldId: String, name: String, kind: FieldKind, facts: DocumentFacts): Proposal? {
         if (kind != FieldKind.DATE) return null

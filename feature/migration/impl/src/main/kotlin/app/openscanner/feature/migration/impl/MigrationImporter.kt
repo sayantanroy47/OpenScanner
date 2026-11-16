@@ -133,6 +133,7 @@ class MigrationImporter(
     private fun workingTitleOf(item: MigrationItem): String = item.workingTitle ?: when (item.state) {
         // A killed worker from before working titles were kept: its document is found by the title it was given.
         ItemState.RUNNING -> item.title
+
         else -> "${item.title} (${UUID.randomUUID().toString().take(TAG_LENGTH)})"
     }
 

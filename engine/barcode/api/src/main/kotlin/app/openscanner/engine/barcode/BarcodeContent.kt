@@ -223,8 +223,10 @@ object BarcodeContentParser {
         val amount = when (scheme) {
             // UPI: `am`, in the currency `cu`, which is rupees when it is not given.
             "upi" -> query["am"]?.let(::plainAmount)?.let { "${query["cu"]?.uppercase() ?: "INR"} $it" }
+
             // BIP 21 and the coins that copied it: `amount`, in whole coins.
             in COIN_UNITS -> query["amount"]?.let(::plainAmount)?.let { "$it ${COIN_UNITS.getValue(scheme)}" }
+
             else -> null
         }
         return BarcodeContent.Payment(raw, scheme, payee ?: percentDecode(rest.substringBefore('?')), amount)

@@ -281,7 +281,12 @@ object NaturalOrder : Comparator<String> {
             val x = left[index]
             val y = right[index]
             // ASCII digits only: a name that starts with an Arabic-Indic or other digit is text, not a number to compare by value.
-            val result = if (x.first() in '0'..'9' && y.first() in '0'..'9') compareNumbers(x, y) else x.lowercase().compareTo(y.lowercase())
+            val result = if (x.first() in '0'..'9' &&
+                y.first() in '0'..'9'
+            )
+                compareNumbers(x, y)
+            else
+                x.lowercase().compareTo(y.lowercase())
             if (result != 0) return result
         }
         return left.size.compareTo(right.size)

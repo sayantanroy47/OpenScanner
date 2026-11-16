@@ -34,12 +34,12 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.openscanner.core.datastore.recognition.RecognitionSettings
 import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.PaperCutArt
-import app.openscanner.core.datastore.recognition.RecognitionSettings
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.security.EgressPermissions
 import app.openscanner.core.security.LanguagePack
@@ -56,11 +56,11 @@ import app.openscanner.core.ui.osViewModel
 import app.openscanner.core.ui.rememberPendingDelete
 import app.openscanner.core.ui.settingsRowHighlight
 import app.openscanner.feature.document.impl.R
+import kotlinx.coroutines.launch
 import java.io.IOException
 import java.io.InputStream
 import java.util.Locale
 import java.util.zip.ZipInputStream
-import kotlinx.coroutines.launch
 
 /**
  * Settings → Text recognition, and the Languages inside it (M1 tasks 1.2-07, 1.9-07; FR-OCR-001, FR-OCR-005).

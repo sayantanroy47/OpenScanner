@@ -140,7 +140,10 @@ object StagedDatabase {
             try {
                 barcodes.forEach { (id, text) ->
                     if (text == null) {
-                        connection.prepare("DELETE FROM barcode_scan WHERE id = ?").use { it.bindText(1, id); it.step() }
+                        connection.prepare("DELETE FROM barcode_scan WHERE id = ?").use {
+                            it.bindText(1, id)
+                            it.step()
+                        }
                     } else {
                         connection.prepare("UPDATE barcode_scan SET text = ? WHERE id = ?").use {
                             it.bindText(1, text)
@@ -192,8 +195,14 @@ object StagedDatabase {
 
     private fun deleteAssets(connection: SQLiteConnection, ids: Collection<String>) {
         ids.forEach { id ->
-            connection.prepare("DELETE FROM signature_placement WHERE assetId = ?").use { it.bindText(1, id); it.step() }
-            connection.prepare("DELETE FROM signature_asset WHERE id = ?").use { it.bindText(1, id); it.step() }
+            connection.prepare("DELETE FROM signature_placement WHERE assetId = ?").use {
+                it.bindText(1, id)
+                it.step()
+            }
+            connection.prepare("DELETE FROM signature_asset WHERE id = ?").use {
+                it.bindText(1, id)
+                it.step()
+            }
         }
     }
 

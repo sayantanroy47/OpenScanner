@@ -43,12 +43,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,7 +85,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.openscanner.core.designsystem.R as DesignSystemR
 import app.openscanner.core.designsystem.component.ConfirmSheet
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
@@ -100,12 +99,13 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.osAssistedViewModel
 import app.openscanner.engine.pdf.viewer.RenderedTile
-import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.nio.ByteBuffer
 import kotlin.math.roundToInt
+import app.openscanner.core.designsystem.R as DesignSystemR
 
 /** The font sizes the text tool offers, in points. */
 private val TEXT_SIZE_CHOICES: List<Float> = listOf(9f, 12f, 18f, 24f)
@@ -196,16 +196,24 @@ fun ContentEditScreen(
                     val pageMax = maxHeight * pageShare
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         when (state.status) {
-                            ContentEditStatus.LOADING -> ContentIntro(stringResource(R.string.os_feature_viewer_impl_content_edit_busy))
+                            ContentEditStatus.LOADING -> {
+                                ContentIntro(stringResource(R.string.os_feature_viewer_impl_content_edit_busy))
+                            }
 
-                            ContentEditStatus.PASSWORD_REQUIRED, ContentEditStatus.WRONG_PASSWORD -> ContentPasswordGate(
-                                status = state.status,
-                                onOpen = { viewModel.onAction(ContentEditAction.Unlock(it)) },
-                            )
+                            ContentEditStatus.PASSWORD_REQUIRED, ContentEditStatus.WRONG_PASSWORD -> {
+                                ContentPasswordGate(
+                                    status = state.status,
+                                    onOpen = { viewModel.onAction(ContentEditAction.Unlock(it)) },
+                                )
+                            }
 
-                            ContentEditStatus.FAILED -> ContentErrorLine(reasonKey = state.errorKey.orEmpty())
+                            ContentEditStatus.FAILED -> {
+                                ContentErrorLine(reasonKey = state.errorKey.orEmpty())
+                            }
 
-                            ContentEditStatus.READY -> ContentEditBody(state = state, pageMaxHeight = pageMax, onAction = viewModel::onAction)
+                            ContentEditStatus.READY -> {
+                                ContentEditBody(state = state, pageMaxHeight = pageMax, onAction = viewModel::onAction)
+                            }
                         }
                     }
                 }
@@ -426,36 +434,44 @@ private fun PageSwitcher(state: ContentEditUiState, enabled: Boolean, onShow: (I
 @Composable
 private fun AccessibleTargets(state: ContentEditUiState, enabled: Boolean, onAction: (ContentEditAction) -> Unit) {
     when (state.mode) {
-        ContentEditMode.EDIT_TEXT -> state.lines.forEachIndexed { index, line ->
-            OsListRow(
-                title = stringResource(R.string.os_feature_viewer_impl_content_edit_line_row, index + 1, line.text),
-                onClick = if (enabled) {
-                    { onAction(ContentEditAction.Tap((line.left + line.right) / 2f, (line.top + line.bottom) / 2f)) }
-                } else {
-                    null
-                },
-            )
-        }
-        ContentEditMode.REPLACE_IMAGE -> state.images
-            .filter { it.displayWidthPt > 0f && it.displayHeightPt > 0f }
-            .forEachIndexed { index, image ->
+        ContentEditMode.EDIT_TEXT -> {
+            state.lines.forEachIndexed { index, line ->
                 OsListRow(
-                    title = stringResource(R.string.os_feature_viewer_impl_content_edit_picture_row, index + 1),
+                    title = stringResource(R.string.os_feature_viewer_impl_content_edit_line_row, index + 1, line.text),
                     onClick = if (enabled) {
-                        {
-                            onAction(
-                                ContentEditAction.Tap(
-                                    image.leftPt + image.displayWidthPt / 2f,
-                                    image.topPt + image.displayHeightPt / 2f,
-                                ),
-                            )
-                        }
+                        { onAction(ContentEditAction.Tap((line.left + line.right) / 2f, (line.top + line.bottom) / 2f)) }
                     } else {
                         null
                     },
                 )
             }
-        ContentEditMode.ADD_TEXT, ContentEditMode.ADD_IMAGE, ContentEditMode.REDACT -> Unit
+        }
+
+        ContentEditMode.REPLACE_IMAGE -> {
+            state.images
+                .filter { it.displayWidthPt > 0f && it.displayHeightPt > 0f }
+                .forEachIndexed { index, image ->
+                    OsListRow(
+                        title = stringResource(R.string.os_feature_viewer_impl_content_edit_picture_row, index + 1),
+                        onClick = if (enabled) {
+                            {
+                                onAction(
+                                    ContentEditAction.Tap(
+                                        image.leftPt + image.displayWidthPt / 2f,
+                                        image.topPt + image.displayHeightPt / 2f,
+                                    ),
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                }
+        }
+
+        ContentEditMode.ADD_TEXT, ContentEditMode.ADD_IMAGE, ContentEditMode.REDACT -> {
+            Unit
+        }
     }
 }
 
@@ -792,28 +808,30 @@ private fun ModePanel(
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
         when (state.mode) {
             // The field comes once the place is chosen, focused with the keyboard up, so the text is typed straight after the tap.
-            ContentEditMode.ADD_TEXT -> if (state.placeX != null && state.placeY != null) {
-                TextDraft(state = state, enabled = enabled, focusKey = state.placeX to state.placeY, onAction = onAction)
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TEXT_SIZE_CHOICES.forEach { sizePt ->
-                        OsChip(
-                            text = stringResource(R.string.os_feature_viewer_impl_content_edit_size_chip, sizePt.roundToInt()),
-                            onClick = { onAction(ContentEditAction.SetDraftSize(sizePt)) },
-                            selected = state.draftSizePt == sizePt,
-                            enabled = enabled,
-                            modifier = Modifier.heightIn(min = CHIP_TOUCH_HEIGHT),
-                        )
+            ContentEditMode.ADD_TEXT -> {
+                if (state.placeX != null && state.placeY != null) {
+                    TextDraft(state = state, enabled = enabled, focusKey = state.placeX to state.placeY, onAction = onAction)
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TEXT_SIZE_CHOICES.forEach { sizePt ->
+                            OsChip(
+                                text = stringResource(R.string.os_feature_viewer_impl_content_edit_size_chip, sizePt.roundToInt()),
+                                onClick = { onAction(ContentEditAction.SetDraftSize(sizePt)) },
+                                selected = state.draftSizePt == sizePt,
+                                enabled = enabled,
+                                modifier = Modifier.heightIn(min = CHIP_TOUCH_HEIGHT),
+                            )
+                        }
                     }
+                    OsPrimaryButton(
+                        text = stringResource(R.string.os_feature_viewer_impl_content_edit_queue),
+                        onClick = { onAction(ContentEditAction.QueueText) },
+                        enabled = enabled && state.draftText.isNotBlank() && state.placeX != null,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    )
                 }
-                OsPrimaryButton(
-                    text = stringResource(R.string.os_feature_viewer_impl_content_edit_queue),
-                    onClick = { onAction(ContentEditAction.QueueText) },
-                    enabled = enabled && state.draftText.isNotBlank() && state.placeX != null,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                )
             }
 
             ContentEditMode.EDIT_TEXT -> {
@@ -834,21 +852,25 @@ private fun ModePanel(
                 }
             }
 
-            ContentEditMode.ADD_IMAGE -> OsPrimaryButton(
-                text = stringResource(R.string.os_feature_viewer_impl_content_edit_choose_picture),
-                onClick = onPickPicture,
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            ContentEditMode.ADD_IMAGE -> {
+                OsPrimaryButton(
+                    text = stringResource(R.string.os_feature_viewer_impl_content_edit_choose_picture),
+                    onClick = onPickPicture,
+                    enabled = enabled,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
 
-            ContentEditMode.REDACT -> Text(
-                text = stringResource(
-                    R.string.os_feature_viewer_impl_content_edit_redact_count,
-                    state.queued.count { it is PendingEdit.Redact },
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = OsTheme.colors.inkMuted,
-            )
+            ContentEditMode.REDACT -> {
+                Text(
+                    text = stringResource(
+                        R.string.os_feature_viewer_impl_content_edit_redact_count,
+                        state.queued.count { it is PendingEdit.Redact },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OsTheme.colors.inkMuted,
+                )
+            }
 
             ContentEditMode.REPLACE_IMAGE -> {
                 if (state.selectedImage != null) {

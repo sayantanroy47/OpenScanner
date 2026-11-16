@@ -108,7 +108,9 @@ internal class BoxClient(
                     parent = step.value
                 }
 
-                is Step.Stop -> return step
+                is Step.Stop -> {
+                    return step
+                }
             }
         }
         return Step.Ok(parent)
@@ -127,8 +129,14 @@ internal class BoxClient(
             HttpCall(method = "POST", url = "$apiBase/folders", headers = authorized(token), body = HttpBody.bytes(JSON_TYPE, body))
         }
         return when (exchange) {
-            is Exchange.Stop -> Step.Stop(exchange.result)
-            is Exchange.Lost -> Step.Stop(UploadResult.Retry(BoxReasons.NETWORK))
+            is Exchange.Stop -> {
+                Step.Stop(exchange.result)
+            }
+
+            is Exchange.Lost -> {
+                Step.Stop(UploadResult.Retry(BoxReasons.NETWORK))
+            }
+
             is Exchange.Reply -> {
                 val reply = exchange.reply
                 when {
@@ -143,7 +151,9 @@ internal class BoxClient(
                         if (id != null && isSafeId(id)) Step.Ok(id) else Step.Stop(failureFor(reply))
                     }
 
-                    else -> Step.Stop(failureFor(reply))
+                    else -> {
+                        Step.Stop(failureFor(reply))
+                    }
                 }
             }
         }
@@ -228,21 +238,37 @@ internal class BoxClient(
             putJsonObject("parent") { put("id", folderId) }
         }.toString().toByteArray(Charsets.UTF_8)
         val exchange = send { token ->
-            HttpCall(method = "OPTIONS", url = "$apiBase/files/content", headers = authorized(token), body = HttpBody.bytes(JSON_TYPE, body))
+            HttpCall(
+                method = "OPTIONS",
+                url = "$apiBase/files/content",
+                headers = authorized(token),
+                body = HttpBody.bytes(JSON_TYPE, body),
+            )
         }
         return when (exchange) {
-            is Exchange.Stop -> Step.Stop(exchange.result)
-            is Exchange.Lost -> Step.Stop(UploadResult.Retry(BoxReasons.NETWORK))
+            is Exchange.Stop -> {
+                Step.Stop(exchange.result)
+            }
+
+            is Exchange.Lost -> {
+                Step.Stop(UploadResult.Retry(BoxReasons.NETWORK))
+            }
+
             is Exchange.Reply -> {
                 val reply = exchange.reply
                 when {
-                    reply.isSuccess -> Step.Ok(null)
+                    reply.isSuccess -> {
+                        Step.Ok(null)
+                    }
+
                     reply.code == HTTP_CONFLICT -> {
                         val conflict = BoxJson.conflictOf(reply)?.let { conflictFrom(it) }
                         if (conflict != null) Step.Ok(conflict) else Step.Stop(failureFor(reply))
                     }
 
-                    else -> Step.Stop(failureFor(reply))
+                    else -> {
+                        Step.Stop(failureFor(reply))
+                    }
                 }
             }
         }
@@ -265,7 +291,9 @@ internal class BoxClient(
         }
         return when (exchange) {
             is Exchange.Stop -> Step.Stop(exchange.result)
+
             is Exchange.Lost -> Step.Stop(UploadResult.Retry(BoxReasons.NETWORK))
+
             is Exchange.Reply -> if (exchange.reply.isSuccess) {
                 Step.Ok(BoxJson.objectOf(exchange.reply).string("sha1"))
             } else {
@@ -314,7 +342,7 @@ internal class BoxClient(
                 "--$boundary\r\n" +
                 "Content-Disposition: form-data; name=\"file\"; filename=\"${quotedSafe(fileName)}\"\r\n" +
                 "Content-Type: application/octet-stream\r\n\r\n"
-            ).toByteArray(Charsets.UTF_8)
+        ).toByteArray(Charsets.UTF_8)
         val tail = "\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8)
         val media = HttpBody.fileRange(OCTET_STREAM, file, 0, total)
         val body = HttpBody("multipart/form-data; boundary=$boundary", head.size + total + tail.size) { out ->
@@ -365,8 +393,14 @@ internal class BoxClient(
             HttpCall(method = "POST", url = url, headers = authorized(token), body = HttpBody.bytes(JSON_TYPE, body))
         }
         return when (exchange) {
-            is Exchange.Stop -> Step.Stop(exchange.result)
-            is Exchange.Lost -> Step.Stop(UploadResult.Retry(BoxReasons.NETWORK))
+            is Exchange.Stop -> {
+                Step.Stop(exchange.result)
+            }
+
+            is Exchange.Lost -> {
+                Step.Stop(UploadResult.Retry(BoxReasons.NETWORK))
+            }
+
             is Exchange.Reply -> {
                 val reply = exchange.reply
                 if (!reply.isSuccess) {
@@ -434,15 +468,24 @@ internal class BoxClient(
                         request.onProgress(bytesOf(parts))
                     }
 
-                    PartOutcome.Gone -> return UploadResult.Retry(BoxReasons.SESSION_EXPIRED)
-                    is PartOutcome.Limited -> return partial(session, partSize, parts, outcome.afterMillis)
+                    PartOutcome.Gone -> {
+                        return UploadResult.Retry(BoxReasons.SESSION_EXPIRED)
+                    }
+
+                    is PartOutcome.Limited -> {
+                        return partial(session, partSize, parts, outcome.afterMillis)
+                    }
+
                     // The same part is sent again: moving on would leave a hole that Box refuses at the commit.
                     PartOutcome.Lost -> {
                         if (++failures > maxTransferFailures) return partial(session, partSize, parts)
                         backoff(failures)
                         continue
                     }
-                    is PartOutcome.Stop -> return stopped(outcome.result, session, partSize, parts)
+
+                    is PartOutcome.Stop -> {
+                        return stopped(outcome.result, session, partSize, parts)
+                    }
                 }
             }
             offset += partSize
@@ -462,8 +505,14 @@ internal class BoxClient(
             )
         }
         return when (exchange) {
-            is Exchange.Stop -> PartOutcome.Stop(exchange.result)
-            is Exchange.Lost -> PartOutcome.Lost
+            is Exchange.Stop -> {
+                PartOutcome.Stop(exchange.result)
+            }
+
+            is Exchange.Lost -> {
+                PartOutcome.Lost
+            }
+
             is Exchange.Reply -> {
                 val reply = exchange.reply
                 when {
@@ -476,11 +525,22 @@ internal class BoxClient(
                         }
                     }
 
-                    reply.code == HTTP_NOT_FOUND -> PartOutcome.Gone
-                    reply.code == HTTP_TOO_MANY_REQUESTS -> PartOutcome.Limited(BoxJson.retryAfterMillis(reply))
-                    reply.code >= HTTP_SERVER_ERROR -> BoxJson.retryAfterMillis(reply)
-                        ?.let { PartOutcome.Limited(it) } ?: PartOutcome.Lost
-                    else -> PartOutcome.Stop(failureFor(reply))
+                    reply.code == HTTP_NOT_FOUND -> {
+                        PartOutcome.Gone
+                    }
+
+                    reply.code == HTTP_TOO_MANY_REQUESTS -> {
+                        PartOutcome.Limited(BoxJson.retryAfterMillis(reply))
+                    }
+
+                    reply.code >= HTTP_SERVER_ERROR -> {
+                        BoxJson.retryAfterMillis(reply)
+                            ?.let { PartOutcome.Limited(it) } ?: PartOutcome.Lost
+                    }
+
+                    else -> {
+                        PartOutcome.Stop(failureFor(reply))
+                    }
                 }
             }
         }
@@ -555,15 +615,24 @@ internal class BoxClient(
             )
         }
         return when (exchange) {
-            is Exchange.Stop -> stopped(exchange.result, session, partSize, parts)
-            is Exchange.Lost -> partial(session, partSize, parts)
+            is Exchange.Stop -> {
+                stopped(exchange.result, session, partSize, parts)
+            }
+
+            is Exchange.Lost -> {
+                partial(session, partSize, parts)
+            }
+
             is Exchange.Reply -> {
                 val reply = exchange.reply
                 when {
                     // Box is still assembling the file: the wait it names (Retry-After) is honoured before the next commit.
                     reply.code == HTTP_ACCEPTED -> partial(session, partSize, parts, BoxJson.retryAfterMillis(reply))
+
                     reply.isSuccess -> storedEntry(reply)
+
                     reply.code == HTTP_NOT_FOUND -> UploadResult.Retry(BoxReasons.SESSION_EXPIRED)
+
                     else -> failureFor(reply)
                 }
             }
@@ -645,15 +714,33 @@ internal class BoxClient(
                 UploadResult.Retry(BoxReasons.FOLDER_GONE)
             }
 
-            code == "storage_limit_exceeded" || reply.code == HTTP_INSUFFICIENT_STORAGE ->
+            code == "storage_limit_exceeded" || reply.code == HTTP_INSUFFICIENT_STORAGE -> {
                 UploadResult.Failed(BoxReasons.STORAGE_FULL)
+            }
 
-            code == "item_name_invalid" || code == "item_name_too_long" -> UploadResult.Failed(BoxReasons.NAME_REFUSED)
-            code == "file_size_limit_exceeded" -> UploadResult.Failed(BoxReasons.FILE_TOO_LARGE)
-            reply.code == HTTP_TOO_MANY_REQUESTS -> UploadResult.Retry(BoxReasons.RATE_LIMITED, retryAfter)
-            reply.code == HTTP_CONFLICT -> UploadResult.Retry(BoxReasons.CONFLICT)
-            reply.code >= HTTP_SERVER_ERROR -> UploadResult.Retry(BoxReasons.UNAVAILABLE, retryAfter)
-            else -> UploadResult.Failed(BoxReasons.REFUSED)
+            code == "item_name_invalid" || code == "item_name_too_long" -> {
+                UploadResult.Failed(BoxReasons.NAME_REFUSED)
+            }
+
+            code == "file_size_limit_exceeded" -> {
+                UploadResult.Failed(BoxReasons.FILE_TOO_LARGE)
+            }
+
+            reply.code == HTTP_TOO_MANY_REQUESTS -> {
+                UploadResult.Retry(BoxReasons.RATE_LIMITED, retryAfter)
+            }
+
+            reply.code == HTTP_CONFLICT -> {
+                UploadResult.Retry(BoxReasons.CONFLICT)
+            }
+
+            reply.code >= HTTP_SERVER_ERROR -> {
+                UploadResult.Retry(BoxReasons.UNAVAILABLE, retryAfter)
+            }
+
+            else -> {
+                UploadResult.Failed(BoxReasons.REFUSED)
+            }
         }
     }
 
@@ -709,9 +796,9 @@ internal class BoxClient(
 
     companion object {
         /**
-     * A file this size or more goes through an upload session. Box takes a single request up to 50 MB and asks for chunked upload
-     * above that; this client switches at 20 MB, well inside the single-request limit.
-     */
+         * A file this size or more goes through an upload session. Box takes a single request up to 50 MB and asks for chunked upload
+         * above that; this client switches at 20 MB, well inside the single-request limit.
+         */
         const val SINGLE_MAX_BYTES = 20L * 1024 * 1024
 
         /** Dropped parts one attempt survives before handing the session back to the queue. */

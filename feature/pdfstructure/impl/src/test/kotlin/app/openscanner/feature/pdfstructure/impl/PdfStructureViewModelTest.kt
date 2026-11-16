@@ -12,6 +12,7 @@ import app.openscanner.engine.pdf.PdfWord
 import app.openscanner.engine.pdf.PdfWriteResult
 import app.openscanner.engine.pdf.RasterizedPage
 import app.openscanner.engine.pdf.edit.PdfEditEngine
+import app.openscanner.engine.pdf.edit.PdfEditException
 import app.openscanner.engine.pdf.edit.PdfEditor
 import app.openscanner.engine.pdf.searchable.SearchableMode
 import app.openscanner.engine.pdf.structure.OutlineEntry
@@ -19,16 +20,15 @@ import app.openscanner.engine.pdf.structure.PageLabelRange
 import app.openscanner.engine.pdf.structure.PageLabelStyle
 import app.openscanner.engine.pdf.viewer.PdfDocument
 import app.openscanner.engine.pdf.viewer.PdfEngine
+import app.openscanner.engine.pdf.viewer.PdfLink
 import app.openscanner.engine.pdf.viewer.PdfOpenException
 import app.openscanner.engine.pdf.viewer.PdfOpenFailure
-import app.openscanner.engine.pdf.viewer.PdfLink
 import app.openscanner.engine.pdf.viewer.PdfOutlineItem
 import app.openscanner.engine.pdf.viewer.PdfPageText
 import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
-import app.openscanner.engine.pdf.edit.PdfEditException
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -423,9 +423,7 @@ class PdfStructureViewModelTest {
     @Test
     fun a_failed_edit_is_reported_and_leaves_the_editor_unsaved() = runTest {
         val failing = object : RecordingEditor(4, emptyList()) {
-            override suspend fun replaceOutline(entries: List<OutlineEntry>) {
-                throw PdfEditException("write failed")
-            }
+            override suspend fun replaceOutline(entries: List<OutlineEntry>): Unit = throw PdfEditException("write failed")
         }
         val (model, _) = viewModel(pages = 4, editor = failing)
         model.onAction(PdfStructureAction.AddBookmark("Chapter", page = 0))
@@ -459,9 +457,7 @@ class PdfStructureViewModelTest {
     fun a_failed_save_does_not_tell_the_library_anything_changed() = runTest {
         val recording = RecordingDocuments(folder.newFile("recorded.pdf"))
         val failing = object : RecordingEditor(4, emptyList()) {
-            override suspend fun replaceOutline(entries: List<OutlineEntry>) {
-                throw PdfEditException("write failed")
-            }
+            override suspend fun replaceOutline(entries: List<OutlineEntry>): Unit = throw PdfEditException("write failed")
         }
         val (model, _) = viewModel(pages = 4, editor = failing, documents = recording)
         model.onAction(PdfStructureAction.AddBookmark("Chapter", page = 0))

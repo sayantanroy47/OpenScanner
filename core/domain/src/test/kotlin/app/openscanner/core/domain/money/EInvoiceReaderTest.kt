@@ -157,7 +157,10 @@ class EInvoiceReaderTest {
     @Test
     fun lines_that_do_not_add_up_to_the_line_total_flag_the_invoice() {
         // The first line total is the line item's; the header's own total is the second occurrence.
-        val tampered = cii.replaceFirst("<ram:LineTotalAmount>200.00</ram:LineTotalAmount>", "<ram:LineTotalAmount>210.00</ram:LineTotalAmount>")
+        val tampered = cii.replaceFirst(
+            "<ram:LineTotalAmount>200.00</ram:LineTotalAmount>",
+            "<ram:LineTotalAmount>210.00</ram:LineTotalAmount>",
+        )
         val read = EInvoiceReader.read(tampered.toByteArray())!!
 
         assertThat(checkOf(read, CheckRule.LINES_SUM)!!.passed).isFalse()

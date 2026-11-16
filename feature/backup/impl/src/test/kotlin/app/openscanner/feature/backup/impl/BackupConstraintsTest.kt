@@ -8,9 +8,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.ConscryptMode
 
-/** What a scheduled backup waits for (FR-SND-013): Wi-Fi and a charger for a cloud destination, enough battery for a folder. */
 // Conscrypt off: Robolectric would install it as a JCE provider for the whole test JVM, and the plain-JVM crypto tests that run after
 // this one then fail inside the JDK's provider verification (see core:security's SharedPreferencesSecretSourceTest).
+
+/** What a scheduled backup waits for (FR-SND-013): Wi-Fi and a charger for a cloud destination, enough battery for a folder. */
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @RunWith(RobolectricTestRunner::class)
 class BackupConstraintsTest {

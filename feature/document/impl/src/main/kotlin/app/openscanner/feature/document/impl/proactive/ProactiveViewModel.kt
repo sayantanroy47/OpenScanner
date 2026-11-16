@@ -11,7 +11,6 @@ import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.domain.extract.MetadataField
 import app.openscanner.core.domain.naming.ExtractedFieldRepository
 import app.openscanner.core.domain.ocr.OcrJob
-import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.core.domain.proactive.ActionRecord
 import app.openscanner.core.domain.proactive.ChainStep
 import app.openscanner.core.domain.proactive.DocumentLink
@@ -33,6 +32,7 @@ import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Page
 import app.openscanner.core.model.PageId
+import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.feature.document.impl.DocumentViewModel
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted

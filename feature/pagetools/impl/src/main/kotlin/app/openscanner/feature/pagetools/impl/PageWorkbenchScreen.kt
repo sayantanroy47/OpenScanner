@@ -6,8 +6,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -43,8 +43,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.ConfirmSheet
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
-import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsSecondaryButton
+import app.openscanner.core.designsystem.component.OsSectionHeader
 import app.openscanner.core.designsystem.component.OsSegmentedControl
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
@@ -59,10 +59,10 @@ import app.openscanner.core.ui.TemplateTokenChoice
 import app.openscanner.core.ui.TemplateTokenField
 import app.openscanner.core.ui.WorkbenchJob
 import app.openscanner.core.ui.osViewModel
-import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.OutputStream
 
 /** What the stamps-and-order screen is doing: putting the pages in order, or stamping them with numbers or a watermark. */
 private enum class PageMode { ORDER, NUMBERS, WATERMARK }
@@ -196,6 +196,7 @@ private fun WorkbenchContent(
         )
 
         working != null -> working
+
         state.resultDocumentId != null -> WorkbenchJob.Done(
             title = stringResource(R.string.os_feature_pagetools_impl_workbench_done_title),
             whereItWent = stringResource(
@@ -400,7 +401,12 @@ private fun PageStrip(
                         selected = chosen,
                         onClick = {
                             onAction(
-                                if (state.picked != null) PageWorkbenchAction.DropBefore(cell.key) else PageWorkbenchAction.ToggleSelect(cell.key),
+                                if (state.picked !=
+                                    null
+                                )
+                                    PageWorkbenchAction.DropBefore(cell.key)
+                                else
+                                    PageWorkbenchAction.ToggleSelect(cell.key),
                             )
                         },
                     )
@@ -820,11 +826,13 @@ private fun ColumnScope.LayoutExtras(state: PageWorkbenchUiState, onAction: (Pag
             )
         }
 
-        WorkbenchLayoutMode.BOOKLET -> PdfTextField(
-            value = form.pagesPerSignature,
-            onValueChange = { onAction(PageWorkbenchAction.EditLayout(form.copy(pagesPerSignature = it))) },
-            label = stringResource(R.string.os_feature_pagetools_impl_workbench_signature),
-        )
+        WorkbenchLayoutMode.BOOKLET -> {
+            PdfTextField(
+                value = form.pagesPerSignature,
+                onValueChange = { onAction(PageWorkbenchAction.EditLayout(form.copy(pagesPerSignature = it))) },
+                label = stringResource(R.string.os_feature_pagetools_impl_workbench_signature),
+            )
+        }
     }
 }
 

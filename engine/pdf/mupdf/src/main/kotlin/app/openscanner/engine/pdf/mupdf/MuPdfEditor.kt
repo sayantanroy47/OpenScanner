@@ -311,31 +311,43 @@ class MuPdfEditor(
 
     /** One edit against the open copy. A redaction removes what is under its box for good (A4b-014). Returns the native status. */
     private fun applyEdit(session: Long, document: Int, edit: PdfContentEdit): Int = when (edit) {
-        is PdfContentEdit.AddText -> NativePdfEdit.addText(
-            session,
-            document,
-            edit.pageIndex,
-            edit.fontBytes,
-            edit.text.toByteArray(Charsets.UTF_8),
-            edit.sizePt,
-            edit.color.red,
-            edit.color.green,
-            edit.color.blue,
-            edit.x,
-            edit.y,
-        )
-        is PdfContentEdit.AddImage -> NativePdfEdit.addImage(
-            session,
-            document,
-            edit.pageIndex,
-            edit.bytes,
-            edit.x,
-            edit.y,
-            edit.width,
-            edit.height,
-        )
-        is PdfContentEdit.ReplaceImage -> NativePdfEdit.replaceImage(session, document, edit.pageIndex, edit.resourceName, edit.bytes)
-        is PdfContentEdit.Redact -> redact(session, document, edit)
+        is PdfContentEdit.AddText -> {
+            NativePdfEdit.addText(
+                session,
+                document,
+                edit.pageIndex,
+                edit.fontBytes,
+                edit.text.toByteArray(Charsets.UTF_8),
+                edit.sizePt,
+                edit.color.red,
+                edit.color.green,
+                edit.color.blue,
+                edit.x,
+                edit.y,
+            )
+        }
+
+        is PdfContentEdit.AddImage -> {
+            NativePdfEdit.addImage(
+                session,
+                document,
+                edit.pageIndex,
+                edit.bytes,
+                edit.x,
+                edit.y,
+                edit.width,
+                edit.height,
+            )
+        }
+
+        is PdfContentEdit.ReplaceImage -> {
+            NativePdfEdit.replaceImage(session, document, edit.pageIndex, edit.resourceName, edit.bytes)
+        }
+
+        is PdfContentEdit.Redact -> {
+            redact(session, document, edit)
+        }
+
         is PdfContentEdit.ReplaceTextRun -> {
             // The old glyphs go first: the overlay is written after them, or the clearing would remove the new text where the two
             // overlap. A missing glyph then fails the whole edit, and the copy is discarded with the file untouched. The clearing is

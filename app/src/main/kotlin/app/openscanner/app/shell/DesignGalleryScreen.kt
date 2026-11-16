@@ -284,7 +284,11 @@ private fun TitleBarsSection() {
             // Rows under the bar, so the reviewer can see they do not read through it.
             Column(Modifier.fillMaxSize().glassSource(glass).padding(top = 30.dp, start = 16.dp)) {
                 repeat(4) {
-                    Text(stringResource(R.string.os_gallery_r1_sample_document), color = OsTheme.colors.ink, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.os_gallery_r1_sample_document),
+                        color = OsTheme.colors.ink,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                 }
             }
             OsCollapsedTitleBar(
@@ -300,7 +304,11 @@ private fun TitleBarsSection() {
         Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(OsTheme.shape.card))) {
             Column(Modifier.fillMaxSize().glassSource(clearGlass).padding(top = 30.dp, start = 16.dp)) {
                 repeat(4) {
-                    Text(stringResource(R.string.os_gallery_r1_sample_document), color = OsTheme.colors.ink, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.os_gallery_r1_sample_document),
+                        color = OsTheme.colors.ink,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                 }
             }
             OsCollapsedTitleBar(
@@ -356,8 +364,13 @@ private fun MenusAndSheetsSection() {
             title = stringResource(R.string.os_gallery_r1_sheet_title),
             subtitle = stringResource(R.string.os_gallery_r1_sheet_subtitle),
         ) {
-            OsListRow(title = stringResource(R.string.os_gallery_row_title_subtitle), subtitle = stringResource(R.string.os_gallery_row_subtitle))
-            OsPrimaryButton(text = stringResource(R.string.os_gallery_button_primary), onClick = { sheetOpen = false }, modifier = Modifier.fillMaxWidth())
+            OsListRow(
+                title = stringResource(R.string.os_gallery_row_title_subtitle),
+                subtitle = stringResource(R.string.os_gallery_row_subtitle),
+            )
+            OsPrimaryButton(text = stringResource(R.string.os_gallery_button_primary), onClick = {
+                sheetOpen = false
+            }, modifier = Modifier.fillMaxWidth())
         }
     }
     if (confirmOpen) {
@@ -415,7 +428,10 @@ private fun StatesSection() {
             skeleton = { OsSkeletonRow() },
             loadingLabel = stringResource(R.string.os_gallery_r1_loading_label),
         ) {
-            OsListRow(title = stringResource(R.string.os_gallery_r1_sample_document), subtitle = stringResource(R.string.os_gallery_r1_sample_month))
+            OsListRow(
+                title = stringResource(R.string.os_gallery_r1_sample_document),
+                subtitle = stringResource(R.string.os_gallery_r1_sample_month),
+            )
         }
         OsProgressCard(
             title = stringResource(R.string.os_gallery_r1_reading_text),
@@ -457,7 +473,8 @@ private fun WorkbenchSection() {
     val split = rememberSplit()
     var quality by remember { mutableIntStateOf(1) }
     var page by remember { mutableIntStateOf(1) }
-    val qualities = listOf(R.string.os_gallery_r1_quality_best, R.string.os_gallery_r1_quality_balanced, R.string.os_gallery_r1_quality_smallest)
+    val qualities =
+        listOf(R.string.os_gallery_r1_quality_best, R.string.os_gallery_r1_quality_balanced, R.string.os_gallery_r1_quality_smallest)
     Box(
         Modifier
             .fillMaxWidth()

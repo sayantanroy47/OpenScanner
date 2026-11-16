@@ -56,10 +56,15 @@ object Fb2 {
                 XmlPullParser.START_TAG -> {
                     val name = localName(parser.name)
                     when {
-                        name == "description" -> inDescription = true
-                        inDescription -> if (name == "book-title") {
-                            inBookTitle = true
-                            bookTitle.setLength(0)
+                        name == "description" -> {
+                            inDescription = true
+                        }
+
+                        inDescription -> {
+                            if (name == "book-title") {
+                                inBookTitle = true
+                                bookTitle.setLength(0)
+                            }
                         }
 
                         name == "binary" -> {
@@ -67,7 +72,10 @@ object Fb2 {
                             binaryText.setLength(0)
                         }
 
-                        name == "section" -> sectionDepth++
+                        name == "section" -> {
+                            sectionDepth++
+                        }
+
                         name == "image" -> {
                             val id = hrefOf(parser)
                             if (id != null) {
@@ -100,13 +108,19 @@ object Fb2 {
                             binaryId = null
                         }
 
-                        name == "description" -> inDescription = false
+                        name == "description" -> {
+                            inDescription = false
+                        }
+
                         name == "book-title" -> {
                             inBookTitle = false
                             if (title == null) title = normalize(bookTitle.toString()).ifEmpty { null }
                         }
 
-                        name == "section" -> sectionDepth--
+                        name == "section" -> {
+                            sectionDepth--
+                        }
+
                         block != null && name == blockName -> {
                             val text = normalize(block.toString())
                             if (text.isNotEmpty()) {
@@ -155,7 +169,10 @@ object Fb2 {
                     out.append("\n\n")
                 }
 
-                is Fb2Block.Paragraph -> out.append(block.text).append("\n\n")
+                is Fb2Block.Paragraph -> {
+                    out.append(block.text).append("\n\n")
+                }
+
                 is Fb2Block.Picture -> {
                     val picture = book.pictures[block.id]?.let { decodePicture(it, maxWidthPt, maxHeightPt) }
                     if (picture == null) {

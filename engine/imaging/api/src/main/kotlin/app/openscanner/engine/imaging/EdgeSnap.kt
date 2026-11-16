@@ -443,14 +443,17 @@ object EdgeSnap {
                 out[0] = t
                 out[1] = s
             }
+
             1 -> {
                 out[0] = width - s
                 out[1] = t
             }
+
             2 -> {
                 out[0] = width - t
                 out[1] = height - s
             }
+
             else -> {
                 out[0] = s
                 out[1] = height - t
@@ -493,7 +496,10 @@ object EdgeSnap {
             val cross = (bx - ax) * (cy - by) - (by - ay) * (cx - bx)
             if (abs(cross) < 1e-9) return false
             val s = if (cross > 0) 1 else -1
-            if (sign == 0) sign = s else if (s != sign) return false
+            if (sign == 0)
+                sign = s
+            else if (s != sign)
+                return false
         }
         return true
     }

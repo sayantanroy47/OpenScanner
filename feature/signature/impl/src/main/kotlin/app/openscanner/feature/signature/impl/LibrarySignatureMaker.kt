@@ -24,13 +24,13 @@ import app.openscanner.engine.signature.SignatureKind
 import app.openscanner.feature.signature.api.MadeSignature
 import app.openscanner.feature.signature.api.SignatureMaker
 import app.openscanner.feature.signature.api.SignatureMakerMode
-import app.openscanner.feature.signature.impl.R as SignatureR
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import app.openscanner.feature.signature.impl.R as SignatureR
 
 /**
  * The signature maker other features use (R.6 gap, R.14d2): the same pad and typed name the signature layer's maker shows, kept in the

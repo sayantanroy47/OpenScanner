@@ -120,8 +120,14 @@ fun withSavedStateOwner(extras: CreationExtras): CreationExtras {
     val defaults = (owner as? HasDefaultViewModelProviderFactory)?.defaultViewModelCreationExtras ?: return extras
     return remember(extras, owner) {
         MutableCreationExtras(extras).apply {
-            if (extras[SAVED_STATE_REGISTRY_OWNER_KEY] == null) defaults[SAVED_STATE_REGISTRY_OWNER_KEY]?.let { set(SAVED_STATE_REGISTRY_OWNER_KEY, it) }
-            if (extras[VIEW_MODEL_STORE_OWNER_KEY] == null) defaults[VIEW_MODEL_STORE_OWNER_KEY]?.let { set(VIEW_MODEL_STORE_OWNER_KEY, it) }
+            if (extras[SAVED_STATE_REGISTRY_OWNER_KEY] ==
+                null
+            )
+                defaults[SAVED_STATE_REGISTRY_OWNER_KEY]?.let { set(SAVED_STATE_REGISTRY_OWNER_KEY, it) }
+            if (extras[VIEW_MODEL_STORE_OWNER_KEY] ==
+                null
+            )
+                defaults[VIEW_MODEL_STORE_OWNER_KEY]?.let { set(VIEW_MODEL_STORE_OWNER_KEY, it) }
             if (extras[DEFAULT_ARGS_KEY] == null) defaults[DEFAULT_ARGS_KEY]?.let { set(DEFAULT_ARGS_KEY, it) }
         }
     }

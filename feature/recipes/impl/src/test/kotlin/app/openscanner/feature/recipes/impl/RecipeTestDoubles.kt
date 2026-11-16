@@ -1,27 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.recipes.impl
 
+import app.openscanner.core.data.rules.RuleStore
 import app.openscanner.core.database.RecipeDao
 import app.openscanner.core.database.RecipeEntity
 import app.openscanner.core.database.RecipeRunEntity
 import app.openscanner.core.database.RecipeRunItemEntity
-import app.openscanner.core.domain.recipe.RecipeRunHost
-import app.openscanner.core.domain.recipe.RecipeDocument
-import app.openscanner.core.domain.recipe.RecipeStepRegistry
 import app.openscanner.core.domain.recipe.PdfRecipe
+import app.openscanner.core.domain.recipe.RecipeDocument
+import app.openscanner.core.domain.recipe.RecipeRunHost
+import app.openscanner.core.domain.recipe.RecipeStepRegistry
 import app.openscanner.core.domain.recipe.steps.CompressStepExecutor
 import app.openscanner.core.domain.recipe.steps.PageNumbersStepExecutor
 import app.openscanner.core.domain.recipe.steps.ProtectStepExecutor
 import app.openscanner.core.domain.recipe.steps.RenameStepExecutor
 import app.openscanner.core.domain.recipe.steps.WatermarkStepExecutor
-import app.openscanner.core.data.rules.RuleStore
 import app.openscanner.core.model.Automation
 import app.openscanner.core.model.AutomationId
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
+import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.model.RuleId
 import app.openscanner.core.model.RuleLogEntry
-import app.openscanner.core.model.DocumentKind
 import app.openscanner.engine.pdf.PdfAssembly
 import app.openscanner.engine.pdf.PdfContentEdit
 import app.openscanner.engine.pdf.PdfContentResult
@@ -123,7 +123,10 @@ fun testRegistry(): RecipeStepRegistry {
 }
 
 /** A recipe with the given steps, as the editor would store it. */
-fun recipeNamed(name: String, vararg steps: app.openscanner.core.domain.recipe.RecipeStep): PdfRecipe = PdfRecipe(name = name, steps = steps.toList())
+fun recipeNamed(
+    name: String,
+    vararg steps: app.openscanner.core.domain.recipe.RecipeStep,
+): PdfRecipe = PdfRecipe(name = name, steps = steps.toList())
 
 /** The library's documents: each id with its title, and the PDF file of those that have one. */
 class FakeRecipeDocuments(

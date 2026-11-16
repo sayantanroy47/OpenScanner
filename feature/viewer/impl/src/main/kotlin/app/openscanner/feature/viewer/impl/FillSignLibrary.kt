@@ -15,10 +15,10 @@ import app.openscanner.core.domain.extract.ScanTextFields
 import app.openscanner.core.domain.proactive.ProactiveStore
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
-import app.openscanner.engine.pdf.forms.ProfileField
 import app.openscanner.engine.pdf.PdfOverlay
 import app.openscanner.engine.pdf.PdfOverlayWriter
 import app.openscanner.engine.pdf.PdfWriteException
+import app.openscanner.engine.pdf.forms.ProfileField
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.engine.pdf.viewer.PdfSource
 import app.openscanner.engine.pdf.viewer.TileRequest
@@ -129,6 +129,7 @@ class DocumentFillSignLibrary(
                     offer(ProfileField.LAST_NAME, mrz.surname, source)
                     offer(ProfileField.FULL_NAME, listOf(mrz.givenNames, mrz.surname).filter { it.isNotBlank() }.joinToString(" "), source)
                 }
+
                 is DocumentFields.Contact -> {
                     val draft = scan.draft
                     offer(ProfileField.FULL_NAME, draft.name, source)
@@ -136,7 +137,10 @@ class DocumentFillSignLibrary(
                     offer(ProfileField.PHONE, draft.phones.firstOrNull()?.number, source)
                     offer(ProfileField.ADDRESS, draft.address, source)
                 }
-                null -> Unit
+
+                null -> {
+                    Unit
+                }
             }
         }
         // The recognised text of each scan gives what those fields did not hold.

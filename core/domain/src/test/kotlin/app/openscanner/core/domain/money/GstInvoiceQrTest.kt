@@ -71,6 +71,7 @@ class GstInvoiceQrTest {
 
     @Test
     fun claims_nested_as_a_json_string_in_data_are_read_when_the_flat_claims_are_absent() {
+        @Suppress("ktlint:standard:max-line-length")
         val nested = """{"Version":"1.1","data":"{\"Irn\":\"$irn\",\"SellerGstin\":\"27AAPFU0939F1ZV\",\"DocNo\":\"A-1\",\"DocDt\":\"01/02/2026\",\"TotInvVal\":5}"}"""
 
         val read = GstInvoiceQr.read(token(nested))!!

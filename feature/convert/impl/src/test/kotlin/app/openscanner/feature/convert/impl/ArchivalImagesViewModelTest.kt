@@ -100,7 +100,7 @@ class ArchivalImagesViewModelTest {
                 pictures = FakePictures(pages),
                 scans = FakeScans(),
                 binariser = FakeImageOps(),
-                workspace = ConversionWorkspace(temp.newFolder("workspace-${pages}-${copies.size}")),
+                workspace = ConversionWorkspace(temp.newFolder("workspace-$pages-${copies.size}")),
                 dispatchers = dispatchers,
             ),
             dispatchers,

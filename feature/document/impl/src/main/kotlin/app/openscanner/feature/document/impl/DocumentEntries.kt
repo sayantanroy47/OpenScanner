@@ -2,10 +2,10 @@
 package app.openscanner.feature.document.impl
 
 import android.net.Uri
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -20,9 +20,9 @@ import app.openscanner.core.model.StorageBreakdown
 import app.openscanner.core.navigation.AllToolsRoute
 import app.openscanner.core.navigation.AppNavigator
 import app.openscanner.core.navigation.CameraRoute
+import app.openscanner.core.navigation.DoMoreOffer
 import app.openscanner.core.navigation.DocumentHistoryRoute
 import app.openscanner.core.navigation.DocumentRoute
-import app.openscanner.core.navigation.DoMoreOffer
 import app.openscanner.core.navigation.EditorRoute
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.IdPhotoRoute

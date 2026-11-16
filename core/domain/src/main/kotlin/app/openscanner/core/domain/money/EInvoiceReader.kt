@@ -56,10 +56,11 @@ object EInvoiceReader {
      * Whether the XML declares a DTD or an entity. The bytes are read as UTF-8 and as both UTF-16 byte orders: an XML file may be any of
      * them, and a UTF-16 file read as UTF-8 hides its DOCTYPE from the check, leaving the parser's own switch as the only guard.
      */
-    private fun declaresDtdOrEntity(bytes: ByteArray): Boolean = listOf(Charsets.UTF_8, Charsets.UTF_16LE, Charsets.UTF_16BE).any { charset ->
-        val text = String(bytes, charset)
-        text.contains("<!DOCTYPE") || text.contains("<!ENTITY")
-    }
+    private fun declaresDtdOrEntity(bytes: ByteArray): Boolean =
+        listOf(Charsets.UTF_8, Charsets.UTF_16LE, Charsets.UTF_16BE).any { charset ->
+            val text = String(bytes, charset)
+            text.contains("<!DOCTYPE") || text.contains("<!ENTITY")
+        }
 
     /** The first XML attachment of a PDF that is an e-invoice, or null when none is. */
     fun fromAttachments(attachments: List<PdfAttachment>): FinancialRead? = attachments.asSequence()

@@ -180,7 +180,10 @@ class FinancialReadViewModel(
             return
         }
         mutableState.update { it.copy(filing = true) }
-        launchGuarded("filing the read failed", onFailure = { mutableState.update { it.copy(problem = ReadProblem.STORAGE, filing = false) } }) {
+        launchGuarded(
+            "filing the read failed",
+            onFailure = { mutableState.update { it.copy(problem = ReadProblem.STORAGE, filing = false) } },
+        ) {
             // The receipt may have been filed from another screen since this one loaded; that entry is the one it has.
             val existing = current.documentId?.let { expenses.entriesOfDocument(it).firstOrNull() }
             if (existing != null) {

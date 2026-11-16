@@ -101,14 +101,20 @@ class LibraryExportViewModel(
                 }
             }
 
-            LibraryExportAction.Start -> start()
+            LibraryExportAction.Start -> {
+                start()
+            }
+
             LibraryExportAction.Reset -> {
                 following?.cancel()
                 mutable.update {
                     it.copy(phase = LibraryExportPhase.CHOOSE, folder = null, outcome = null, done = 0, total = 0, stopping = false)
                 }
             }
-            LibraryExportAction.Stop -> stop()
+
+            LibraryExportAction.Stop -> {
+                stop()
+            }
         }
     }
 
@@ -140,10 +146,15 @@ class LibraryExportViewModel(
     private fun LibraryExportUiState.withExport(progress: WorkProgress<LibraryExportOutcome>): LibraryExportUiState =
         when (progress) {
             WorkProgress.Queued -> copy(phase = LibraryExportPhase.RUNNING)
+
             is WorkProgress.Running -> copy(phase = LibraryExportPhase.RUNNING, done = progress.done, total = progress.total)
+
             is WorkProgress.Finished -> copy(phase = LibraryExportPhase.DONE, outcome = progress.outcome, stopping = false)
+
             WorkProgress.Failed -> copy(phase = LibraryExportPhase.FAILED, stopping = false)
+
             WorkProgress.Cancelled -> copy(phase = LibraryExportPhase.STOPPED, stopping = false)
+
             // An export never stops for a reason it resumes from; if it reports one, it is a failure on the screen.
             is WorkProgress.Stopped -> copy(phase = LibraryExportPhase.FAILED)
         }

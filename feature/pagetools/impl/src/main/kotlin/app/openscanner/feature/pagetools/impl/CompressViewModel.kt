@@ -124,7 +124,10 @@ class CompressViewModel(
 
     fun onAction(action: CompressAction) {
         when (action) {
-            is CompressAction.Unlock -> open(action.password)
+            is CompressAction.Unlock -> {
+                open(action.password)
+            }
+
             is CompressAction.ChooseQuality -> {
                 screen.update { it.copy(quality = action.quality) }
                 choose()
@@ -135,15 +138,31 @@ class CompressViewModel(
                 choose()
             }
 
-            CompressAction.ChooseTarget -> screen.update {
-                it.copy(targetMode = true, chosen = null, predictedBytes = null, targetReached = true)
+            CompressAction.ChooseTarget -> {
+                screen.update {
+                    it.copy(targetMode = true, chosen = null, predictedBytes = null, targetReached = true)
+                }
             }
 
-            is CompressAction.SetTargetMb -> screen.update { it.copy(targetMbText = action.text) }
-            CompressAction.ApplyTarget -> applyTarget()
-            CompressAction.Compress -> compress()
-            CompressAction.Stop -> stop()
-            CompressAction.DismissMessage -> screen.update { it.copy(errorKey = null) }
+            is CompressAction.SetTargetMb -> {
+                screen.update { it.copy(targetMbText = action.text) }
+            }
+
+            CompressAction.ApplyTarget -> {
+                applyTarget()
+            }
+
+            CompressAction.Compress -> {
+                compress()
+            }
+
+            CompressAction.Stop -> {
+                stop()
+            }
+
+            CompressAction.DismissMessage -> {
+                screen.update { it.copy(errorKey = null) }
+            }
         }
     }
 
@@ -166,9 +185,17 @@ class CompressViewModel(
                     choose()
                 }
 
-                OpenState.PasswordRequired -> screen.update { it.copy(status = OrganizeStatus.PASSWORD_REQUIRED) }
-                OpenState.WrongPassword -> screen.update { it.copy(status = OrganizeStatus.WRONG_PASSWORD) }
-                is OpenState.Failed -> screen.update { it.copy(status = OrganizeStatus.FAILED, errorKey = result.reasonKey) }
+                OpenState.PasswordRequired -> {
+                    screen.update { it.copy(status = OrganizeStatus.PASSWORD_REQUIRED) }
+                }
+
+                OpenState.WrongPassword -> {
+                    screen.update { it.copy(status = OrganizeStatus.WRONG_PASSWORD) }
+                }
+
+                is OpenState.Failed -> {
+                    screen.update { it.copy(status = OrganizeStatus.FAILED, errorKey = result.reasonKey) }
+                }
             }
         }
     }

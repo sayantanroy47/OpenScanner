@@ -3,9 +3,9 @@ package app.openscanner.feature.settings.impl
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,6 +24,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.OsDates
 import app.openscanner.core.common.launchSafely
+import app.openscanner.core.datastore.TypedSettingsStore
+import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.designsystem.component.ConfirmSheet
 import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsListRow
@@ -33,8 +35,6 @@ import app.openscanner.core.designsystem.component.PaperCutArt
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.designsystem.theme.tabular
-import app.openscanner.core.datastore.TypedSettingsStore
-import app.openscanner.core.datastore.privacy.PrivacySettings
 import app.openscanner.core.security.EgressAuditLog
 import app.openscanner.core.security.EgressConsent
 import app.openscanner.core.security.EgressConsentWriter
@@ -180,19 +180,24 @@ class PrivacySection(
 private fun privacyStatusLine(state: PrivacyUiState): String {
     val since = state.since
     return when {
-        !state.canReachNetwork || (state.allowedCount == 0 && since == null) ->
+        !state.canReachNetwork || (state.allowedCount == 0 && since == null) -> {
             stringResource(R.string.os_feature_settings_impl_privacy_status_quiet)
+        }
 
-        state.allowedCount == 0 -> stringResource(
-            R.string.os_feature_settings_impl_privacy_status_since,
-            OsDates.date(OsDates.at(since ?: 0L).toLocalDate()),
-        )
+        state.allowedCount == 0 -> {
+            stringResource(
+                R.string.os_feature_settings_impl_privacy_status_since,
+                OsDates.date(OsDates.at(since ?: 0L).toLocalDate()),
+            )
+        }
 
-        else -> pluralStringResource(
-            R.plurals.os_feature_settings_impl_privacy_status_sent,
-            state.allowedCount,
-            state.allowedCount,
-        )
+        else -> {
+            pluralStringResource(
+                R.plurals.os_feature_settings_impl_privacy_status_sent,
+                state.allowedCount,
+                state.allowedCount,
+            )
+        }
     }
 }
 
@@ -267,7 +272,6 @@ class PrivacyViewModel(
                     }
                 }
             }
-
         }
     }
 

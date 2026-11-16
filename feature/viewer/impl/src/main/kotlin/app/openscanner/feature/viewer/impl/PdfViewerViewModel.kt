@@ -17,9 +17,9 @@ import app.openscanner.core.model.PdfViewMode
 import app.openscanner.engine.pdf.annot.FdfCodec
 import app.openscanner.engine.pdf.annot.PdfAnnotation
 import app.openscanner.engine.pdf.annot.PdfAnnotationDocument
+import app.openscanner.engine.pdf.annot.XfdfCodec
 import app.openscanner.engine.pdf.form.FormFieldType
 import app.openscanner.engine.pdf.form.PdfFormDocument
-import app.openscanner.engine.pdf.annot.XfdfCodec
 import app.openscanner.engine.pdf.tiles.TileKey
 import app.openscanner.engine.pdf.viewer.PdfAdvancedDocument
 import app.openscanner.engine.pdf.viewer.PdfDocument
@@ -40,8 +40,8 @@ import app.openscanner.engine.pdf.viewer.RegexQuery
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.SearchHit
 import app.openscanner.engine.pdf.viewer.SearchQuery
-import app.openscanner.engine.pdf.viewer.searchRegex
 import app.openscanner.engine.pdf.viewer.TileRequest
+import app.openscanner.engine.pdf.viewer.searchRegex
 import app.openscanner.engine.pdf.viewer.trimBoxOf
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
@@ -243,45 +243,145 @@ class PdfViewerViewModel(
 
     fun onAction(action: PdfViewerAction) {
         when (action) {
-            is PdfViewerAction.Viewport -> viewport(action.width, action.height)
-            is PdfViewerAction.Moved -> moved(action.dx, action.dy)
-            is PdfViewerAction.Zoom -> zoom(action.zoom, action.focusX, action.focusY)
-            is PdfViewerAction.ZoomBy -> zoom(mutable.value.zoom * action.factor, action.focusX, action.focusY)
-            is PdfViewerAction.DoubleTap -> zoom(ViewerZoom.afterDoubleTap(mutable.value.zoom), action.x, action.y)
-            is PdfViewerAction.FitPage -> fitPage(action.on)
-            is PdfViewerAction.Tap -> viewModelScope.launch { tap(action.x, action.y) }
-            is PdfViewerAction.GoTo -> jump(action.page, action.fraction, record = true)
-            is PdfViewerAction.Scrub -> scrub(action.page, action.start)
-            is PdfViewerAction.GoToText -> viewModelScope.launch { goToText(action.text) }
-            is PdfViewerAction.OutlineItem -> outlineItem(action.item)
-            is PdfViewerAction.ViewMode -> viewMode(action.mode)
-            is PdfViewerAction.CoverAlone -> coverAlone(action.on)
-            is PdfViewerAction.ShowPanel -> showPanel(action.panel)
+            is PdfViewerAction.Viewport -> {
+                viewport(action.width, action.height)
+            }
+
+            is PdfViewerAction.Moved -> {
+                moved(action.dx, action.dy)
+            }
+
+            is PdfViewerAction.Zoom -> {
+                zoom(action.zoom, action.focusX, action.focusY)
+            }
+
+            is PdfViewerAction.ZoomBy -> {
+                zoom(mutable.value.zoom * action.factor, action.focusX, action.focusY)
+            }
+
+            is PdfViewerAction.DoubleTap -> {
+                zoom(ViewerZoom.afterDoubleTap(mutable.value.zoom), action.x, action.y)
+            }
+
+            is PdfViewerAction.FitPage -> {
+                fitPage(action.on)
+            }
+
+            is PdfViewerAction.Tap -> {
+                viewModelScope.launch { tap(action.x, action.y) }
+            }
+
+            is PdfViewerAction.GoTo -> {
+                jump(action.page, action.fraction, record = true)
+            }
+
+            is PdfViewerAction.Scrub -> {
+                scrub(action.page, action.start)
+            }
+
+            is PdfViewerAction.GoToText -> {
+                viewModelScope.launch { goToText(action.text) }
+            }
+
+            is PdfViewerAction.OutlineItem -> {
+                outlineItem(action.item)
+            }
+
+            is PdfViewerAction.ViewMode -> {
+                viewMode(action.mode)
+            }
+
+            is PdfViewerAction.CoverAlone -> {
+                coverAlone(action.on)
+            }
+
+            is PdfViewerAction.ShowPanel -> {
+                showPanel(action.panel)
+            }
+
             is PdfViewerAction.ThumbnailsVisible -> {
                 thumbnails = action.first..action.last
                 refreshTiles()
             }
-            PdfViewerAction.Back -> stepHistory(back = true)
-            PdfViewerAction.Forward -> stepHistory(back = false)
-            is PdfViewerAction.Search -> toggleSearch(action.open)
-            is PdfViewerAction.SearchText -> updateSearch { it.copy(query = action.text) }
-            is PdfViewerAction.SearchOption -> updateSearch {
-                it.copy(caseSensitive = action.caseSensitive, wholeWord = action.wholeWord)
+
+            PdfViewerAction.Back -> {
+                stepHistory(back = true)
             }
-            is PdfViewerAction.SearchAccents -> updateSearch { it.copy(ignoreAccents = action.on) }
-            is PdfViewerAction.SearchStep -> stepSearch(action.delta)
-            PdfViewerAction.ExternalLinkClosed -> mutable.update { it.copy(externalLink = null) }
-            PdfViewerAction.DismissDiscardNotice -> mutable.update { it.copy(annotationsDiscarded = false) }
-            PdfViewerAction.DismissSignedNotice -> mutable.update { it.copy(signedSignatures = false) }
-            PdfViewerAction.DismissAddNotice -> mutable.update { it.copy(addNotice = null) }
-            PdfViewerAction.RestoreUnsaved -> restoreUnsaved()
-            PdfViewerAction.DiscardUnsaved -> discardUnsaved()
-            is PdfViewerAction.LayerVisible -> layerVisible(action.index, action.visible)
-            is PdfViewerAction.SafeMode -> mutable.update { it.copy(safeMode = action.enabled) }
-            is PdfViewerAction.TrimMargins -> trimMargins(action.on)
-            PdfViewerAction.DocumentChanged -> viewModelScope.launch { reopen() }
-            is PdfViewerAction.Annotate -> annotate(action.action)
-            is PdfViewerAction.OpenProTool -> openProTool(action.tool)
+
+            PdfViewerAction.Forward -> {
+                stepHistory(back = false)
+            }
+
+            is PdfViewerAction.Search -> {
+                toggleSearch(action.open)
+            }
+
+            is PdfViewerAction.SearchText -> {
+                updateSearch { it.copy(query = action.text) }
+            }
+
+            is PdfViewerAction.SearchOption -> {
+                updateSearch {
+                    it.copy(caseSensitive = action.caseSensitive, wholeWord = action.wholeWord)
+                }
+            }
+
+            is PdfViewerAction.SearchAccents -> {
+                updateSearch { it.copy(ignoreAccents = action.on) }
+            }
+
+            is PdfViewerAction.SearchStep -> {
+                stepSearch(action.delta)
+            }
+
+            PdfViewerAction.ExternalLinkClosed -> {
+                mutable.update { it.copy(externalLink = null) }
+            }
+
+            PdfViewerAction.DismissDiscardNotice -> {
+                mutable.update { it.copy(annotationsDiscarded = false) }
+            }
+
+            PdfViewerAction.DismissSignedNotice -> {
+                mutable.update { it.copy(signedSignatures = false) }
+            }
+
+            PdfViewerAction.DismissAddNotice -> {
+                mutable.update { it.copy(addNotice = null) }
+            }
+
+            PdfViewerAction.RestoreUnsaved -> {
+                restoreUnsaved()
+            }
+
+            PdfViewerAction.DiscardUnsaved -> {
+                discardUnsaved()
+            }
+
+            is PdfViewerAction.LayerVisible -> {
+                layerVisible(action.index, action.visible)
+            }
+
+            is PdfViewerAction.SafeMode -> {
+                mutable.update { it.copy(safeMode = action.enabled) }
+            }
+
+            is PdfViewerAction.TrimMargins -> {
+                trimMargins(action.on)
+            }
+
+            PdfViewerAction.DocumentChanged -> {
+                viewModelScope.launch { reopen() }
+            }
+
+            is PdfViewerAction.Annotate -> {
+                annotate(action.action)
+            }
+
+            is PdfViewerAction.OpenProTool -> {
+                openProTool(action.tool)
+            }
+
             is PdfViewerAction.FillSign -> {
                 val session = fillSession
                 if (session != null) {
@@ -292,24 +392,78 @@ class PdfViewerViewModel(
                     fillWanted = action.action.on
                 }
             }
-            is PdfViewerAction.LeaveFillSign -> leaveFillSign(action.done)
-            is PdfViewerAction.FillSaveAgain -> saveFillAgain(action.done)
-            is PdfViewerAction.LeaveFillWithoutSaving -> leaveFillWithoutSaving(action.done)
-            is PdfViewerAction.ShowFillLeave -> mutable.update { it.copy(fillLeaveOpen = action.show) }
-            PdfViewerAction.FillSaveOnStop -> saveFillOnStop()
-            PdfViewerAction.DismissFillNotice -> mutable.update { it.copy(fillNotice = null) }
-            is PdfViewerAction.Loupe -> loupe(action.request)
-            PdfViewerAction.LoupeEnd -> endLoupe()
-            is PdfViewerAction.SelectAt -> viewModelScope.launch { selectAt(action.x, action.y) }
-            is PdfViewerAction.DragSelection -> viewModelScope.launch { dragHandle(action.handle, action.x, action.y) }
-            PdfViewerAction.SelectLine -> viewModelScope.launch { selectLine() }
-            PdfViewerAction.ClearSelection -> mutable.update { it.copy(selection = null) }
-            is PdfViewerAction.Theme -> setTheme(action.theme)
-            is PdfViewerAction.KeepAwake -> setKeepAwake(action.on)
-            is PdfViewerAction.SubmitPassword -> submitPassword(action.password, action.remember)
-            PdfViewerAction.AddToLibrary -> addToLibrary()
-            PdfViewerAction.ForgetPassword -> forgetPassword()
-            PdfViewerAction.AskPassword -> askForPassword(refused = false)
+
+            is PdfViewerAction.LeaveFillSign -> {
+                leaveFillSign(action.done)
+            }
+
+            is PdfViewerAction.FillSaveAgain -> {
+                saveFillAgain(action.done)
+            }
+
+            is PdfViewerAction.LeaveFillWithoutSaving -> {
+                leaveFillWithoutSaving(action.done)
+            }
+
+            is PdfViewerAction.ShowFillLeave -> {
+                mutable.update { it.copy(fillLeaveOpen = action.show) }
+            }
+
+            PdfViewerAction.FillSaveOnStop -> {
+                saveFillOnStop()
+            }
+
+            PdfViewerAction.DismissFillNotice -> {
+                mutable.update { it.copy(fillNotice = null) }
+            }
+
+            is PdfViewerAction.Loupe -> {
+                loupe(action.request)
+            }
+
+            PdfViewerAction.LoupeEnd -> {
+                endLoupe()
+            }
+
+            is PdfViewerAction.SelectAt -> {
+                viewModelScope.launch { selectAt(action.x, action.y) }
+            }
+
+            is PdfViewerAction.DragSelection -> {
+                viewModelScope.launch { dragHandle(action.handle, action.x, action.y) }
+            }
+
+            PdfViewerAction.SelectLine -> {
+                viewModelScope.launch { selectLine() }
+            }
+
+            PdfViewerAction.ClearSelection -> {
+                mutable.update { it.copy(selection = null) }
+            }
+
+            is PdfViewerAction.Theme -> {
+                setTheme(action.theme)
+            }
+
+            is PdfViewerAction.KeepAwake -> {
+                setKeepAwake(action.on)
+            }
+
+            is PdfViewerAction.SubmitPassword -> {
+                submitPassword(action.password, action.remember)
+            }
+
+            PdfViewerAction.AddToLibrary -> {
+                addToLibrary()
+            }
+
+            PdfViewerAction.ForgetPassword -> {
+                forgetPassword()
+            }
+
+            PdfViewerAction.AskPassword -> {
+                askForPassword(refused = false)
+            }
         }
     }
 
@@ -452,6 +606,7 @@ class PdfViewerViewModel(
                 pendingPosition = reading.position
                 mutable.update { it.copy(theme = reading.theme, keepAwake = reading.keepAwake) }
             }
+
             is ViewerSource.External -> {
                 // Recorded as soon as it is opened, so the recent list has it whether or not the password is known.
                 val kept = externals.keepReadAccess(s.uri)
@@ -470,9 +625,16 @@ class PdfViewerViewModel(
         mutable.update { it.copy(passwordRemembered = failure == null && remembered != null) }
         when (failure) {
             null -> ready()
-            PdfOpenFailure.PASSWORD_REQUIRED, PdfOpenFailure.WRONG_PASSWORD -> askForPassword(refused = failure == PdfOpenFailure.WRONG_PASSWORD)
+
+            PdfOpenFailure.PASSWORD_REQUIRED, PdfOpenFailure.WRONG_PASSWORD -> askForPassword(
+                refused =
+                    failure == PdfOpenFailure.WRONG_PASSWORD,
+            )
+
             PdfOpenFailure.UNREADABLE -> fail(if (noAccess) ViewerFailure.NO_ACCESS else ViewerFailure.UNREADABLE)
+
             PdfOpenFailure.NO_PAGES -> fail(ViewerFailure.NO_PAGES)
+
             // The parser stopped on this file in its own process (FR-SEC-013): the file is not opened, and the app is untouched.
             PdfOpenFailure.UNSAFE -> fail(ViewerFailure.UNSAFE)
         }
@@ -501,6 +663,7 @@ class PdfViewerViewModel(
                     textFile = file
                     engine.open(PdfSource.FilePath(file), password)
                 }
+
                 is ViewerSource.External -> {
                     val handle = externals.open(s.uri) ?: return PdfOpenFailure.UNREADABLE.also { noAccess = true }
                     try {
@@ -541,7 +704,8 @@ class PdfViewerViewModel(
         )
     }
 
-    /** Shows the document: its pages, outline, labels, and the view mode and place it was last left in. */
+    // Showing the document: its pages, outline, labels, and the view mode and place it was last left in.
+
     /**
      * True when the document has a signature field the form has signed (A12a-012). The pages are read in turn and the first signed field
      * ends the search. A page that cannot be read has no signed field here. The app does not check the signature.
@@ -751,11 +915,23 @@ class PdfViewerViewModel(
                         }
                         ready()
                     }
-                    PdfOpenFailure.PASSWORD_REQUIRED, PdfOpenFailure.WRONG_PASSWORD -> askForPassword(refused = true)
+
+                    PdfOpenFailure.PASSWORD_REQUIRED, PdfOpenFailure.WRONG_PASSWORD -> {
+                        askForPassword(refused = true)
+                    }
+
                     // A file whose read permission has gone is named so, as the first attempt names it; "not a PDF" would be wrong.
-                    PdfOpenFailure.UNREADABLE -> fail(if (noAccess) ViewerFailure.NO_ACCESS else ViewerFailure.UNREADABLE)
-                    PdfOpenFailure.NO_PAGES -> fail(ViewerFailure.NO_PAGES)
-                    PdfOpenFailure.UNSAFE -> fail(ViewerFailure.UNSAFE)
+                    PdfOpenFailure.UNREADABLE -> {
+                        fail(if (noAccess) ViewerFailure.NO_ACCESS else ViewerFailure.UNREADABLE)
+                    }
+
+                    PdfOpenFailure.NO_PAGES -> {
+                        fail(ViewerFailure.NO_PAGES)
+                    }
+
+                    PdfOpenFailure.UNSAFE -> {
+                        fail(ViewerFailure.UNSAFE)
+                    }
                 }
             }
         }
@@ -841,6 +1017,7 @@ class PdfViewerViewModel(
                 chromeAccumulator = 0f
                 mutable.update { it.copy(chromeVisible = false) }
             }
+
             !visible && chromeAccumulator < -CHROME_THRESHOLD -> {
                 chromeAccumulator = 0f
                 mutable.update { it.copy(chromeVisible = true) }
@@ -1551,6 +1728,7 @@ class PdfViewerViewModel(
                 val start = PdfTextSelection.snapStart(text, index) ?: return
                 PdfTextRange(min(start, current.range.end), current.range.end)
             }
+
             SelectionHandle.END -> {
                 val end = PdfTextSelection.snapEnd(text, index) ?: return
                 PdfTextRange(current.range.start, max(end, current.range.start))

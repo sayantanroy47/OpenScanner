@@ -132,7 +132,14 @@ class BackupArchiveTest {
     @Test
     fun `progress reaches the total`() {
         var last = 0L to 0L
-        BackupArchive.write(ByteArrayOutputStream(), passphrase.toCharArray(), database, filesRoot, meta(), TEST_ITERATIONS) { done, total ->
+        BackupArchive.write(
+            ByteArrayOutputStream(),
+            passphrase.toCharArray(),
+            database,
+            filesRoot,
+            meta(),
+            TEST_ITERATIONS,
+        ) { done, total ->
             last = done to total
         }
         assertThat(last.first).isEqualTo(last.second)
@@ -239,7 +246,12 @@ class BackupArchiveTest {
     fun `a backup without a manifest or without a database is refused`() {
         val db = database.readBytes()
         assertThat(failure(sealZip(listOf(BackupArchive.DATABASE_ENTRY to db)))).isEqualTo(BackupError.VERIFY_FAILED)
-        val noDatabase = sealZip(listOf("files/docs/a" to byteArrayOf(1), BackupArchive.MANIFEST to manifestOf("files/docs/a" to byteArrayOf(1))))
+        val noDatabase = sealZip(
+            listOf(
+                "files/docs/a" to byteArrayOf(1),
+                BackupArchive.MANIFEST to manifestOf("files/docs/a" to byteArrayOf(1)),
+            ),
+        )
         assertThat(failure(noDatabase)).isEqualTo(BackupError.VERIFY_FAILED)
     }
 

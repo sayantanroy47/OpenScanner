@@ -10,11 +10,11 @@ import androidx.work.testing.TestListenableWorkerBuilder
 import app.openscanner.core.model.DocumentId
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
-import java.time.LocalDate
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.time.LocalDate
 
 /**
  * The reminder worker (FR-AI-011): when its time comes it shows exactly the reminder that was queued, and a job with no reminder in

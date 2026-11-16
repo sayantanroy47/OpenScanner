@@ -6,8 +6,8 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.ProcessingState
 import com.google.common.truth.Truth.assertThat
-import kotlin.time.Instant
 import org.junit.Test
+import kotlin.time.Instant
 
 class AppSearchRecordsTest {
     private val created = Instant.fromEpochMilliseconds(5_000L)

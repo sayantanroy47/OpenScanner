@@ -6,8 +6,8 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import app.openscanner.core.domain.pdf.FormDesignOpenResult
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.testing.OsScreenshotRule
-import app.openscanner.core.testing.ThemeVariant
 import app.openscanner.core.testing.TestViewModelFactory
+import app.openscanner.core.testing.ThemeVariant
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
 import app.openscanner.engine.pdf.form.FormFieldType
 import app.openscanner.engine.pdf.viewer.PdfRect

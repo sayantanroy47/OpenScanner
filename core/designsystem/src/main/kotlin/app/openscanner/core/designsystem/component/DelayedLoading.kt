@@ -140,7 +140,9 @@ fun OsLoadingGate(
                     contentDescription = loadingLabel
                 },
             ) { skeleton() }
+
             loading -> Unit
+
             else -> content()
         }
     }

@@ -4,11 +4,11 @@ package app.openscanner.feature.pagetools.impl
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.domain.pdf.PageProgress
+import app.openscanner.core.domain.pdf.workbench.ImagesExtracted
 import app.openscanner.core.domain.pdf.workbench.PageCell
 import app.openscanner.core.domain.pdf.workbench.PageKind
-import app.openscanner.core.domain.pdf.workbench.StampFont
-import app.openscanner.core.domain.pdf.workbench.ImagesExtracted
 import app.openscanner.core.domain.pdf.workbench.PdfWorkbenchApi
+import app.openscanner.core.domain.pdf.workbench.StampFont
 import app.openscanner.core.domain.pdf.workbench.WorkbenchDestination
 import app.openscanner.core.domain.pdf.workbench.WorkbenchJob
 import app.openscanner.core.domain.pdf.workbench.WorkbenchLayout
@@ -51,7 +51,11 @@ class FakePdfWorkbenchApi : PdfWorkbenchApi {
     /** When set, a write waits on this until the test completes it, so the screen is seen while the write runs. */
     var writeGate: CompletableDeferred<Unit>? = null
 
-    override suspend fun write(job: WorkbenchJob, destination: WorkbenchDestination, onProgress: PageProgress?): OsResult<WorkbenchOutcome> {
+    override suspend fun write(
+        job: WorkbenchJob,
+        destination: WorkbenchDestination,
+        onProgress: PageProgress?,
+    ): OsResult<WorkbenchOutcome> {
         written += Pair(job, destination)
         writeGate?.await()
         return writeAnswer
@@ -150,8 +154,10 @@ class PageWorkbenchViewModelTest {
     @Test
     fun `a password-protected file waits for its password, then opens`() {
         api.openAnswer = { id, password ->
-            if (password == "secret") WorkbenchOpen.Opened(WorkbenchSource(id, "/f.pdf", password, testInfo(2)))
-            else WorkbenchOpen.PasswordRequired
+            if (password == "secret")
+                WorkbenchOpen.Opened(WorkbenchSource(id, "/f.pdf", password, testInfo(2)))
+            else
+                WorkbenchOpen.PasswordRequired
         }
         val model = model()
 
@@ -753,7 +759,11 @@ class PageWorkbenchViewModelTest {
         val model = model()
         model.add("a")
         model.add("letterhead")
-        model.onAction(PageWorkbenchAction.EditLayout(LayoutForm(overlayDocumentId = DocumentId("letterhead"), overlayPage = "2", overlayUnderneath = true)))
+        model.onAction(
+            PageWorkbenchAction.EditLayout(
+                LayoutForm(overlayDocumentId = DocumentId("letterhead"), overlayPage = "2", overlayUnderneath = true),
+            ),
+        )
 
         model.onAction(PageWorkbenchAction.Run)
 

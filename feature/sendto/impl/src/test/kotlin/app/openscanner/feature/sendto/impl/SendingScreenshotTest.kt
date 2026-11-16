@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
-import app.openscanner.feature.sendto.api.DestinationPolicy
 import app.openscanner.core.data.send.UploadQueueRepository
 import app.openscanner.core.database.UploadJobState
 import app.openscanner.core.testing.OsScreenshotRule
@@ -10,6 +9,7 @@ import app.openscanner.core.testing.TestViewModelFactory
 import app.openscanner.core.testing.ThemeVariant
 import app.openscanner.core.ui.LocalViewModelFactoryProvider
 import app.openscanner.feature.sendto.api.DestinationIds
+import app.openscanner.feature.sendto.api.DestinationPolicy
 import app.openscanner.feature.sendto.api.ReasonKeys
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -46,7 +46,14 @@ class SendingScreenshotTest(
         val folder = ScriptedDestination(id = DestinationIds.FOLDER, labelText = "Save to a folder")
         val drive = ScriptedDestination(id = DestinationIds.DRIVE, labelText = "Google Drive")
         val settings = settingsStore()
-        val sendQueue = sendQueueOf(queue, setOf(folder, drive), FakeSendSource(File(System.getProperty("java.io.tmpdir").orEmpty())), settings, RecordingScheduler())
+        val sendQueue =
+            sendQueueOf(
+                queue,
+                setOf(folder, drive),
+                FakeSendSource(File(System.getProperty("java.io.tmpdir").orEmpty())),
+                settings,
+                RecordingScheduler(),
+            )
 
         runBlocking {
             seed(queue, "Invoice March.pdf", DestinationIds.FOLDER) { it.copy(state = UploadJobState.SENT, remoteId = "r") }

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.testing
 
-import app.openscanner.core.database.DocumentTypeCountRow
 import app.openscanner.core.database.BarcodeScanDao
 import app.openscanner.core.database.BarcodeScanEntity
 import app.openscanner.core.database.DocumentDao
@@ -10,12 +9,13 @@ import app.openscanner.core.database.DocumentFieldsDao
 import app.openscanner.core.database.DocumentFieldsEntity
 import app.openscanner.core.database.DocumentLabelRow
 import app.openscanner.core.database.DocumentTagEntity
+import app.openscanner.core.database.DocumentTypeCountRow
 import app.openscanner.core.database.EgressEntryDao
-import app.openscanner.core.database.ExtractedFieldDao
-import app.openscanner.core.database.ExtractedFieldEntity
 import app.openscanner.core.database.EgressEntryEntity
 import app.openscanner.core.database.ExportPresetDao
 import app.openscanner.core.database.ExportPresetEntity
+import app.openscanner.core.database.ExtractedFieldDao
+import app.openscanner.core.database.ExtractedFieldEntity
 import app.openscanner.core.database.FolderDao
 import app.openscanner.core.database.FolderEntity
 import app.openscanner.core.database.FolderRow
@@ -754,7 +754,9 @@ class FakeDocumentStore {
         override fun observeCountByMonth(): Flow<List<MonthCountRow>> = documentsFlow.map { all ->
             val zone = java.time.ZoneId.systemDefault()
             all.filter { it.trashedAt == null && !it.isDraft }
-                .groupingBy { java.time.Instant.ofEpochMilli(it.createdAt).atZone(zone).let { t -> "%04d-%02d".format(t.year, t.monthValue) } }
+                .groupingBy {
+                    java.time.Instant.ofEpochMilli(it.createdAt).atZone(zone).let { t -> "%04d-%02d".format(t.year, t.monthValue) }
+                }
                 .eachCount()
                 .map { (month, count) -> MonthCountRow(month = month, count = count) }
                 .sortedByDescending { it.month }

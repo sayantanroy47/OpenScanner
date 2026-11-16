@@ -90,7 +90,10 @@ class SendWorkTest {
         val retry = job(UploadJobState.WAITING, reasonKey = "dropbox_rate_limited")
 
         assertEquals(WaitReason.RETRY, SendWork.waitReason(retry, wifiOnly = true, chargingOnly = false))
-        assertEquals(WaitReason.RETRY, SendWork.waitReason(job(UploadJobState.WAITING, nextAttemptAt = 5L), wifiOnly = true, chargingOnly = false))
+        assertEquals(
+            WaitReason.RETRY,
+            SendWork.waitReason(job(UploadJobState.WAITING, nextAttemptAt = 5L), wifiOnly = true, chargingOnly = false),
+        )
     }
 
     @Test

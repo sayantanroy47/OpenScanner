@@ -479,20 +479,57 @@ internal fun destinationLabel(id: String): String {
 /** What one planned step would do, in the preview. */
 @Composable
 internal fun plannedLabel(step: PlannedStep): String = when (step) {
-    is PlannedStep.Move -> stringResource(R.string.os_feature_rules_impl_plan_move)
-    is PlannedStep.Rename -> stringResource(R.string.os_feature_rules_impl_plan_rename, step.to)
-    is PlannedStep.AddTags -> stringResource(R.string.os_feature_rules_impl_plan_add_tags)
-    is PlannedStep.RemoveTags -> stringResource(R.string.os_feature_rules_impl_plan_remove_tags)
-    is PlannedStep.SetColor -> stringResource(R.string.os_feature_rules_impl_plan_colour)
-    is PlannedStep.SetPinned ->
+    is PlannedStep.Move -> {
+        stringResource(R.string.os_feature_rules_impl_plan_move)
+    }
+
+    is PlannedStep.Rename -> {
+        stringResource(R.string.os_feature_rules_impl_plan_rename, step.to)
+    }
+
+    is PlannedStep.AddTags -> {
+        stringResource(R.string.os_feature_rules_impl_plan_add_tags)
+    }
+
+    is PlannedStep.RemoveTags -> {
+        stringResource(R.string.os_feature_rules_impl_plan_remove_tags)
+    }
+
+    is PlannedStep.SetColor -> {
+        stringResource(R.string.os_feature_rules_impl_plan_colour)
+    }
+
+    is PlannedStep.SetPinned -> {
         stringResource(if (step.to) R.string.os_feature_rules_impl_plan_pin else R.string.os_feature_rules_impl_plan_unpin)
-    is PlannedStep.Send -> stringResource(R.string.os_feature_rules_impl_plan_send, destinationLabel(step.destinationId))
-    is PlannedStep.Unchanged -> stringResource(R.string.os_feature_rules_impl_plan_unchanged)
-    is PlannedStep.Skipped -> stringResource(R.string.os_feature_rules_impl_plan_skipped, skipLabel(step.reason))
-    is PlannedStep.StepSkipped -> stringResource(R.string.os_feature_rules_impl_plan_skipped, skipLabel(step.reason))
-    PlannedStep.ReadTotals -> stringResource(R.string.os_feature_rules_impl_plan_read_totals)
-    is PlannedStep.AddToExpenses -> stringResource(R.string.os_feature_rules_impl_plan_add_expenses)
-    is PlannedStep.MakeCopy -> stringResource(R.string.os_feature_rules_impl_plan_copy)
+    }
+
+    is PlannedStep.Send -> {
+        stringResource(R.string.os_feature_rules_impl_plan_send, destinationLabel(step.destinationId))
+    }
+
+    is PlannedStep.Unchanged -> {
+        stringResource(R.string.os_feature_rules_impl_plan_unchanged)
+    }
+
+    is PlannedStep.Skipped -> {
+        stringResource(R.string.os_feature_rules_impl_plan_skipped, skipLabel(step.reason))
+    }
+
+    is PlannedStep.StepSkipped -> {
+        stringResource(R.string.os_feature_rules_impl_plan_skipped, skipLabel(step.reason))
+    }
+
+    PlannedStep.ReadTotals -> {
+        stringResource(R.string.os_feature_rules_impl_plan_read_totals)
+    }
+
+    is PlannedStep.AddToExpenses -> {
+        stringResource(R.string.os_feature_rules_impl_plan_add_expenses)
+    }
+
+    is PlannedStep.MakeCopy -> {
+        stringResource(R.string.os_feature_rules_impl_plan_copy)
+    }
 }
 
 @Composable
@@ -509,19 +546,50 @@ internal fun statusLabel(status: RuleLogStatus): String = stringResource(
 /** What one logged change did. */
 @Composable
 internal fun changeLabel(change: RuleChange): String = when (change) {
-    is RuleChange.FolderSet -> stringResource(R.string.os_feature_rules_impl_change_moved)
-    is RuleChange.PinSet ->
+    is RuleChange.FolderSet -> {
+        stringResource(R.string.os_feature_rules_impl_change_moved)
+    }
+
+    is RuleChange.PinSet -> {
         stringResource(if (change.after) R.string.os_feature_rules_impl_plan_pin else R.string.os_feature_rules_impl_plan_unpin)
-    is RuleChange.ColorSet -> stringResource(R.string.os_feature_rules_impl_change_colour)
-    is RuleChange.TitleSet -> stringResource(R.string.os_feature_rules_impl_change_renamed, change.after)
-    is RuleChange.TagsAdded -> stringResource(R.string.os_feature_rules_impl_change_tagged)
-    is RuleChange.TagsRemoved -> stringResource(R.string.os_feature_rules_impl_change_untagged)
-    is RuleChange.Sent -> stringResource(R.string.os_feature_rules_impl_change_sent, destinationLabel(change.destinationId))
-    is RuleChange.Skipped -> stringResource(
-        R.string.os_feature_rules_impl_change_skipped,
-        skipLabel(skipReasonNamed(change.reason)),
-    )
-    TotalsRead -> stringResource(R.string.os_feature_rules_impl_change_totals)
-    is ExpenseAdded -> stringResource(R.string.os_feature_rules_impl_change_expense)
-    is CopyQueued -> stringResource(R.string.os_feature_rules_impl_change_copy)
+    }
+
+    is RuleChange.ColorSet -> {
+        stringResource(R.string.os_feature_rules_impl_change_colour)
+    }
+
+    is RuleChange.TitleSet -> {
+        stringResource(R.string.os_feature_rules_impl_change_renamed, change.after)
+    }
+
+    is RuleChange.TagsAdded -> {
+        stringResource(R.string.os_feature_rules_impl_change_tagged)
+    }
+
+    is RuleChange.TagsRemoved -> {
+        stringResource(R.string.os_feature_rules_impl_change_untagged)
+    }
+
+    is RuleChange.Sent -> {
+        stringResource(R.string.os_feature_rules_impl_change_sent, destinationLabel(change.destinationId))
+    }
+
+    is RuleChange.Skipped -> {
+        stringResource(
+            R.string.os_feature_rules_impl_change_skipped,
+            skipLabel(skipReasonNamed(change.reason)),
+        )
+    }
+
+    TotalsRead -> {
+        stringResource(R.string.os_feature_rules_impl_change_totals)
+    }
+
+    is ExpenseAdded -> {
+        stringResource(R.string.os_feature_rules_impl_change_expense)
+    }
+
+    is CopyQueued -> {
+        stringResource(R.string.os_feature_rules_impl_change_copy)
+    }
 }

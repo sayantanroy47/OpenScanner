@@ -9,8 +9,8 @@ import app.openscanner.core.navigation.PdfCopyRoute
 import app.openscanner.core.navigation.PdfStructureRoute
 import app.openscanner.core.navigation.destinationFor
 import com.google.common.truth.Truth.assertThat
-import kotlin.time.Instant
 import org.junit.Test
+import kotlin.time.Instant
 
 /** The PDF structure "Do more" actions: a scan has no PDF file, so it must reach the copy step first, never the structure screen. */
 class PdfStructureDocumentActionsTest {

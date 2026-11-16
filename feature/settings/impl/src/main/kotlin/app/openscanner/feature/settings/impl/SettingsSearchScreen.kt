@@ -72,19 +72,23 @@ fun SettingsSearchScreen(
             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
         )
         when {
-            query.isBlank() -> Text(
-                text = stringResource(R.string.os_feature_settings_impl_search_try),
-                color = OsTheme.colors.inkFaint,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
+            query.isBlank() -> {
+                Text(
+                    text = stringResource(R.string.os_feature_settings_impl_search_try),
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
 
-            results.isEmpty() -> Text(
-                text = stringResource(R.string.os_feature_settings_impl_search_none, query.trim()),
-                color = OsTheme.colors.inkFaint,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
+            results.isEmpty() -> {
+                Text(
+                    text = stringResource(R.string.os_feature_settings_impl_search_none, query.trim()),
+                    color = OsTheme.colors.inkFaint,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
 
             else -> {
                 if ("password" in synonyms) {

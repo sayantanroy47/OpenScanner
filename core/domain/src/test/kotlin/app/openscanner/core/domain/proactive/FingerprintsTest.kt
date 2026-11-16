@@ -9,9 +9,11 @@ class FingerprintsTest {
     /** A picture whose grey at each pixel is [grey]; the same value on all three channels. */
     private fun image(width: Int, height: Int, grey: (Int, Int) -> Int): PixelImage {
         val image = PixelImage(width, height, ByteArray(width * height * PixelImage.CHANNELS))
-        for (y in 0 until height) for (x in 0 until width) {
-            val g = grey(x, y)
-            image.set(x, y, g, g, g)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val g = grey(x, y)
+                image.set(x, y, g, g, g)
+            }
         }
         return image
     }

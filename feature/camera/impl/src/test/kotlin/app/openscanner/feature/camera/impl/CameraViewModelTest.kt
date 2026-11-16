@@ -6,10 +6,10 @@ import app.openscanner.core.data.capture.CapturePersistence
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.data.trash.PageTrash
 import app.openscanner.core.data.trash.TrashKindHandler
+import app.openscanner.core.datastore.camera.CameraModeSettings
 import app.openscanner.core.domain.document.DocumentActions
 import app.openscanner.core.domain.imaging.CheckedOutline
 import app.openscanner.core.domain.imaging.StillGeometry
-import app.openscanner.core.datastore.camera.CameraModeSettings
 import app.openscanner.core.domain.stack.Duplex
 import app.openscanner.core.domain.stack.SeparatorSheet
 import app.openscanner.core.model.CameraState
@@ -24,10 +24,10 @@ import app.openscanner.core.model.TrashItem
 import app.openscanner.core.model.TrashKinds
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.FakeTrashItemDao
-import app.openscanner.core.testing.trashOver
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.core.testing.testSealedText
+import app.openscanner.core.testing.trashOver
 import app.openscanner.engine.barcode.BarcodeDecoder
 import app.openscanner.engine.barcode.BarcodeValue
 import app.openscanner.engine.barcode.Symbology
@@ -645,7 +645,14 @@ class CameraViewModelTest {
 
     @Test
     fun a_code_seen_in_two_frames_opens_the_sheet_and_goes_in_the_history() = runTest {
-        val history = BarcodeHistory(sharedStore.barcodeScans, TestDispatchers(eager = true, scheduler = testScheduler), sealer = testSealedText(), now = { 1_000L })
+        val history = BarcodeHistory(
+            sharedStore.barcodeScans,
+            TestDispatchers(eager = true, scheduler = testScheduler),
+            sealer = testSealedText(),
+            now = {
+                1_000L
+            },
+        )
         val rig = barcodeRig(history)
         inView = listOf(code("https://example.org"))
 
@@ -1778,7 +1785,9 @@ class CameraViewModelTest {
     @Test
     fun coming_back_to_the_front_lets_go_of_a_focus_lock_taken_on_the_last_binding() = runTest {
         val rig = rig()
-        rig.viewModel.onCameraState(CameraState.Previewing(sensorOrientationDegrees = 90, zoomRatio = 1f, maxZoomRatio = 4f, torchAvailable = true))
+        rig.viewModel.onCameraState(
+            CameraState.Previewing(sensorOrientationDegrees = 90, zoomRatio = 1f, maxZoomRatio = 4f, torchAvailable = true),
+        )
         rig.viewModel.onAction(CameraAction.FocusAt(0.4f, 0.5f, lock = true))
 
         rig.viewModel.onLifecycleResumed()

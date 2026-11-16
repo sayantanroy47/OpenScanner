@@ -18,7 +18,6 @@ import app.openscanner.core.domain.suggest.SuggestionKinds
 import app.openscanner.core.domain.suggest.SuggestionPicker
 import app.openscanner.core.domain.suggest.SuggestionRepository
 import app.openscanner.core.model.DocumentType
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,6 +28,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 
 /** The four parts of the inbox. */
 enum class InboxTab { REVIEW, HISTORY, PEOPLE, FIELDS }
@@ -101,9 +101,14 @@ sealed interface InboxAction {
  */
 object InboxRules {
     fun editable(kind: String): Boolean = when {
-        SuggestionKinds.fieldIdOf(kind) != null -> true
-        else -> kind == SuggestionKinds.NAME || kind == SuggestionKinds.TITLE ||
-            kind == SuggestionKinds.DATE || kind == SuggestionKinds.CORRESPONDENT
+        SuggestionKinds.fieldIdOf(kind) != null -> {
+            true
+        }
+
+        else -> {
+            kind == SuggestionKinds.NAME || kind == SuggestionKinds.TITLE ||
+                kind == SuggestionKinds.DATE || kind == SuggestionKinds.CORRESPONDENT
+        }
     }
 
     fun newFieldIsValid(name: String, kind: FieldKind, choices: List<String>, takenNames: Collection<String>): Boolean {
@@ -176,7 +181,8 @@ class InboxViewModel(
         val pickable = pending.filter { it.kind in SuggestionPicker.KINDS }
         alternativeCache.keys.retainAll(pickable.mapTo(HashSet()) { it.id })
         pickable.associate { suggestion ->
-            suggestion.id to (alternativeCache[suggestion.id] ?: actions.alternatives(suggestion.id).also { alternativeCache[suggestion.id] = it })
+            suggestion.id to
+                (alternativeCache[suggestion.id] ?: actions.alternatives(suggestion.id).also { alternativeCache[suggestion.id] = it })
         }
     }
 
@@ -209,86 +215,133 @@ class InboxViewModel(
 
     fun onAction(action: InboxAction) {
         when (action) {
-            is InboxAction.SelectTab -> tab.value = action.tab
-            is InboxAction.StartEdit -> editing.value = action.suggestionId
-            is InboxAction.OpenPicker -> viewModelScope.launch {
-                // A read or a write that throws says so on the notice, and does not end the app (A9b-002, A9c-X03).
-                writeOrRefuse {
-                    picker.value = action.suggestionId
-                    pickerOptions.value = actions.choices(action.kind)
-                }
+            is InboxAction.SelectTab -> {
+                tab.value = action.tab
             }
-            is InboxAction.ClosePicker -> closePicker()
-            is InboxAction.AcceptChoice -> viewModelScope.launch {
-                writeOrRefuse {
-                    // Accepting an alternative files the document under it, and that is what teaches the learner.
-                    val result = actions.accept(
-                        action.suggestionId,
-                        editedValue = action.choice.label,
-                        editedTarget = action.choice.targetId,
-                    )
-                    notice.value = if (result.isSuccess) InboxNotice.ACCEPTED else InboxNotice.REFUSED
-                    if (result.isSuccess) offerUndo(action.suggestionId, result.getOrNull(), rejected = false)
-                    closePicker()
-                }
+
+            is InboxAction.StartEdit -> {
+                editing.value = action.suggestionId
             }
-            is InboxAction.OpenCorrespondent -> openCorrespondent.value =
-                if (openCorrespondent.value == action.correspondentId) null else action.correspondentId
-            is InboxAction.SelectDocType -> docType.value = action.docType
-            is InboxAction.DismissNotice -> notice.value = null
-            // Every write below goes through writeOrRefuse: a repository that throws (a full disk, a closed database) shows a
-            // refusal and leaves the list as it was, instead of ending the app (A9b-002; the same rule as the field writes).
-            is InboxAction.Accept -> viewModelScope.launch {
-                writeOrRefuse {
-                    val result = actions.accept(action.suggestionId)
-                    notice.value = if (result.isSuccess) InboxNotice.ACCEPTED else InboxNotice.REFUSED
-                    if (result.isSuccess) offerUndo(action.suggestionId, result.getOrNull(), rejected = false)
-                    editing.value = null
-                }
-            }
-            is InboxAction.AcceptEdited -> viewModelScope.launch {
-                writeOrRefuse {
-                    val result = actions.accept(action.suggestionId, editedValue = action.value)
-                    notice.value = if (result.isSuccess) InboxNotice.ACCEPTED else InboxNotice.REFUSED
-                    if (result.isSuccess) offerUndo(action.suggestionId, result.getOrNull(), rejected = false)
-                    editing.value = null
-                }
-            }
-            is InboxAction.Reject -> viewModelScope.launch {
-                writeOrRefuse {
-                    val rejected = actions.reject(action.suggestionId).isSuccess
-                    notice.value = if (rejected) InboxNotice.REJECTED else InboxNotice.REFUSED
-                    if (rejected) offerUndo(action.suggestionId, changeId = null, rejected = true)
-                }
-            }
-            is InboxAction.UndoTaken -> viewModelScope.launch {
-                writeOrRefuse { undoTaken(action.offer) }
-            }
-            // Synchronous on purpose: the snackbar calls this as it closes, and the state must already be settled when it does.
-            is InboxAction.TakenClosed -> if (taken.value == action.offer) {
-                taken.value = null
-                if (notice.value == InboxNotice.ACCEPTED || notice.value == InboxNotice.REJECTED) notice.value = null
-            }
-            is InboxAction.Undo -> viewModelScope.launch {
-                writeOrRefuse {
-                    notice.value = if (actions.undo(action.changeId).isSuccess) InboxNotice.UNDONE else InboxNotice.REFUSED
-                }
-            }
-            is InboxAction.AddField -> viewModelScope.launch {
-                // A failed write says so here; it must not end the app (A9c-X03).
-                writeOrRefuse {
-                    val takenNames = fields.defsFor(docType.value.id).map { it.name }
-                    notice.value = if (InboxRules.newFieldIsValid(action.name, action.kind, action.choices, takenNames) &&
-                        fields.addDef(docType.value.id, action.name, action.kind, action.choices) != null
-                    ) {
-                        null
-                    } else {
-                        InboxNotice.REFUSED
+
+            is InboxAction.OpenPicker -> {
+                viewModelScope.launch {
+                    // A read or a write that throws says so on the notice, and does not end the app (A9b-002, A9c-X03).
+                    writeOrRefuse {
+                        picker.value = action.suggestionId
+                        pickerOptions.value = actions.choices(action.kind)
                     }
                 }
             }
-            is InboxAction.RemoveField -> viewModelScope.launch {
-                writeOrRefuse { fields.removeDef(action.fieldId) }
+
+            is InboxAction.ClosePicker -> {
+                closePicker()
+            }
+
+            is InboxAction.AcceptChoice -> {
+                viewModelScope.launch {
+                    writeOrRefuse {
+                        // Accepting an alternative files the document under it, and that is what teaches the learner.
+                        val result = actions.accept(
+                            action.suggestionId,
+                            editedValue = action.choice.label,
+                            editedTarget = action.choice.targetId,
+                        )
+                        notice.value = if (result.isSuccess) InboxNotice.ACCEPTED else InboxNotice.REFUSED
+                        if (result.isSuccess) offerUndo(action.suggestionId, result.getOrNull(), rejected = false)
+                        closePicker()
+                    }
+                }
+            }
+
+            is InboxAction.OpenCorrespondent -> {
+                openCorrespondent.value =
+                    if (openCorrespondent.value == action.correspondentId) null else action.correspondentId
+            }
+
+            is InboxAction.SelectDocType -> {
+                docType.value = action.docType
+            }
+
+            is InboxAction.DismissNotice -> {
+                notice.value = null
+            }
+
+            // Every write below goes through writeOrRefuse: a repository that throws (a full disk, a closed database) shows a
+            // refusal and leaves the list as it was, instead of ending the app (A9b-002; the same rule as the field writes).
+            is InboxAction.Accept -> {
+                viewModelScope.launch {
+                    writeOrRefuse {
+                        val result = actions.accept(action.suggestionId)
+                        notice.value = if (result.isSuccess) InboxNotice.ACCEPTED else InboxNotice.REFUSED
+                        if (result.isSuccess) offerUndo(action.suggestionId, result.getOrNull(), rejected = false)
+                        editing.value = null
+                    }
+                }
+            }
+
+            is InboxAction.AcceptEdited -> {
+                viewModelScope.launch {
+                    writeOrRefuse {
+                        val result = actions.accept(action.suggestionId, editedValue = action.value)
+                        notice.value = if (result.isSuccess) InboxNotice.ACCEPTED else InboxNotice.REFUSED
+                        if (result.isSuccess) offerUndo(action.suggestionId, result.getOrNull(), rejected = false)
+                        editing.value = null
+                    }
+                }
+            }
+
+            is InboxAction.Reject -> {
+                viewModelScope.launch {
+                    writeOrRefuse {
+                        val rejected = actions.reject(action.suggestionId).isSuccess
+                        notice.value = if (rejected) InboxNotice.REJECTED else InboxNotice.REFUSED
+                        if (rejected) offerUndo(action.suggestionId, changeId = null, rejected = true)
+                    }
+                }
+            }
+
+            is InboxAction.UndoTaken -> {
+                viewModelScope.launch {
+                    writeOrRefuse { undoTaken(action.offer) }
+                }
+            }
+
+            // Synchronous on purpose: the snackbar calls this as it closes, and the state must already be settled when it does.
+            is InboxAction.TakenClosed -> {
+                if (taken.value == action.offer) {
+                    taken.value = null
+                    if (notice.value == InboxNotice.ACCEPTED || notice.value == InboxNotice.REJECTED) notice.value = null
+                }
+            }
+
+            is InboxAction.Undo -> {
+                viewModelScope.launch {
+                    writeOrRefuse {
+                        notice.value = if (actions.undo(action.changeId).isSuccess) InboxNotice.UNDONE else InboxNotice.REFUSED
+                    }
+                }
+            }
+
+            is InboxAction.AddField -> {
+                viewModelScope.launch {
+                    // A failed write says so here; it must not end the app (A9c-X03).
+                    writeOrRefuse {
+                        val takenNames = fields.defsFor(docType.value.id).map { it.name }
+                        notice.value = if (InboxRules.newFieldIsValid(action.name, action.kind, action.choices, takenNames) &&
+                            fields.addDef(docType.value.id, action.name, action.kind, action.choices) != null
+                        ) {
+                            null
+                        } else {
+                            InboxNotice.REFUSED
+                        }
+                    }
+                }
+            }
+
+            is InboxAction.RemoveField -> {
+                viewModelScope.launch {
+                    writeOrRefuse { fields.removeDef(action.fieldId) }
+                }
             }
         }
     }

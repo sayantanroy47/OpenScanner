@@ -12,12 +12,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -25,6 +22,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -37,6 +36,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -44,10 +44,10 @@ import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.ui.viewer.ViewerOverlayContext
 import app.openscanner.engine.signature.SignatureColours
 import app.openscanner.engine.signature.SignaturePlacement
-import app.openscanner.feature.signature.impl.R as SignatureR
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import app.openscanner.feature.signature.impl.R as SignatureR
 
 /**
  * One placed signature on its page (M3 3.4, FR-SIG-003): the picture, drawn turned, with the gestures that move, resize and turn it.
@@ -130,13 +130,34 @@ internal fun PlacedSignature(
                     }
                     // A screen reader cannot drag, so each gesture is also offered as an action (A12c-037).
                     customActions = listOf(
-                        CustomAccessibilityAction(biggerLabel) { resizeBy(ENLARGE_FACTOR); true },
-                        CustomAccessibilityAction(smallerLabel) { resizeBy(1f / ENLARGE_FACTOR); true },
-                        CustomAccessibilityAction(turnLabel) { turnBy(TURN_STEP_DEGREES); true },
-                        CustomAccessibilityAction(moveLeftLabel) { nudge(-NUDGE_PT, 0f); true },
-                        CustomAccessibilityAction(moveRightLabel) { nudge(NUDGE_PT, 0f); true },
-                        CustomAccessibilityAction(moveUpLabel) { nudge(0f, -NUDGE_PT); true },
-                        CustomAccessibilityAction(moveDownLabel) { nudge(0f, NUDGE_PT); true },
+                        CustomAccessibilityAction(biggerLabel) {
+                            resizeBy(ENLARGE_FACTOR)
+                            true
+                        },
+                        CustomAccessibilityAction(smallerLabel) {
+                            resizeBy(1f / ENLARGE_FACTOR)
+                            true
+                        },
+                        CustomAccessibilityAction(turnLabel) {
+                            turnBy(TURN_STEP_DEGREES)
+                            true
+                        },
+                        CustomAccessibilityAction(moveLeftLabel) {
+                            nudge(-NUDGE_PT, 0f)
+                            true
+                        },
+                        CustomAccessibilityAction(moveRightLabel) {
+                            nudge(NUDGE_PT, 0f)
+                            true
+                        },
+                        CustomAccessibilityAction(moveUpLabel) {
+                            nudge(0f, -NUDGE_PT)
+                            true
+                        },
+                        CustomAccessibilityAction(moveDownLabel) {
+                            nudge(0f, NUDGE_PT)
+                            true
+                        },
                     )
                 }
                 .pointerInput(id) {

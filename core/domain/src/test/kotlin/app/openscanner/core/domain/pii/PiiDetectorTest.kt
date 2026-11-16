@@ -391,7 +391,12 @@ class PiiDetectorTest {
             val remaining = case.kinds.toMutableList()
             var caseFalse = 0
             found.forEach { kind ->
-                if (remaining.remove(kind)) truePositives++ else { falsePositives++; caseFalse++ }
+                if (remaining.remove(kind)) {
+                    truePositives++
+                } else {
+                    falsePositives++
+                    caseFalse++
+                }
             }
             missed += remaining.size
             if (caseFalse > 0 || remaining.isNotEmpty()) {

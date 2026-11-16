@@ -22,10 +22,12 @@ class BoxDigestTest {
     @Test
     fun `a part's digest reads only its own range, as base64`() {
         val file = temp.newFile("range.bin").apply { writeBytes("xabcx".toByteArray()) }
-        val expected = Base64.getEncoder().encodeToString(byteArrayOf(
-            0xa9.toByte(), 0x99.toByte(), 0x3e, 0x36, 0x47, 0x06, 0x81.toByte(), 0x6a, 0xba.toByte(), 0x3e,
-            0x25, 0x71, 0x78, 0x50, 0xc2.toByte(), 0x6c, 0x9c.toByte(), 0xd0.toByte(), 0xd8.toByte(), 0x9d.toByte(),
-        ))
+        val expected = Base64.getEncoder().encodeToString(
+            byteArrayOf(
+                0xa9.toByte(), 0x99.toByte(), 0x3e, 0x36, 0x47, 0x06, 0x81.toByte(), 0x6a, 0xba.toByte(), 0x3e,
+                0x25, 0x71, 0x78, 0x50, 0xc2.toByte(), 0x6c, 0x9c.toByte(), 0xd0.toByte(), 0xd8.toByte(), 0x9d.toByte(),
+            ),
+        )
 
         assertThat(BoxDigest.sha1Base64(file, offset = 1, length = 3)).isEqualTo(expected)
         assertThat(BoxDigest.sha1Hex(file, offset = 1, length = 3)).isEqualTo("a9993e364706816aba3e25717850c26c9cd0d89d")

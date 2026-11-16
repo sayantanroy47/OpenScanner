@@ -286,6 +286,7 @@ class TrashRepositoryTest {
     }
 
     @Test
+    @Suppress("ktlint:standard:max-line-length")
     fun `a deleted page leaves Find, and putting it back brings its text, its correction and its quality check back`() = runTest(scheduler) {
         // A repository wired to the search index and the recognition rows, as the app wires it.
         val indexed = DocumentRepository(

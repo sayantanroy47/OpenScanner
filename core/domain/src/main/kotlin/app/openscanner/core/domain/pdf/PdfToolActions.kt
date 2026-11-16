@@ -5,6 +5,7 @@ import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.versions.DocumentVersions
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
@@ -24,7 +25,6 @@ import app.openscanner.engine.pdf.PdfSource
 import app.openscanner.engine.pdf.PdfSourcePage
 import app.openscanner.engine.pdf.PdfTextLine
 import app.openscanner.engine.pdf.PdfWriteResult
-import app.openscanner.core.data.versions.DocumentVersions
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -175,7 +175,15 @@ class PdfToolActions(
         // A compressed copy is a full rewrite, and the writer holds no owner password: written, it would come out with no password at
         // all, so "Make smaller" would quietly remove a file's protection (A4a-002). Refused, as compressing in place is.
         if (info.encrypted) return@withContext fail<Document>(REASON_ENCRYPTED_REWRITE)
-        writeCopy(documentId, password, info, label = LABEL_COMPRESSED, protection = null, compression = compression, onProgress = onProgress)
+        writeCopy(
+            documentId,
+            password,
+            info,
+            label = LABEL_COMPRESSED,
+            protection = null,
+            compression = compression,
+            onProgress = onProgress,
+        )
     }
 
     override suspend fun protect(
@@ -294,7 +302,9 @@ class PdfToolActions(
             when (val saved = editor.editInPlace(file.absolutePath, password, kept)) {
                 // The file is already saved: its counts follow even under a Stop, so the row never disagrees with it (A6b-030).
                 is PdfInPlaceResult.Saved -> return withContext(NonCancellable) { repository.refreshPdfCounts(documentId, pages.size) }
+
                 is PdfInPlaceResult.Failed -> return fail(saved.reasonKey)
+
                 // The writer could not save in place, so it would rewrite the file, and a rewrite of an encrypted file drops its
                 // protection: the edit is refused instead, as it is for an edit that was never incremental.
                 PdfInPlaceResult.NeedsRewrite -> if (info.encrypted) return fail(REASON_ENCRYPTED_REWRITE)

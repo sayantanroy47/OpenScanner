@@ -164,11 +164,16 @@ class ExpenseEditorViewModel(
         mutableState.update { current ->
             when (field) {
                 ExpenseField.VENDOR -> current.copy(vendor = value)
+
                 ExpenseField.DATE -> current.copy(date = value)
+
                 ExpenseField.AMOUNT -> current.copy(amount = value)
+
                 // A currency the person types is the one meant, so the note that it was assumed goes.
                 ExpenseField.CURRENCY -> current.copy(currency = value, currencyAssumed = false)
+
                 ExpenseField.TAX -> current.copy(tax = value)
+
                 ExpenseField.NOTE -> current.copy(note = value)
             }.copy(problem = null, changed = true)
         }
@@ -227,7 +232,10 @@ class ExpenseEditorViewModel(
             documentId = current.documentId,
         )
         mutableState.update { it.copy(saving = true) }
-        launchGuarded("saving the expense failed", onFailure = { mutableState.update { it.copy(saving = false, problem = FormProblem.STORAGE) } }) {
+        launchGuarded(
+            "saving the expense failed",
+            onFailure = { mutableState.update { it.copy(saving = false, problem = FormProblem.STORAGE) } },
+        ) {
             val result: OsResult<ExpenseEntry> = current.entryId?.let { expenses.update(it, draft) } ?: expenses.add(draft)
             result.fold(
                 onSuccess = { entry ->
@@ -248,7 +256,9 @@ class ExpenseEditorViewModel(
         // A save or a delete already in flight owns the form, so a second tap does not ask the store for the entry again.
         if (current.saving || current.deleted != null) return
         mutableState.update { it.copy(saving = true) }
-        launchGuarded("deleting the expense failed", onFailure = { mutableState.update { it.copy(saving = false, problem = FormProblem.DELETE) } }) {
+        launchGuarded("deleting the expense failed", onFailure = {
+            mutableState.update { it.copy(saving = false, problem = FormProblem.DELETE) }
+        }) {
             expenses.delete(id).fold(
                 onSuccess = { row -> mutableState.update { it.copy(deleted = row, saving = false) } },
                 onFailure = { error ->
@@ -266,7 +276,9 @@ class ExpenseEditorViewModel(
      */
     fun undoDelete() {
         val row = mutableState.value.deleted ?: return
-        launchGuarded("restoring the expense failed", onFailure = { mutableState.update { it.copy(deleted = null, entryId = null, saved = false, problem = FormProblem.RESTORE) } }) {
+        launchGuarded("restoring the expense failed", onFailure = {
+            mutableState.update { it.copy(deleted = null, entryId = null, saved = false, problem = FormProblem.RESTORE) }
+        }) {
             expenses.restore(row).fold(
                 onSuccess = { mutableState.update { it.copy(deleted = null, entryId = row.id, saved = false) } },
                 onFailure = {
@@ -289,7 +301,9 @@ class ExpenseEditorViewModel(
             "error_money_currency" -> FormProblem.CURRENCY
             else -> FormProblem.STORAGE
         }
+
         OsError.NotFound -> FormProblem.NOT_FOUND
+
         else -> FormProblem.STORAGE
     }
 

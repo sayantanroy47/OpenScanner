@@ -47,7 +47,10 @@ object OutlineShape {
             val cross = (x[next] - x[i]) * (y[(i + 2) % 4] - y[next]) - (y[next] - y[i]) * (x[(i + 2) % 4] - x[next])
             if (abs(cross) < 1e-9) return false
             val s = if (cross > 0) 1 else -1
-            if (sign == 0) sign = s else if (s != sign) return false
+            if (sign == 0)
+                sign = s
+            else if (s != sign)
+                return false
             area += x[i] * y[next] - x[next] * y[i]
             val ax = x[prev] - x[i]
             val ay = y[prev] - y[i]

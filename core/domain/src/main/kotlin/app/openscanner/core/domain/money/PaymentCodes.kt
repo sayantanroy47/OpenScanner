@@ -21,13 +21,17 @@ import java.net.URLDecoder
 object PaymentCodes {
     /** The payment read from [payload], or null when the text is not a payment code this app knows, or is malformed. */
     fun read(payload: String): FinancialRead? {
-        val text = payload.trim('﻿', ' ', '\t', '\r', '\n')
+        val text = payload.trim('\uFEFF', ' ', '\t', '\r', '\n')
         return when {
             text.startsWith("upi://", ignoreCase = true) -> upi(text)
+
             text.startsWith("BCD\n") || text.startsWith("BCD\r\n") -> epc(text)
+
             text.startsWith("SPC\n") || text.startsWith("SPC\r\n") -> swissQrBill(text)
+
             // A signed JWS token is the QR of an Indian GST e-invoice (M2 6.2-06). Its signature is not checked; see GstInvoiceQr.
             text.startsWith("eyJ") -> GstInvoiceQr.read(text)
+
             else -> null
         }
     }

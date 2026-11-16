@@ -119,6 +119,7 @@ class FormDataCodecTest {
 
     @Test
     fun `an XFDF document with a DOCTYPE is refused, so no entity is expanded`() {
+        @Suppress("ktlint:standard:max-line-length")
         val xml = """<?xml version="1.0"?><!DOCTYPE xfdf [<!ENTITY x "boom">]><xfdf><fields><field name="a"><value>&x;</value></field></fields></xfdf>"""
         val failure = runCatching { XfdfFormat.read(xml.toByteArray()) }.exceptionOrNull()
         assertThat(failure).isInstanceOf(FormDataException::class.java)

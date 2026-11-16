@@ -23,12 +23,14 @@ class EgressWebTransport(
     override suspend fun get(url: String, accept: String, maxBytes: Int): WebReply {
         var address = url
         repeat(MAX_REDIRECTS + 1) {
-            val reply = when (val result = http.send(
-                purpose = EgressPurpose.WEB_PAGE_IMPORT,
-                call = HttpCall("GET", address, headers = mapOf("Accept" to accept)),
-                maxReplyBytes = maxBytes,
-                personApproved = true,
-            )) {
+            val reply = when (
+                val result = http.send(
+                    purpose = EgressPurpose.WEB_PAGE_IMPORT,
+                    call = HttpCall("GET", address, headers = mapOf("Accept" to accept)),
+                    maxReplyBytes = maxBytes,
+                    personApproved = true,
+                )
+            ) {
                 is EgressResult.Sent -> result.value
                 is EgressResult.Blocked -> return WebReply.Refused
                 is EgressResult.Failed -> return WebReply.Failed(result.cause.javaClass.simpleName)

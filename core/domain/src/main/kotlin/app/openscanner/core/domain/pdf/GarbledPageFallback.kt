@@ -58,7 +58,9 @@ class GarbledPageFallback(
         val read = withContext(dispatchers.io) { read(file, index, recognizer) }
         val reading = when (read) {
             is ReadOutcome.Read -> Reading.Text(read.result.toPdfPageText(pageSize))
+
             ReadOutcome.NoText -> Reading.NoText
+
             // A render or read that failed may work next time (a worker restarted, memory freed), so it is not remembered.
             ReadOutcome.Failed -> return null
         }
@@ -69,7 +71,12 @@ class GarbledPageFallback(
     private suspend fun read(file: File, index: Int, recognizer: TextRecognizer): ReadOutcome {
         return try {
             val picture = rasterizer.render(file, index, OCR_DPI, OCR_MAX_EDGE_PX) ?: return ReadOutcome.Failed
-            when (val outcome = recognizer.recognize(OcrRequest(jpeg = picture.jpeg, pageId = index.toString(), languageTags = listOf(Locale.getDefault().toLanguageTag())))) {
+            val request = OcrRequest(
+                jpeg = picture.jpeg,
+                pageId = index.toString(),
+                languageTags = listOf(Locale.getDefault().toLanguageTag()),
+            )
+            when (val outcome = recognizer.recognize(request)) {
                 is OcrOutcome.Recognised -> ReadOutcome.Read(outcome.result)
                 OcrOutcome.NoText -> ReadOutcome.NoText
                 is OcrOutcome.Failed -> ReadOutcome.Failed

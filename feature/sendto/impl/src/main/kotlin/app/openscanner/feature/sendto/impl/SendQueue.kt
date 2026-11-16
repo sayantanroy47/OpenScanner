@@ -6,12 +6,12 @@ import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.common.sha256Hex
 import app.openscanner.core.data.document.DocumentRepository
+import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.data.send.UploadJob
 import app.openscanner.core.data.send.UploadQueueRepository
 import app.openscanner.core.database.UploadJobState
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.sendto.SendToSettings
-import app.openscanner.core.data.folder.FolderRepository
 import app.openscanner.core.domain.export.ExportArtifact
 import app.openscanner.core.domain.export.ExportDocument
 import app.openscanner.core.domain.export.ExportFormat
@@ -122,7 +122,13 @@ class DocumentSendSource(
      * A folder of parts (a PDF cut to fit a size cap) protected part by part, under the same password, into a folder of its own with each
      * part's name. The folder appears whole or not at all: any part that cannot be protected fails the whole, so nothing is sent part-way.
      */
-    private suspend fun protectParts(artifact: ExportArtifact, source: File, digest: String, password: String, key: ByteArray): OsResult<ExportArtifact> {
+    private suspend fun protectParts(
+        artifact: ExportArtifact,
+        source: File,
+        digest: String,
+        password: String,
+        key: ByteArray,
+    ): OsResult<ExportArtifact> {
         val failed = OsResult.failure<ExportArtifact>(OsError.Failed(SendQueue.REASON_PROTECT_FAILED, null))
         val target = File("${source.path}.$digest$PROTECTED_FOLDER_SUFFIX")
         val existing = ShareIntents.partFilesOf(target)
@@ -181,7 +187,10 @@ class DocumentSendSource(
             ),
         )
         return when (editor.assemble(assembly)) {
-            is PdfWriteResult.Written -> partial.renameTo(target).also { if (!it) partial.delete() }
+            is PdfWriteResult.Written -> {
+                partial.renameTo(target).also { if (!it) partial.delete() }
+            }
+
             is PdfWriteResult.Failed -> {
                 partial.delete()
                 false
@@ -330,12 +339,18 @@ class SendQueue(
             inboxRemove = inboxRemove,
         )
         return when {
-            enqueued.job.state == UploadJobState.SENT && !enqueued.needsWork -> SendRequest.AlreadySent(enqueued.job)
+            enqueued.job.state == UploadJobState.SENT && !enqueued.needsWork -> {
+                SendRequest.AlreadySent(enqueued.job)
+            }
+
             enqueued.needsWork -> {
                 scheduler.schedule(enqueued.job, replace = true)
                 SendRequest.Queued(enqueued.job, started = true)
             }
-            else -> SendRequest.Queued(enqueued.job, started = false)
+
+            else -> {
+                SendRequest.Queued(enqueued.job, started = false)
+            }
         }
     }
 
@@ -442,7 +457,9 @@ class SendQueue(
                 return SendStep.DONE
             }
 
-            else -> Unit
+            else -> {
+                Unit
+            }
         }
 
         // A stale worker, or one for a row that was sent meanwhile, does nothing: the claim is what makes that so.
@@ -548,11 +565,15 @@ class SendQueue(
                 }
 
                 is UploadResult.NeedsSignIn -> {
-                    queue.update(claimed.id, claimed.contentHash) { it.copy(state = UploadJobState.NEEDS_SIGN_IN, reasonKey = REASON_SIGN_IN) }
+                    queue.update(claimed.id, claimed.contentHash) {
+                        it.copy(state = UploadJobState.NEEDS_SIGN_IN, reasonKey = REASON_SIGN_IN)
+                    }
                     return SendStep.DONE
                 }
 
-                is UploadResult.Failed -> return fail(claimed, result.reasonKey)
+                is UploadResult.Failed -> {
+                    return fail(claimed, result.reasonKey)
+                }
             }
         }
         // Every file is at the destination. A retry after a lost reply sends the same files again, and the destination recognises each
@@ -709,7 +730,8 @@ class SendQueue(
         const val REASON_MOVE_FAILED = "move_after_sending_failed"
 
         /** The format a send writes. An unknown id falls back to PDF, the format every destination accepts. */
-        fun sendFormat(settings: SendToSettings): ExportFormat = ExportFormat.entries.firstOrNull { it.id == settings.sendFormat } ?: ExportFormat.PDF
+        fun sendFormat(settings: SendToSettings): ExportFormat =
+            ExportFormat.entries.firstOrNull { it.id == settings.sendFormat } ?: ExportFormat.PDF
 
         /**
          * The export a send builds: the chosen format, the document's title as the name, every page. A compression preset applies only
@@ -717,7 +739,9 @@ class SendQueue(
          */
         fun exportSpec(document: Document, pageCount: Int, format: ExportFormat, template: String?, presetId: String? = null): ExportSpec {
             val name = baseName(document, pageCount, template)
-            SharePlaces.ceilingOf(presetId, format)?.let { ceiling -> return ExportSpec(format = format, filename = name, maxBytes = ceiling) }
+            SharePlaces.ceilingOf(presetId, format)?.let { ceiling ->
+                return ExportSpec(format = format, filename = name, maxBytes = ceiling)
+            }
             val preset = presetId?.let { id -> ExportPresets.builtIn().firstOrNull { it.id == id && it.format == format } }
             return preset?.specFor()?.copy(format = format, filename = name) ?: ExportSpec(format = format, filename = name)
         }

@@ -120,13 +120,19 @@ class NamingSettingsViewModel(
 
     fun onAction(action: NamingSettingsAction) {
         when (action) {
-            is NamingSettingsAction.SetEnabled -> viewModelScope.launchSafely("NamingSettingsViewModel.onAction") {
-                store.update { it.copy(enabled = action.enabled) }
+            is NamingSettingsAction.SetEnabled -> {
+                viewModelScope.launchSafely("NamingSettingsViewModel.onAction") {
+                    store.update { it.copy(enabled = action.enabled) }
+                }
             }
 
-            is NamingSettingsAction.EditTemplate -> edit(action.text)
+            is NamingSettingsAction.EditTemplate -> {
+                edit(action.text)
+            }
 
-            is NamingSettingsAction.PickPreset -> edit(action.preset.template)
+            is NamingSettingsAction.PickPreset -> {
+                edit(action.preset.template)
+            }
 
             NamingSettingsAction.UseDefault -> {
                 draft.value = NamingTemplate.DEFAULT

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.sendto.impl
 
-import app.openscanner.feature.sendto.api.DestinationPolicy
 import android.content.Context
 import androidx.compose.ui.graphics.vector.ImageVector
 import app.openscanner.core.data.send.UploadQueueRepository
@@ -11,6 +10,7 @@ import app.openscanner.core.domain.export.ExportFormat
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.feature.sendto.api.DestinationIds
+import app.openscanner.feature.sendto.api.DestinationPolicy
 import app.openscanner.feature.sendto.api.IntentDestination
 import app.openscanner.feature.sendto.api.UploadDestination
 import app.openscanner.feature.sendto.api.UploadRequest
@@ -200,7 +200,14 @@ class SendTargetsViewModelTest {
 
     @Test
     fun `undo after the send has finished says so by returning false`() = runBlocking {
-        val sending = Sending(ScriptedDestination(id = DestinationIds.FOLDER, order = 10, results = mutableListOf(UploadResult.Stored("r-1", remoteSize = 0L))))
+        val sending =
+            Sending(
+                ScriptedDestination(
+                    id = DestinationIds.FOLDER,
+                    order = 10,
+                    results = mutableListOf(UploadResult.Stored("r-1", remoteSize = 0L)),
+                ),
+            )
         val reported = mutableListOf<QueuedSend>()
         sending.vm.send(docId, DestinationIds.FOLDER) { reported += it }
         sending.queue.run(reported.single().jobId)

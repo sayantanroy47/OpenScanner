@@ -74,7 +74,8 @@ internal fun exchangeNumber(value: Float): String {
 
 /** A colour as the six-digit hex form XFDF uses, `#RRGGBB`. */
 internal fun colorHex(color: PdfColor): String =
-    "#" + listOf(color.red, color.green, color.blue).joinToString("") { channel -> String.format(Locale.ROOT, "%02X", channelValue(channel)) }
+    "#" +
+        listOf(color.red, color.green, color.blue).joinToString("") { channel -> String.format(Locale.ROOT, "%02X", channelValue(channel)) }
 
 private fun channelValue(component: Float): Int = (component * 255f).roundToInt().coerceIn(0, 255)
 

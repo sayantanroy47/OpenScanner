@@ -423,9 +423,9 @@ class SearchScreenshotTest(
 
     companion object {
         /**
-          * The no-window baselines over the full matrix, then the same matrix at each window class (FR-UX-008), so the
-          * results list is seen at a phone, a medium window and a wide one in every theme, glass tier, direction and
-          * font scale.
+         * The no-window baselines over the full matrix, then the same matrix at each window class (FR-UX-008), so the
+         * results list is seen at a phone, a medium window and a wide one in every theme, glass tier, direction and
+         * font scale.
          */
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}-{1}")

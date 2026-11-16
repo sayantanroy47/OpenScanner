@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -46,19 +47,16 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.unit.DpSize
-import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.withTimeoutOrNull
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsMenuButton
@@ -78,8 +76,10 @@ import app.openscanner.engine.pdf.forms.CombCells
 import app.openscanner.engine.pdf.forms.FieldNavigation
 import app.openscanner.engine.pdf.forms.FormDates
 import app.openscanner.engine.pdf.forms.ProfileField
-import app.openscanner.engine.signature.SignatureKind
 import app.openscanner.engine.pdf.viewer.PdfRect
+import app.openscanner.engine.signature.SignatureKind
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.roundToInt
 import app.openscanner.feature.viewer.impl.R as ViewerR
 
 private val FILL_BAR_SHAPE = RoundedCornerShape(28.dp)
@@ -105,140 +105,140 @@ internal fun FillSignOverlay(
     val outline = OsTheme.colors.inkMuted.copy(alpha = OUTLINE_ALPHA)
     val accent = OsTheme.colors.accent
     Box(modifier = modifier) {
-    Canvas(
-        modifier = Modifier.fillMaxSize()
-            .semantics { contentDescription = description }
-            .pointerInput(Unit) {
-                val longPressMs = viewConfiguration.longPressTimeoutMillis
-                val slopPx = viewConfiguration.touchSlop
-                val diameterPx = LOUPE_SIZE.roundToPx()
-                val renderStepPx = LOUPE_RENDER_STEP.toPx()
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    // Released before the long-press time and without moving: a tap. Moved first: a pan, which the pages take.
-                    var moved = false
-                    val release = withTimeoutOrNull(longPressMs) {
-                        var up: PointerInputChange? = null
-                        while (up == null) {
-                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                up = change
-                            } else if ((change.position - down.position).getDistance() > slopPx) {
-                                moved = true
-                                break
+        Canvas(
+            modifier = Modifier.fillMaxSize()
+                .semantics { contentDescription = description }
+                .pointerInput(Unit) {
+                    val longPressMs = viewConfiguration.longPressTimeoutMillis
+                    val slopPx = viewConfiguration.touchSlop
+                    val diameterPx = LOUPE_SIZE.roundToPx()
+                    val renderStepPx = LOUPE_RENDER_STEP.toPx()
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        // Released before the long-press time and without moving: a tap. Moved first: a pan, which the pages take.
+                        var moved = false
+                        val release = withTimeoutOrNull(longPressMs) {
+                            var up: PointerInputChange? = null
+                            while (up == null) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    up = change
+                                } else if ((change.position - down.position).getDistance() > slopPx) {
+                                    moved = true
+                                    break
+                                }
                             }
+                            up
                         }
-                        up
-                    }
-                    if (release != null && !moved) {
-                        fillPageHit(latest, release.position.x, release.position.y)?.let { (page, point) ->
-                            onAction(PdfViewerAction.FillSign(FillSignAction.TapPage(page, point.x, point.y)))
-                        }
-                        release.consume()
-                        return@awaitEachGesture
-                    }
-                    if (moved) {
-                        awaitRelease(down.id)
-                        return@awaitEachGesture
-                    }
-                    // Held past the long-press time: the loupe comes up and follows the finger until it lifts. Where it lifts is
-                    // where the tap is taken.
-                    val throttle = LoupeThrottle(thresholdPx = renderStepPx)
-                    while (true) {
-                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
-                        if (change == null || change.isConsumed) {
-                            // The press is gone, or something else took it: the loupe goes on every such exit, and nothing
-                            // is placed.
-                            onAction(PdfViewerAction.LoupeEnd)
-                            break
-                        }
-                        change.consume()
-                        if (!change.pressed) {
-                            fillPageHit(latest, change.position.x, change.position.y)?.let { (page, point) ->
+                        if (release != null && !moved) {
+                            fillPageHit(latest, release.position.x, release.position.y)?.let { (page, point) ->
                                 onAction(PdfViewerAction.FillSign(FillSignAction.TapPage(page, point.x, point.y)))
                             }
-                            onAction(PdfViewerAction.LoupeEnd)
-                            break
+                            release.consume()
+                            return@awaitEachGesture
                         }
-                        val screen = change.position
-                        val hit = fillPageHit(latest, screen.x, screen.y) ?: continue
-                        val scale = latest.layout?.pixelsPerPoint ?: continue
-                        onAction(
-                            PdfViewerAction.Loupe(
-                                LoupeRequest(
-                                    page = hit.first,
-                                    pageX = hit.second.x,
-                                    pageY = hit.second.y,
-                                    screenX = screen.x,
-                                    screenY = screen.y,
-                                    pixelsPerPoint = scale,
-                                    diameterPx = diameterPx,
-                                    render = throttle.shouldRender(screen.x, screen.y),
+                        if (moved) {
+                            awaitRelease(down.id)
+                            return@awaitEachGesture
+                        }
+                        // Held past the long-press time: the loupe comes up and follows the finger until it lifts. Where it lifts is
+                        // where the tap is taken.
+                        val throttle = LoupeThrottle(thresholdPx = renderStepPx)
+                        while (true) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                            if (change == null || change.isConsumed) {
+                                // The press is gone, or something else took it: the loupe goes on every such exit, and nothing
+                                // is placed.
+                                onAction(PdfViewerAction.LoupeEnd)
+                                break
+                            }
+                            change.consume()
+                            if (!change.pressed) {
+                                fillPageHit(latest, change.position.x, change.position.y)?.let { (page, point) ->
+                                    onAction(PdfViewerAction.FillSign(FillSignAction.TapPage(page, point.x, point.y)))
+                                }
+                                onAction(PdfViewerAction.LoupeEnd)
+                                break
+                            }
+                            val screen = change.position
+                            val hit = fillPageHit(latest, screen.x, screen.y) ?: continue
+                            val scale = latest.layout?.pixelsPerPoint ?: continue
+                            onAction(
+                                PdfViewerAction.Loupe(
+                                    LoupeRequest(
+                                        page = hit.first,
+                                        pageX = hit.second.x,
+                                        pageY = hit.second.y,
+                                        screenX = screen.x,
+                                        screenY = screen.y,
+                                        pixelsPerPoint = scale,
+                                        diameterPx = diameterPx,
+                                        render = throttle.shouldRender(screen.x, screen.y),
+                                    ),
                                 ),
-                            ),
-                        )
+                            )
+                        }
                     }
+                },
+        ) {
+            val layout = state.layout ?: return@Canvas
+            val scale = layout.pixelsPerPoint
+            val focusedId = state.fill.focusedId
+            val focusedWidth = FOCUS_STROKE.toPx()
+            val outlineWidth = OUTLINE_STROKE.toPx()
+            val waitingDashPx = WAITING_DASH.toPx()
+            // The visible page frames are worked out once for this draw, and each field finds its page's frame among them: a
+            // form can have hundreds of fields, and each one would otherwise work them out again.
+            val scroll = state.scroll
+            val frames = layout.framesIn(scroll.x, scroll.y, scroll.x + state.viewportWidth, scroll.y + state.viewportHeight)
+                .associateBy { it.page }
+            for (field in state.fill.fields) {
+                val frame = frames[field.page] ?: continue
+                val focused = field.id == focusedId
+                drawRect(
+                    color = if (focused) accent else outline,
+                    topLeft = fieldOutlineTopLeft(
+                        rect = field.rect,
+                        crop = state.cropOf(field.page),
+                        scale = scale,
+                        frameLeft = frame.left,
+                        frameTop = frame.top,
+                        scrollX = scroll.x,
+                        scrollY = scroll.y,
+                    ),
+                    size = Size(field.rect.width * scale, field.rect.height * scale),
+                    style = Stroke(width = if (focused) focusedWidth else outlineWidth),
+                )
+            }
+            // The mark and the pictures waiting to be written are drawn where they will go, dashed, so the place is seen before anything is
+            // written. Before this they were only in the panel, and a tap put a signature on the page that could not be seen (A7b-006).
+            val waitingWidth = focusedWidth
+            val dash = PathEffect.dashPathEffect(floatArrayOf(waitingDashPx, waitingDashPx))
+            state.fill.pendingText?.let { pending ->
+                val frame = frames[pending.page]
+                if (frame != null) {
+                    drawWaitingBox(pending.rect, state.cropOf(pending.page), scale, frame, scroll.x, scroll.y, accent, waitingWidth, dash)
                 }
-            },
-    ) {
-        val layout = state.layout ?: return@Canvas
-        val scale = layout.pixelsPerPoint
-        val focusedId = state.fill.focusedId
-        val focusedWidth = FOCUS_STROKE.toPx()
-        val outlineWidth = OUTLINE_STROKE.toPx()
-        val waitingDashPx = WAITING_DASH.toPx()
-        // The visible page frames are worked out once for this draw, and each field finds its page's frame among them: a
-        // form can have hundreds of fields, and each one would otherwise work them out again.
-        val scroll = state.scroll
-        val frames = layout.framesIn(scroll.x, scroll.y, scroll.x + state.viewportWidth, scroll.y + state.viewportHeight)
-            .associateBy { it.page }
-        for (field in state.fill.fields) {
-            val frame = frames[field.page] ?: continue
-            val focused = field.id == focusedId
-            drawRect(
-                color = if (focused) accent else outline,
-                topLeft = fieldOutlineTopLeft(
-                    rect = field.rect,
-                    crop = state.cropOf(field.page),
-                    scale = scale,
-                    frameLeft = frame.left,
-                    frameTop = frame.top,
-                    scrollX = scroll.x,
-                    scrollY = scroll.y,
-                ),
-                size = Size(field.rect.width * scale, field.rect.height * scale),
-                style = Stroke(width = if (focused) focusedWidth else outlineWidth),
-            )
-        }
-        // The mark and the pictures waiting to be written are drawn where they will go, dashed, so the place is seen before anything is
-        // written. Before this they were only in the panel, and a tap put a signature on the page that could not be seen (A7b-006).
-        val waitingWidth = focusedWidth
-        val dash = PathEffect.dashPathEffect(floatArrayOf(waitingDashPx, waitingDashPx))
-        state.fill.pendingText?.let { pending ->
-            val frame = frames[pending.page]
-            if (frame != null) {
-                drawWaitingBox(pending.rect, state.cropOf(pending.page), scale, frame, scroll.x, scroll.y, accent, waitingWidth, dash)
+            }
+            for (picture in state.fill.pendingPictures) {
+                val frame = frames[picture.page] ?: continue
+                val size = state.sizes[picture.page] ?: continue
+                val box = pendingPictureBox(picture, size.width, size.height)
+                drawWaitingBox(box, state.cropOf(picture.page), scale, frame, scroll.x, scroll.y, accent, waitingWidth, dash)
             }
         }
-        for (picture in state.fill.pendingPictures) {
-            val frame = frames[picture.page] ?: continue
-            val size = state.sizes[picture.page] ?: continue
-            val box = pendingPictureBox(picture, size.width, size.height)
-            drawWaitingBox(box, state.cropOf(picture.page), scale, frame, scroll.x, scroll.y, accent, waitingWidth, dash)
+        // Each field is also a node a screen reader can reach, with a double tap to fill it (A7c-024). They take no touch: the layer's own
+        // gestures still place marks and pan.
+        val nodeLayout = state.layout
+        if (nodeLayout != null) {
+            val scroll = state.scroll
+            val frames = nodeLayout.framesIn(scroll.x, scroll.y, scroll.x + state.viewportWidth, scroll.y + state.viewportHeight)
+                .associateBy { it.page }
+            for (field in state.fill.fields) {
+                val frame = frames[field.page] ?: continue
+                FillFieldNode(state = state, field = field, frameLeft = frame.left, frameTop = frame.top, onAction = onAction)
+            }
         }
-    }
-    // Each field is also a node a screen reader can reach, with a double tap to fill it (A7c-024). They take no touch: the layer's own
-    // gestures still place marks and pan.
-    val nodeLayout = state.layout
-    if (nodeLayout != null) {
-        val scroll = state.scroll
-        val frames = nodeLayout.framesIn(scroll.x, scroll.y, scroll.x + state.viewportWidth, scroll.y + state.viewportHeight)
-            .associateBy { it.page }
-        for (field in state.fill.fields) {
-            val frame = frames[field.page] ?: continue
-            FillFieldNode(state = state, field = field, frameLeft = frame.left, frameTop = frame.top, onAction = onAction)
-        }
-    }
     }
 }
 
@@ -483,11 +483,16 @@ private fun FocusedField(ui: FillSignUi, field: PdfFormField, send: (FillSignAct
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         for (entry in ui.recent) {
-                            OsChip(text = entry, onClick = { send(FillSignAction.UseValue(entry)) }, modifier = Modifier.padding(end = 6.dp))
+                            OsChip(
+                                text = entry,
+                                onClick = { send(FillSignAction.UseValue(entry)) },
+                                modifier = Modifier.padding(end = 6.dp),
+                            )
                         }
                     }
                 }
             }
+
             FormFieldType.COMBO_BOX, FormFieldType.LIST_BOX -> {
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -503,6 +508,7 @@ private fun FocusedField(ui: FillSignUi, field: PdfFormField, send: (FillSignAct
                     }
                 }
             }
+
             FormFieldType.CHECKBOX, FormFieldType.RADIO -> {
                 OsChip(
                     text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_checked),
@@ -510,6 +516,7 @@ private fun FocusedField(ui: FillSignUi, field: PdfFormField, send: (FillSignAct
                     onClick = { send(FillSignAction.SetChecked(!field.checked)) },
                 )
             }
+
             FormFieldType.SIGNATURE -> {
                 // A signature field is signed from its own panel: the saved signatures, or a new one drawn or typed, placed in its box (G-001).
                 Text(
@@ -524,7 +531,10 @@ private fun FocusedField(ui: FillSignUi, field: PdfFormField, send: (FillSignAct
                     onChoose = { assetId -> send(FillSignAction.SignField(assetId)) },
                 )
             }
-            FormFieldType.BUTTON -> Unit
+
+            FormFieldType.BUTTON -> {
+                Unit
+            }
         }
         if (field.type == FormFieldType.TEXT && FormDates.patternOf(field) != null) {
             OsChip(
@@ -978,21 +988,36 @@ private fun fillToolLabel(tool: FillTool): Int = when (tool) {
 
 private fun fillMessageLabel(message: FillSignMessage): Int = when (message) {
     FillSignMessage.SAVED -> ViewerR.string.os_feature_viewer_impl_fill_msg_saved
+
     FillSignMessage.NOTHING_TO_SAVE -> ViewerR.string.os_feature_viewer_impl_fill_msg_nothing_to_save
+
     FillSignMessage.WRITE_FAILED -> ViewerR.string.os_feature_viewer_impl_fill_msg_write_failed
+
     // Until the viewer strings carry a words-of-their-own line for this (CROSS A4c-013), it reads as the write it could not do.
     FillSignMessage.NEEDS_COPY -> ViewerR.string.os_feature_viewer_impl_fill_msg_needs_copy
+
     FillSignMessage.NOT_DRAWABLE -> ViewerR.string.os_feature_viewer_impl_fill_msg_not_drawable
+
     FillSignMessage.FLATTENED -> ViewerR.string.os_feature_viewer_impl_fill_msg_flattened
+
     FillSignMessage.RESET -> ViewerR.string.os_feature_viewer_impl_fill_msg_reset
+
     FillSignMessage.PROFILE_SAVED -> ViewerR.string.os_feature_viewer_impl_fill_msg_profile_saved
+
     FillSignMessage.APPLIED -> ViewerR.string.os_feature_viewer_impl_fill_msg_applied
+
     FillSignMessage.WRITTEN -> ViewerR.string.os_feature_viewer_impl_fill_msg_written
+
     FillSignMessage.NO_PAGES -> ViewerR.string.os_feature_viewer_impl_fill_msg_no_pages
+
     FillSignMessage.REJECTED -> ViewerR.string.os_feature_viewer_impl_fill_msg_rejected
+
     FillSignMessage.PICK_PICTURE -> ViewerR.string.os_feature_viewer_impl_fill_msg_pick_picture
+
     FillSignMessage.NOTHING_PLACED -> ViewerR.string.os_feature_viewer_impl_fill_msg_nothing_placed
+
     FillSignMessage.NOT_A_DATE -> ViewerR.string.os_feature_viewer_impl_fill_msg_no_date
+
     FillSignMessage.MADE_TAP_TO_PLACE -> ViewerR.string.os_feature_viewer_impl_fill_msg_made
 }
 

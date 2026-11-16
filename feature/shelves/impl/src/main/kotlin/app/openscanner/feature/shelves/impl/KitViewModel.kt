@@ -216,15 +216,39 @@ class KitViewModel(
     )
 
     fun onAction(action: KitAction) {
-        guardedLaunch(onFailed = { exporting.value = false; failed.value = true }) {
+        guardedLaunch(onFailed = {
+            exporting.value = false
+            failed.value = true
+        }) {
             val result: OsResult<*> = when (action) {
-                is KitAction.AddLine -> kits.addItem(kitId, action.label)
-                is KitAction.SetDocument -> kits.setItemDocument(action.item, action.document)
-                is KitAction.SetLineCap -> kits.setItemCap(action.item, action.capBytes)
-                is KitAction.RemoveLine -> kits.removeItem(action.item)
-                is KitAction.Move -> kits.moveItem(action.item, action.delta)
-                is KitAction.SetKitCap -> kits.setSizeCap(kitId, action.capBytes)
-                is KitAction.Rename -> kits.rename(kitId, action.name)
+                is KitAction.AddLine -> {
+                    kits.addItem(kitId, action.label)
+                }
+
+                is KitAction.SetDocument -> {
+                    kits.setItemDocument(action.item, action.document)
+                }
+
+                is KitAction.SetLineCap -> {
+                    kits.setItemCap(action.item, action.capBytes)
+                }
+
+                is KitAction.RemoveLine -> {
+                    kits.removeItem(action.item)
+                }
+
+                is KitAction.Move -> {
+                    kits.moveItem(action.item, action.delta)
+                }
+
+                is KitAction.SetKitCap -> {
+                    kits.setSizeCap(kitId, action.capBytes)
+                }
+
+                is KitAction.Rename -> {
+                    kits.rename(kitId, action.name)
+                }
+
                 KitAction.Export -> {
                     // A second tap while the archive is being made waits for the first, rather than making a second archive.
                     if (exporting.value) return@guardedLaunch
@@ -262,10 +286,12 @@ class KitViewModel(
                     return@guardedLaunch
                 }
 
-                KitAction.TogglePinned -> if (state.value.pinned) {
-                    tiles.unpin(HomeTileKind.KIT, kitId.value)
-                } else {
-                    tiles.pin(HomeTileKind.KIT, kitId.value)
+                KitAction.TogglePinned -> {
+                    if (state.value.pinned) {
+                        tiles.unpin(HomeTileKind.KIT, kitId.value)
+                    } else {
+                        tiles.pin(HomeTileKind.KIT, kitId.value)
+                    }
                 }
 
                 // To Trash at once (Y1 + Y2), with Undo: the documents in the kit stay where they are.
@@ -275,6 +301,7 @@ class KitViewModel(
                     if (item != null) deleted.value = true
                     if (item != null) OsResult.success(Unit) else OsResult.failure(OsError.NotFound)
                 }
+
                 KitAction.DismissError -> {
                     failed.value = false
                     shareFailed.value = false

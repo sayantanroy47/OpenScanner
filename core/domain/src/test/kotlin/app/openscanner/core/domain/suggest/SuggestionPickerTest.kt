@@ -2,8 +2,8 @@
 package app.openscanner.core.domain.suggest
 
 import app.openscanner.core.domain.extract.ocrLine
-import app.openscanner.core.domain.learn.NaiveBayes
 import app.openscanner.core.domain.learn.LabelledExample
+import app.openscanner.core.domain.learn.NaiveBayes
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.FolderId

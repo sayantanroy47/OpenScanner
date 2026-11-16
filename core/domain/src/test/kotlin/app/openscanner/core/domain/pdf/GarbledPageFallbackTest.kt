@@ -143,7 +143,8 @@ class GarbledPageFallbackTest {
         val picture = PdfRect(left = 0f, top = 0f, right = 50f, bottom = 50f)
         val original = PdfPageText(garbled.codePoints, garbled.boxes, images = listOf(picture))
         val replaced = mutableListOf<Int>()
-        val fallback = GarbledPageFallback(TestDispatchers(eager = true), CountingRasterizer(), RecognizerRegistry(listOf(ReadingRecognizer())))
+        val fallback =
+            GarbledPageFallback(TestDispatchers(eager = true), CountingRasterizer(), RecognizerRegistry(listOf(ReadingRecognizer())))
         val document = FallbackPdfDocument(FakeDocument(original), file, fallback) { replaced += it }
 
         val text = document.pageText(0)
@@ -155,7 +156,8 @@ class GarbledPageFallbackTest {
 
     @Test
     fun a_usable_page_through_the_document_is_passed_through_unchanged() = runTest {
-        val fallback = GarbledPageFallback(TestDispatchers(eager = true), CountingRasterizer(), RecognizerRegistry(listOf(ReadingRecognizer())))
+        val fallback =
+            GarbledPageFallback(TestDispatchers(eager = true), CountingRasterizer(), RecognizerRegistry(listOf(ReadingRecognizer())))
         val replaced = mutableListOf<Int>()
         val document = FallbackPdfDocument(FakeDocument(usable), file, fallback) { replaced += it }
 

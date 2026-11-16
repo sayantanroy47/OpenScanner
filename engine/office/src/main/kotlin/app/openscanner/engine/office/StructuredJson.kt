@@ -63,17 +63,24 @@ object StructuredJson {
         val box = block.box ?: boundsOf(block.lines.map { LayoutBox(it.left, it.top, it.right, it.bottom) })
         entries["bbox"] = bbox(box)
         when (block.kind) {
-            BlockKind.HEADING -> entries["level"] = JsonPrimitive(OfficeText.headingLevel(block.level))
+            BlockKind.HEADING -> {
+                entries["level"] = JsonPrimitive(OfficeText.headingLevel(block.level))
+            }
+
             BlockKind.LIST_ITEM -> {
                 entries["level"] = JsonPrimitive(OfficeText.listLevel(block.level))
                 entries["ordered"] = JsonPrimitive(OfficeText.isOrdered(block))
             }
 
-            BlockKind.TABLE -> entries["rows"] = JsonArray(
-                block.rows.map { row -> JsonArray(row.map { JsonPrimitive(it) }) },
-            )
+            BlockKind.TABLE -> {
+                entries["rows"] = JsonArray(
+                    block.rows.map { row -> JsonArray(row.map { JsonPrimitive(it) }) },
+                )
+            }
 
-            else -> Unit
+            else -> {
+                Unit
+            }
         }
         entries["text"] = JsonPrimitive(OfficeText.plainText(block))
         entries["lines"] = JsonArray(

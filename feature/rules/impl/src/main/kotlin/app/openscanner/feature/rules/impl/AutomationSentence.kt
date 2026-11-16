@@ -176,7 +176,9 @@ object AutomationSentence {
         val stepList = join(steps, words, or = false)
         return when {
             steps.isEmpty() -> SentenceFormat.format(words.template(SentenceKey.SENTENCE_NO_STEPS), listOf(trigger))
+
             conditions.items.isEmpty() -> SentenceFormat.format(words.template(SentenceKey.SENTENCE), listOf(trigger, stepList))
+
             else -> SentenceFormat.format(
                 words.template(SentenceKey.SENTENCE_CONDITIONS),
                 listOf(trigger, join(conditions.items.map { condition(it, words) }, words, or = !conditions.all), stepList),
@@ -194,18 +196,32 @@ object AutomationSentence {
 
     /** The trigger alone: "When a receipt is scanned". */
     fun trigger(trigger: AutomationTrigger, words: SentenceWords): List<Span> = when (trigger) {
-        is AutomationTrigger.Scanned -> when (val mode = trigger.mode) {
-            null -> SentenceFormat.format(words.template(SentenceKey.WHEN_SCANNED_ANY), emptyList())
-            else -> SentenceFormat.format(words.template(SentenceKey.WHEN_SCANNED_MODE), listOf(bold(words.modeNoun(mode))))
+        is AutomationTrigger.Scanned -> {
+            when (val mode = trigger.mode) {
+                null -> SentenceFormat.format(words.template(SentenceKey.WHEN_SCANNED_ANY), emptyList())
+                else -> SentenceFormat.format(words.template(SentenceKey.WHEN_SCANNED_MODE), listOf(bold(words.modeNoun(mode))))
+            }
         }
-        AutomationTrigger.Imported -> SentenceFormat.format(words.template(SentenceKey.WHEN_IMPORTED), emptyList())
-        AutomationTrigger.Finished -> SentenceFormat.format(words.template(SentenceKey.WHEN_FINISHED), emptyList())
-        is AutomationTrigger.Scheduled ->
+
+        AutomationTrigger.Imported -> {
+            SentenceFormat.format(words.template(SentenceKey.WHEN_IMPORTED), emptyList())
+        }
+
+        AutomationTrigger.Finished -> {
+            SentenceFormat.format(words.template(SentenceKey.WHEN_FINISHED), emptyList())
+        }
+
+        is AutomationTrigger.Scheduled -> {
             SentenceFormat.format(words.template(SentenceKey.EVERY), listOf(bold(words.cadence(trigger.every))))
-        AutomationTrigger.Manual ->
+        }
+
+        AutomationTrigger.Manual -> {
             SentenceFormat.format(words.template(SentenceKey.WHEN_I_TAP_RUN), listOf(bold(words.template(SentenceKey.TAP_RUN))))
-        AutomationTrigger.OtherApp ->
+        }
+
+        AutomationTrigger.OtherApp -> {
             SentenceFormat.format(words.template(SentenceKey.WHEN_APP_ASKS), listOf(bold(words.otherApps())))
+        }
     }
 
     /** One condition: "it mentions Lidl, Aldi". */
@@ -227,60 +243,101 @@ object AutomationSentence {
                 )
             }
         }
-        is RuleCondition.DocumentTypeIs ->
+
+        is RuleCondition.DocumentTypeIs -> {
             SentenceFormat.format(words.template(SentenceKey.COND_IS_TYPE), listOf(bold(words.typeNoun(condition.type))))
-        is RuleCondition.HasTag -> SentenceFormat.format(
-            words.template(if (condition.present) SentenceKey.COND_TAGGED else SentenceKey.COND_NOT_TAGGED),
-            listOf(bold(words.tag(condition.tag))),
-        )
-        is RuleCondition.InFolder ->
+        }
+
+        is RuleCondition.HasTag -> {
+            SentenceFormat.format(
+                words.template(if (condition.present) SentenceKey.COND_TAGGED else SentenceKey.COND_NOT_TAGGED),
+                listOf(bold(words.tag(condition.tag))),
+            )
+        }
+
+        is RuleCondition.InFolder -> {
             SentenceFormat.format(words.template(SentenceKey.COND_IN_FOLDER), listOf(bold(words.folder(condition.folder))))
-        is RuleCondition.SourceModeIs ->
+        }
+
+        is RuleCondition.SourceModeIs -> {
             SentenceFormat.format(words.template(SentenceKey.COND_SCANNED_AS), listOf(bold(words.modeNoun(condition.mode))))
-        is RuleCondition.PageCount -> SentenceFormat.format(
-            words.template(SentenceKey.COND_PAGES),
-            listOf(plain(words.op(condition.op)), bold(condition.count.toString())),
-        )
-        is RuleCondition.FieldIs -> SentenceFormat.format(
-            words.template(SentenceKey.COND_FIELD),
-            listOf(plain(words.field(condition.field)), plain(words.op(condition.op)), bold(condition.operand.trim())),
-        )
-        is RuleCondition.Group ->
+        }
+
+        is RuleCondition.PageCount -> {
+            SentenceFormat.format(
+                words.template(SentenceKey.COND_PAGES),
+                listOf(plain(words.op(condition.op)), bold(condition.count.toString())),
+            )
+        }
+
+        is RuleCondition.FieldIs -> {
+            SentenceFormat.format(
+                words.template(SentenceKey.COND_FIELD),
+                listOf(plain(words.field(condition.field)), plain(words.op(condition.op)), bold(condition.operand.trim())),
+            )
+        }
+
+        is RuleCondition.Group -> {
             SentenceFormat.format(words.template(SentenceKey.COND_GROUP), listOf(bold(condition.items.size.toString())))
+        }
     }
 
     /** One step: "file it in Receipts 2026". */
     fun step(step: AutomationStep, words: SentenceWords): List<Span> = when (step) {
-        is AutomationStep.Rename -> SentenceFormat.format(
-            words.template(SentenceKey.STEP_RENAME),
-            listOf(bold(words.renameTemplate(step.template))),
-        )
-        is AutomationStep.MoveToFolder -> when (val folder = step.folder) {
-            null -> SentenceFormat.format(words.template(SentenceKey.STEP_MOVE_TOP), emptyList())
-            else -> SentenceFormat.format(words.template(SentenceKey.STEP_MOVE), listOf(bold(words.folder(folder))))
+        is AutomationStep.Rename -> {
+            SentenceFormat.format(
+                words.template(SentenceKey.STEP_RENAME),
+                listOf(bold(words.renameTemplate(step.template))),
+            )
         }
-        is AutomationStep.AddTags ->
+
+        is AutomationStep.MoveToFolder -> {
+            when (val folder = step.folder) {
+                null -> SentenceFormat.format(words.template(SentenceKey.STEP_MOVE_TOP), emptyList())
+                else -> SentenceFormat.format(words.template(SentenceKey.STEP_MOVE), listOf(bold(words.folder(folder))))
+            }
+        }
+
+        is AutomationStep.AddTags -> {
             SentenceFormat.format(words.template(SentenceKey.STEP_ADD_TAGS), listOf(tags(step.tags, words)))
-        is AutomationStep.RemoveTags ->
-            SentenceFormat.format(words.template(SentenceKey.STEP_REMOVE_TAGS), listOf(tags(step.tags, words)))
-        is AutomationStep.SetColor -> when (val colour = step.color) {
-            null -> SentenceFormat.format(words.template(SentenceKey.STEP_COLOUR_CLEAR), emptyList())
-            else -> SentenceFormat.format(words.template(SentenceKey.STEP_COLOUR), listOf(bold(words.colour(colour))))
         }
-        is AutomationStep.SetPinned ->
+
+        is AutomationStep.RemoveTags -> {
+            SentenceFormat.format(words.template(SentenceKey.STEP_REMOVE_TAGS), listOf(tags(step.tags, words)))
+        }
+
+        is AutomationStep.SetColor -> {
+            when (val colour = step.color) {
+                null -> SentenceFormat.format(words.template(SentenceKey.STEP_COLOUR_CLEAR), emptyList())
+                else -> SentenceFormat.format(words.template(SentenceKey.STEP_COLOUR), listOf(bold(words.colour(colour))))
+            }
+        }
+
+        is AutomationStep.SetPinned -> {
             SentenceFormat.format(words.template(if (step.pinned) SentenceKey.STEP_PIN else SentenceKey.STEP_UNPIN), emptyList())
-        is AutomationStep.SendTo ->
+        }
+
+        is AutomationStep.SendTo -> {
             SentenceFormat.format(words.template(SentenceKey.STEP_SEND), listOf(bold(words.destination(step.destinationId))))
-        AutomationStep.ReadTotals -> SentenceFormat.format(words.template(SentenceKey.STEP_READ_TOTALS), emptyList())
-        is AutomationStep.AddToExpenses ->
+        }
+
+        AutomationStep.ReadTotals -> {
+            SentenceFormat.format(words.template(SentenceKey.STEP_READ_TOTALS), emptyList())
+        }
+
+        is AutomationStep.AddToExpenses -> {
             SentenceFormat.format(words.template(SentenceKey.STEP_ADD_EXPENSES), listOf(bold(words.category(step.categoryId))))
-        is AutomationStep.FileStep -> when (StepKind.of(step)) {
-            StepKind.MAKE_SMALLER -> SentenceFormat.format(words.template(SentenceKey.STEP_MAKE_SMALLER), emptyList())
-            StepKind.MAKE_SEARCHABLE -> SentenceFormat.format(words.template(SentenceKey.STEP_MAKE_SEARCHABLE), emptyList())
-            StepKind.PAGE_NUMBERS -> SentenceFormat.format(words.template(SentenceKey.STEP_PAGE_NUMBERS), emptyList())
-            StepKind.WATERMARK -> SentenceFormat.format(words.template(SentenceKey.STEP_WATERMARK), emptyList())
-            StepKind.PROTECT -> SentenceFormat.format(words.template(SentenceKey.STEP_PROTECT), emptyList())
-            else -> SentenceFormat.format(words.template(SentenceKey.STEP_OTHER_FILE), listOf(bold(words.fileStep(step.type))))
+        }
+
+        is AutomationStep.FileStep -> {
+            when (StepKind.of(step)) {
+                StepKind.MAKE_SMALLER -> SentenceFormat.format(words.template(SentenceKey.STEP_MAKE_SMALLER), emptyList())
+                StepKind.MAKE_SEARCHABLE -> SentenceFormat.format(words.template(SentenceKey.STEP_MAKE_SEARCHABLE), emptyList())
+                StepKind.PAGE_NUMBERS -> SentenceFormat.format(words.template(SentenceKey.STEP_PAGE_NUMBERS), emptyList())
+                StepKind.WATERMARK -> SentenceFormat.format(words.template(SentenceKey.STEP_WATERMARK), emptyList())
+                StepKind.PROTECT -> SentenceFormat.format(words.template(SentenceKey.STEP_PROTECT), emptyList())
+                else -> SentenceFormat.format(words.template(SentenceKey.STEP_OTHER_FILE), listOf(bold(words.fileStep(step.type))))
+            }
         }
     }
 

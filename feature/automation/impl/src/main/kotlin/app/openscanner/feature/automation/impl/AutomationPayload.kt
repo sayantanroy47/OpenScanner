@@ -2,8 +2,8 @@
 package app.openscanner.feature.automation.impl
 
 import app.openscanner.feature.automation.impl.AutomationContract.EXTRA_COMMAND
-import app.openscanner.feature.automation.impl.AutomationContract.EXTRA_CREATED
 import app.openscanner.feature.automation.impl.AutomationContract.EXTRA_COUNT
+import app.openscanner.feature.automation.impl.AutomationContract.EXTRA_CREATED
 import app.openscanner.feature.automation.impl.AutomationContract.EXTRA_DOCUMENT_ID
 import app.openscanner.feature.automation.impl.AutomationContract.EXTRA_ERROR
 import app.openscanner.feature.automation.impl.AutomationContract.EXTRA_FILE_NAME

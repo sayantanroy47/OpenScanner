@@ -64,7 +64,8 @@ object RingLog {
      * are roots as well, for a path that is quoted from the middle.
      */
     private val PATH = Regex(
-        """(?<![\w.])/(?:data|storage|sdcard|mnt|proc|sys|system|cache|files|docs|document|Android|Download|DCIM|Documents|Pictures|emulated|user)""" +
+        """(?<![\w.])/(?:data|storage|sdcard|mnt|proc|sys|system|cache|files|docs|document|""" +
+            """Android|Download|DCIM|Documents|Pictures|emulated|user)""" +
             """(?:/(?:$WORD(?:(?<!\.[A-Za-z0-9]{1,5}) $WORD)*)?)*""",
     )
     private val EMAIL = Regex("""[\w.+-]+@[\w-]+(?:\.[\w-]+)+""")

@@ -6,6 +6,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.PaperPreset
 import app.openscanner.core.model.Point
 import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.engine.imaging.RedactRegion
 import app.openscanner.engine.ocr.OcrLine
 import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.ocr.OcrWord
@@ -18,7 +19,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import app.openscanner.engine.imaging.RedactRegion
 import kotlin.time.Instant
 
 /** What the PDF export hands the engine: the pages as the spec made them, and the text layer when asked for (M1 1.11-05). */

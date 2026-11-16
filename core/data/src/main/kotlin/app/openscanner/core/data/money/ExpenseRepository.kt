@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data.money
 
-import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsError
 import app.openscanner.core.common.OsResult
+import app.openscanner.core.common.catchingUnlessCancelled
 import app.openscanner.core.database.ExpenseCategoryEntity
 import app.openscanner.core.database.ExpenseDao
 import app.openscanner.core.database.ExpenseEntryEntity
@@ -204,11 +204,21 @@ class ExpenseRepository(
      * needs it non-null. A tax with the opposite sign to the amount is refused: a refund's tax comes back with it, not against it.
      */
     private fun validate(draft: ExpenseDraft): OsError? = when {
-        draft.taxMinor != null && draft.taxMinor != 0L && (draft.taxMinor < 0) != (draft.amountMinor < 0) ->
+        draft.taxMinor != null && draft.taxMinor != 0L && (draft.taxMinor < 0) != (draft.amountMinor < 0) -> {
             OsError.Failed("error_money_tax_sign")
-        !CURRENCY_CODE.matches(draft.currency) -> OsError.Failed("error_money_currency")
-        draft.vendor.isBlank() && draft.note.isBlank() -> OsError.Failed("error_expense_needs_vendor")
-        else -> null
+        }
+
+        !CURRENCY_CODE.matches(draft.currency) -> {
+            OsError.Failed("error_money_currency")
+        }
+
+        draft.vendor.isBlank() && draft.note.isBlank() -> {
+            OsError.Failed("error_expense_needs_vendor")
+        }
+
+        else -> {
+            null
+        }
     }
 
     private companion object {

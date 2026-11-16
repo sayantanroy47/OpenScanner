@@ -33,9 +33,11 @@ data class CameraModeSettings(
         val size = DEFAULT_PINNED.size
         val carousel = when {
             distinct.isEmpty() -> DEFAULT_PINNED
+
             DEFAULT_MODE in distinct -> distinct.take(size).let { kept ->
                 if (DEFAULT_MODE in kept) kept else kept.dropLast(1) + DEFAULT_MODE
             }
+
             else -> distinct.take(size - 1) + DEFAULT_MODE
         }
         return copy(pinnedModes = carousel, modeUses = modeUses.mapValues { it.value.coerceAtLeast(0) })

@@ -37,10 +37,12 @@ class InkExtractionTest {
             val t = s.toFloat() / steps
             val cx = x0 + (x1 - x0) * t
             val cy = y0 + (y1 - y0) * t
-            for (dy in -1..1) for (dx in -1..1) {
-                val x = (cx + dx).roundToInt()
-                val y = (cy + dy).roundToInt()
-                if (x in 0 until width && y in 0 until height) pixels[y * width + x] = ink
+            for (dy in -1..1) {
+                for (dx in -1..1) {
+                    val x = (cx + dx).roundToInt()
+                    val y = (cy + dy).roundToInt()
+                    if (x in 0 until width && y in 0 until height) pixels[y * width + x] = ink
+                }
             }
         }
     }
@@ -86,8 +88,10 @@ class InkExtractionTest {
 
         // Every rule pixel far from the pen is gone: nothing of the rule survives on the right of the page.
         for (ruleTop in intArrayOf(40, 80, 120)) {
-            for (y in ruleTop..ruleTop + 1) for (x in 150 until 240) {
-                assertThat(alphaOf(cleaned, x, y)).isEqualTo(0)
+            for (y in ruleTop..ruleTop + 1) {
+                for (x in 150 until 240) {
+                    assertThat(alphaOf(cleaned, x, y)).isEqualTo(0)
+                }
             }
         }
         // And on the left too, beyond the pen.

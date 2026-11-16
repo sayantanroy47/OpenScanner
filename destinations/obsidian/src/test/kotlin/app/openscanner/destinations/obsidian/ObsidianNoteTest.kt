@@ -117,7 +117,16 @@ class ObsidianNoteTest {
 
     @Test
     fun theRenderedTextKeepsEachLineOnItsOwnEscapedLine() {
-        val note = ObsidianNote.render("T", Instant.parse("2026-01-01T00:00:00Z"), "unknown", 1, emptyList(), "x", "f.pdf", "# Total\n2 items")
+        val note = ObsidianNote.render(
+            "T",
+            Instant.parse("2026-01-01T00:00:00Z"),
+            "unknown",
+            1,
+            emptyList(),
+            "x",
+            "f.pdf",
+            "# Total\n2 items",
+        )
         assertThat(note).endsWith("![[attachments/f.pdf]]\n\n\\# Total\n2 items\n")
     }
 

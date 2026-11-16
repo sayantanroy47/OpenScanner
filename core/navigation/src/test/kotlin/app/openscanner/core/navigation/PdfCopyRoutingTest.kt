@@ -9,8 +9,8 @@ import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
 import com.google.common.truth.Truth.assertThat
-import kotlin.time.Instant
 import org.junit.Test
+import kotlin.time.Instant
 
 /** A PDF tool offered on a scan goes through the PDF copy step first (critique 2026-10-26, P0). */
 class PdfCopyRoutingTest {

@@ -165,18 +165,40 @@ class FakeNotionServer : AutoCloseable {
         }
         val path = request.path.removePrefix("/v1")
         return when {
-            request.method == "GET" && path == "/users/me" -> json(200, botJson())
-            request.method == "GET" && path.startsWith("/pages/") -> {
-                if (path.removePrefix("/pages/") in sharedPages) json(200, """{"object":"page","id":"${path.removePrefix("/pages/")}"}""")
-                else error(404, "object_not_found", "Could not find page.")
+            request.method == "GET" && path == "/users/me" -> {
+                json(200, botJson())
             }
 
-            request.method == "POST" && path == "/file_uploads" -> createUpload(request)
-            request.method == "POST" && SEND.matchEntire(path) != null -> sendPart(request, SEND.matchEntire(path)!!.groupValues[1])
-            request.method == "POST" && COMPLETE.matchEntire(path) != null -> complete(COMPLETE.matchEntire(path)!!.groupValues[1])
-            request.method == "GET" && CHILDREN.matchEntire(path) != null -> children(CHILDREN.matchEntire(path)!!.groupValues[1])
-            request.method == "POST" && path == "/pages" -> createPage(request)
-            else -> error(404, "object_not_found", "No such endpoint: ${request.method} $path")
+            request.method == "GET" && path.startsWith("/pages/") -> {
+                if (path.removePrefix("/pages/") in sharedPages)
+                    json(200, """{"object":"page","id":"${path.removePrefix("/pages/")}"}""")
+                else
+                    error(404, "object_not_found", "Could not find page.")
+            }
+
+            request.method == "POST" && path == "/file_uploads" -> {
+                createUpload(request)
+            }
+
+            request.method == "POST" && SEND.matchEntire(path) != null -> {
+                sendPart(request, SEND.matchEntire(path)!!.groupValues[1])
+            }
+
+            request.method == "POST" && COMPLETE.matchEntire(path) != null -> {
+                complete(COMPLETE.matchEntire(path)!!.groupValues[1])
+            }
+
+            request.method == "GET" && CHILDREN.matchEntire(path) != null -> {
+                children(CHILDREN.matchEntire(path)!!.groupValues[1])
+            }
+
+            request.method == "POST" && path == "/pages" -> {
+                createPage(request)
+            }
+
+            else -> {
+                error(404, "object_not_found", "No such endpoint: ${request.method} $path")
+            }
         }
     }
 
@@ -206,7 +228,8 @@ class FakeNotionServer : AutoCloseable {
 
     private fun sendPart(request: Recorded, id: String): Response {
         val upload = uploads[id] ?: return error(404, "object_not_found", "No such upload.")
-        val boundary = request.headers["content-type"]?.substringAfter("boundary=", "") ?: return error(400, "validation_error", "No boundary.")
+        val boundary =
+            request.headers["content-type"]?.substringAfter("boundary=", "") ?: return error(400, "validation_error", "No boundary.")
         val fields = MultipartForm.parse(request.body, boundary) ?: return error(400, "validation_error", "Malformed multipart.")
         val file = fields["file"] ?: return error(400, "validation_error", "No file part.")
         val part = fields["part_number"]?.toString(Charsets.UTF_8)?.trim()?.toIntOrNull()
@@ -250,17 +273,21 @@ class FakeNotionServer : AutoCloseable {
             // A page's own content blocks, as Notion lists them under the page: the reference a retry looks for is one of them.
             for (block in pages.firstOrNull { it.id == parent }?.children.orEmpty()) add(block)
         }
-        return json(200, buildJsonObject {
-            put("object", "list")
-            put("results", results)
-            put("has_more", false)
-            put("next_cursor", null as String?)
-        }.toString())
+        return json(
+            200,
+            buildJsonObject {
+                put("object", "list")
+                put("results", results)
+                put("has_more", false)
+                put("next_cursor", null as String?)
+            }.toString(),
+        )
     }
 
     private fun createPage(request: Recorded): Response {
         val json = parse(request.text)
-        val parent = json["parent"]?.jsonObject?.get("page_id")?.jsonPrimitive?.content ?: return error(400, "validation_error", "No parent.")
+        val parent =
+            json["parent"]?.jsonObject?.get("page_id")?.jsonPrimitive?.content ?: return error(400, "validation_error", "No parent.")
         if (parent !in sharedPages) return error(404, "object_not_found", "Could not find parent.")
         val title = json["properties"]?.jsonObject?.get("title")?.jsonObject?.get("title")?.jsonArray
             ?.firstOrNull()?.jsonObject?.get("text")?.jsonObject?.get("content")?.jsonPrimitive?.content.orEmpty()

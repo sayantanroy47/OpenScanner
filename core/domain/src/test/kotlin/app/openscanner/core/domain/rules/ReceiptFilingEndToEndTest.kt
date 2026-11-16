@@ -156,7 +156,12 @@ class ReceiptFilingEndToEndTest {
 
     @Test
     fun `an old receipt does not match the date condition and is not uploaded`() = runTest {
-        val old = clearReceipt().copy(fields = mapOf("DATE" to ExtractedValue("2019-05-01", 0.92f), "ISSUER" to ExtractedValue("Croma", 0.9f)))
+        val old = clearReceipt().copy(
+            fields = mapOf(
+                "DATE" to ExtractedValue("2019-05-01", 0.92f),
+                "ISSUER" to ExtractedValue("Croma", 0.9f),
+            ),
+        )
         val h = harness(old)
 
         h.pipelineFinishes(receiptId)

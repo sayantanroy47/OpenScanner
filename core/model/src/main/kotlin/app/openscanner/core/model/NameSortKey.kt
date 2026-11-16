@@ -58,11 +58,18 @@ object NameSortKey {
             } else {
                 when {
                     // Й is a letter of the Cyrillic alphabet, not И with an accent: it is put back together, and sorts between И and К.
-                    codePoint == COMBINING_BREVE && out.isNotEmpty() && out[out.length - 1] == CYRILLIC_I ->
+                    codePoint == COMBINING_BREVE && out.isNotEmpty() && out[out.length - 1] == CYRILLIC_I -> {
                         out.setCharAt(out.length - 1, CYRILLIC_SHORT_I)
+                    }
 
-                    isIgnorable(codePoint) -> Unit
-                    Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint) -> pendingSpace = out.isNotEmpty()
+                    isIgnorable(codePoint) -> {
+                        Unit
+                    }
+
+                    Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint) -> {
+                        pendingSpace = out.isNotEmpty()
+                    }
+
                     else -> {
                         if (pendingSpace) out.append(' ')
                         pendingSpace = false

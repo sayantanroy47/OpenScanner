@@ -170,7 +170,9 @@ class SignatureRepositoryTest {
     fun a_stamp_placement_is_saved_with_its_text_and_colour_and_no_picture() = runTest {
         val repo = repository()
         val doc = DocumentId("doc-stamp")
-        repo.savePlacement(placement(id = "s1", documentId = doc.value, assetId = null).copy(stampText = "17 Oct 2026", colourRgb = 0x1F4FBF))
+        repo.savePlacement(
+            placement(id = "s1", documentId = doc.value, assetId = null).copy(stampText = "17 Oct 2026", colourRgb = 0x1F4FBF),
+        )
         val saved = repo.placement("s1")!!
         assertThat(saved.assetId).isNull()
         assertThat(saved.stampText).isEqualTo("17 Oct 2026")
@@ -291,6 +293,8 @@ class SignatureRepositoryTest {
             map.values.sortedWith(compareByDescending<SignatureAssetEntity> { it.createdAt }.thenBy { it.id })
 
         private fun sortedPlacements(map: Map<String, SignaturePlacementEntity>, documentId: String) =
-            map.values.filter { it.documentId == documentId }.sortedWith(compareBy<SignaturePlacementEntity> { it.pageIndex }.thenBy { it.id })
+            map.values
+                .filter { it.documentId == documentId }
+                .sortedWith(compareBy<SignaturePlacementEntity> { it.pageIndex }.thenBy { it.id })
     }
 }

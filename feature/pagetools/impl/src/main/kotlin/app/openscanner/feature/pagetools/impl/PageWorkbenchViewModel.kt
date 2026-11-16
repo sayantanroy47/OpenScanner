@@ -363,12 +363,19 @@ class PageWorkbenchViewModel(
     fun onAction(action: PageWorkbenchAction) {
         when (action) {
             is PageWorkbenchAction.Start -> start(action)
+
             is PageWorkbenchAction.AddFile -> addFile(action.documentId, password = null)
+
             is PageWorkbenchAction.RemoveFile -> removeFile(action.documentId)
+
             is PageWorkbenchAction.Unlock -> addFile(action.documentId, action.password)
+
             is PageWorkbenchAction.MovePage -> edit { move(it, action.key, action.delta) }
+
             is PageWorkbenchAction.RotatePage -> edit { cells -> rotate(cells, scopeOf(action.key), action.quarterTurns) }
+
             is PageWorkbenchAction.RemovePage -> edit { cells -> cells.filterNot { it.key in scopeOf(action.key) } }
+
             is PageWorkbenchAction.ToggleSelect -> screen.update {
                 // A message about an earlier choice is out of date once the person picks again, so it goes with the pick.
                 it.copy(
@@ -376,23 +383,40 @@ class PageWorkbenchViewModel(
                     errorKey = null,
                 )
             }
+
             is PageWorkbenchAction.SelectRange -> selectRange(action.text)
+
             PageWorkbenchAction.ClearSelection -> screen.update { it.copy(selected = emptySet(), rangeText = "") }
+
             PageWorkbenchAction.Undo -> undo()
+
             PageWorkbenchAction.Redo -> redoLast()
+
             is PageWorkbenchAction.PickUp -> screen.update { it.copy(picked = action.key) }
+
             is PageWorkbenchAction.DropBefore -> dropBefore(action.targetKey)
+
             PageWorkbenchAction.CancelPick -> screen.update { it.copy(picked = null) }
+
             PageWorkbenchAction.Reverse -> edit { cells -> reorderTargets(cells) { PageOrder.reversed(it) } }
+
             PageWorkbenchAction.SortByOrigin -> edit { cells -> reorderTargets(cells) { sortByOrigin(it) } }
+
             is PageWorkbenchAction.Interleave -> edit { cells -> interleave(cells, action.first, action.second, action.reverseSecond) }
+
             is PageWorkbenchAction.Split -> edit { cells -> split(cells, action.columns, action.rows, action.rightToLeft) }
+
             is PageWorkbenchAction.Classify -> classify(action.detectSeparators)
+
             PageWorkbenchAction.RemoveBlankPages -> removeBlankPages()
+
             is PageWorkbenchAction.SplitAtBreaks -> splitAtBreaks(action.kind, action.keepSeparator)
+
             // Changing tab writes nothing: the forms are written on every run, whichever tab is showing (A6-012, A6b-021).
             is PageWorkbenchAction.SetTab -> screen.update { it.copy(tab = action.tab) }
+
             is PageWorkbenchAction.EditStamps -> screen.update { it.copy(stamps = action.form) }
+
             is PageWorkbenchAction.EditLayout -> screen.update {
                 // The overlay is drawn on the one-page-per-sheet layout only, so leaving that layout drops the overlay.
                 val form = if (action.form.mode == WorkbenchLayoutMode.PAGES) {
@@ -402,19 +426,33 @@ class PageWorkbenchViewModel(
                 }
                 it.copy(layout = form)
             }
+
             is PageWorkbenchAction.EditCrop -> screen.update { it.copy(crop = action.form) }
+
             is PageWorkbenchAction.EditScan -> screen.update { it.copy(scan = action.form) }
+
             is PageWorkbenchAction.SetWatermarkImage -> screen.update { it.copy(watermarkImage = action.image) }
+
             is PageWorkbenchAction.SetReplaceInPlace -> screen.update { it.copy(replaceInPlace = action.value) }
+
             PageWorkbenchAction.WatermarkImageUnreadable -> screen.update { it.copy(errorKey = REASON_IMAGE_UNREADABLE) }
+
             is PageWorkbenchAction.SetLabels -> labels = action.labels
+
             PageWorkbenchAction.Run -> run()
+
             PageWorkbenchAction.Stop -> stop()
+
             PageWorkbenchAction.Rasterize -> rasterize()
+
             is PageWorkbenchAction.ExtractImages -> extractImages(action.output)
+
             PageWorkbenchAction.RemoveImages -> removeImages()
+
             PageWorkbenchAction.NeedOneFile -> screen.update { it.copy(errorKey = REASON_ONE_FILE) }
+
             PageWorkbenchAction.Discard -> discard()
+
             PageWorkbenchAction.DismissMessage -> screen.update {
                 it.copy(errorKey = null, resultDocumentId = null, resultDocumentIds = emptyList(), doneCount = null)
             }
@@ -459,7 +497,8 @@ class PageWorkbenchViewModel(
                         opened[fileId] = source
                         if (fileId !in fileOrder) fileOrder += fileId
                         val title = fileDocument?.title.orEmpty()
-                        val file = WorkbenchFile(fileId, title, source.info.pageCount, locked = false, thumbPath = fileDocument?.coverThumbPath)
+                        val file =
+                            WorkbenchFile(fileId, title, source.info.pageCount, locked = false, thumbPath = fileDocument?.coverThumbPath)
                         val incoming = (0 until source.info.pageCount).map { index ->
                             cell(fileId, title, index, source.info.pages[index].rotation)
                         }
@@ -475,9 +514,17 @@ class PageWorkbenchViewModel(
                         }
                     }
 
-                    WorkbenchOpen.PasswordRequired -> screen.update { it.copy(pendingUnlock = fileId, wrongPassword = false) }
-                    WorkbenchOpen.WrongPassword -> screen.update { it.copy(pendingUnlock = fileId, wrongPassword = true) }
-                    is WorkbenchOpen.Failed -> screen.update { it.copy(errorKey = result.reasonKey) }
+                    WorkbenchOpen.PasswordRequired -> {
+                        screen.update { it.copy(pendingUnlock = fileId, wrongPassword = false) }
+                    }
+
+                    WorkbenchOpen.WrongPassword -> {
+                        screen.update { it.copy(pendingUnlock = fileId, wrongPassword = true) }
+                    }
+
+                    is WorkbenchOpen.Failed -> {
+                        screen.update { it.copy(errorKey = result.reasonKey) }
+                    }
                 }
             } finally {
                 opening.remove(documentId)
@@ -526,8 +573,9 @@ class PageWorkbenchViewModel(
 
     // ---------------------------------------------------------------- the grid
 
-    /** Applies [change] to the grid and keeps the old grid for undo; a new change clears the redo steps. The selection is cleared. */
     // [change] is last so a call can pass it as a trailing lambda: `edit { cells -> ... }`.
+
+    /** Applies [change] to the grid and keeps the old grid for undo; a new change clears the redo steps. The selection is cleared. */
     private fun edit(
         extra: (PageWorkbenchUiState) -> PageWorkbenchUiState = { it },
         change: (List<WorkbenchCell>) -> List<WorkbenchCell>,
@@ -853,7 +901,16 @@ class PageWorkbenchViewModel(
         } else {
             WorkbenchDestination.NewDocument
         }
-        screen.update { it.copy(busy = true, errorKey = null, resultDocumentId = null, failedWrite = false, progressDone = 0, progressTotal = 0) }
+        screen.update {
+            it.copy(
+                busy = true,
+                errorKey = null,
+                resultDocumentId = null,
+                failedWrite = false,
+                progressDone = 0,
+                progressTotal = 0,
+            )
+        }
         writing = viewModelScope.launchSafely("PageWorkbenchViewModel.run") {
             val result = writeJob(job, destination) { done, total ->
                 screen.update { it.copy(progressDone = done, progressTotal = total) }
@@ -997,7 +1054,16 @@ class PageWorkbenchViewModel(
             return
         }
         val pages = targets.map { it.pageIndex }.distinct()
-        screen.update { it.copy(busy = true, errorKey = null, resultDocumentId = null, failedWrite = false, progressDone = 0, progressTotal = 0) }
+        screen.update {
+            it.copy(
+                busy = true,
+                errorKey = null,
+                resultDocumentId = null,
+                failedWrite = false,
+                progressDone = 0,
+                progressTotal = 0,
+            )
+        }
         writing = viewModelScope.launchSafely("PageWorkbenchViewModel.rasterize") {
             val result = guarded {
                 tools.rasterize(source, pages, dpi, current.scan.deskew, current.scan.ocr, labels.pictures) { done, total ->
@@ -1131,7 +1197,9 @@ class PageWorkbenchViewModel(
         }
         val lines = buildList {
             if (form.headerText.isNotBlank()) add(StampLine(form.headerText, StampAnchor.TOP_CENTER, marginPt = margin, font = form.font))
-            if (form.footerText.isNotBlank()) add(StampLine(form.footerText, StampAnchor.BOTTOM_CENTER, marginPt = margin, font = form.font))
+            if (form.footerText.isNotBlank()) {
+                add(StampLine(form.footerText, StampAnchor.BOTTOM_CENTER, marginPt = margin, font = form.font))
+            }
             // A Bates number and an exhibit label are drawn where the tokens name them: bottom right and top right.
             if (bates != null) add(StampLine(BATES_TOKEN, StampAnchor.BOTTOM_RIGHT, marginPt = margin, font = form.font))
             if (exhibit != null) add(StampLine(EXHIBIT_TOKEN, StampAnchor.TOP_RIGHT, marginPt = margin, font = form.font))
@@ -1241,7 +1309,10 @@ internal fun PageWorkbenchUiState.targetDocument(): DocumentId? {
 
 /** The layout the form names, or null when a number on it does not read or is not a layout (a grid of 0, a bad signature). */
 internal fun layoutOf(form: LayoutForm): WorkbenchLayout? = when (form.mode) {
-    WorkbenchLayoutMode.PAGES -> WorkbenchLayout.Pages
+    WorkbenchLayoutMode.PAGES -> {
+        WorkbenchLayout.Pages
+    }
+
     WorkbenchLayoutMode.NUP -> {
         val columns = form.columns.toIntOrNull()
         val rows = form.rows.toIntOrNull()

@@ -74,8 +74,10 @@ object PptxWriter {
         var nextId = FIRST_SHAPE_ID
         for ((blockIndex, block) in page.contentBlocks) {
             when (block.kind) {
-                BlockKind.TABLE -> if (block.rows.isNotEmpty()) {
-                    shapes.append(table(nextId++, block, slideWidth, slideHeight, lang))
+                BlockKind.TABLE -> {
+                    if (block.rows.isNotEmpty()) {
+                        shapes.append(table(nextId++, block, slideWidth, slideHeight, lang))
+                    }
                 }
 
                 BlockKind.FIGURE -> {
@@ -90,9 +92,13 @@ object PptxWriter {
                     }
                 }
 
-                BlockKind.HEADER, BlockKind.FOOTER -> Unit
+                BlockKind.HEADER, BlockKind.FOOTER -> {
+                    Unit
+                }
 
-                else -> if (block.lines.isNotEmpty()) shapes.append(textBox(nextId++, block, slideWidth, slideHeight, lang))
+                else -> {
+                    if (block.lines.isNotEmpty()) shapes.append(textBox(nextId++, block, slideWidth, slideHeight, lang))
+                }
             }
         }
         val xml = Xml.DECLARATION +
@@ -198,7 +204,8 @@ object PptxWriter {
             cx = w.toLong().coerceAtLeast(1L),
             cy = h.toLong().coerceAtLeast(1L),
         )
-        return "<p:pic><p:nvPicPr><p:cNvPr id=\"$id\" name=\"Figure $id\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>" +
+        return "<p:pic><p:nvPicPr><p:cNvPr id=\"$id\" name=\"Figure $id\"/>" +
+            "<p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>" +
             "<p:blipFill><a:blip r:embed=\"$rId\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>" +
             "<p:spPr>" + xfrm(fitted) + "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>"
     }
@@ -271,7 +278,10 @@ object PptxWriter {
             out.append("<Override PartName=\"/ppt/slides/slide$i.xml\" ContentType=\"$PML.slide+xml\"/>")
         }
         out.append("<Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>")
-        out.append("<Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>")
+        out.append(
+            "<Override PartName=\"/docProps/app.xml\" " +
+                "ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>",
+        )
         out.append("</Types>")
         return out.toString()
     }

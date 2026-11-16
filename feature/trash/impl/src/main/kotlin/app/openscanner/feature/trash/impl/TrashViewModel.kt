@@ -132,20 +132,27 @@ class TrashViewModel(
     fun onAction(action: TrashAction) {
         when (action) {
             is TrashAction.SetFilter -> filter.value = action.filter
+
             is TrashAction.PutBack -> entry(action.key)?.let(::putBack)
+
             is TrashAction.UndoPutBack -> viewModelScope.launch(NonCancellable + safeLaunchHandler("TrashViewModel.undo")) {
                 // A failed Undo is said: the document is back in the library, and the person was told it was in Trash.
                 val trashed = writeOr("TrashViewModel.undo", fallback = false) { trash.trashDocument(action.id) }
                 if (!trashed) notify(TrashNotice.Kind.TRASH_AGAIN_FAILED, title = "", count = 0)
             }
+
             is TrashAction.AskDeleteForever -> entry(action.key)?.let { found ->
                 transient.update { it.copy(confirm = TrashConfirm.DeleteForever(found)) }
             }
+
             TrashAction.AskEmpty -> if (state.value.entries.isNotEmpty()) {
                 transient.update { it.copy(confirm = TrashConfirm.Empty) }
             }
+
             TrashAction.Confirm -> confirm()
+
             TrashAction.Dismiss -> transient.update { it.copy(confirm = null) }
+
             TrashAction.NoticeShown -> transient.update { it.copy(notice = null) }
         }
     }
@@ -188,6 +195,7 @@ class TrashViewModel(
                         notify(TrashNotice.Kind.DELETE_FAILED, asked.entry.title)
                     }
                 }
+
                 TrashConfirm.Empty -> {
                     val before = state.value.entries.size
                     // A failure part-way still removed some things, so the count is what is no longer listed, not zero.

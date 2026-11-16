@@ -216,7 +216,10 @@ class FakeGraphServer : AutoCloseable {
                 normal(recorded)
             }
             when (response) {
-                Response.Drop -> exchange.close()
+                Response.Drop -> {
+                    exchange.close()
+                }
+
                 is Response.Http -> {
                     response.headers.forEach { (name, value) -> exchange.responseHeaders.add(name, value) }
                     if (response.body.isEmpty()) {
@@ -322,7 +325,6 @@ class FakeGraphServer : AutoCloseable {
         val notebook = NOTEBOOK_SECTIONS.find(path)!!.groupValues[1]
         return when (request.method) {
             "GET" -> named(sections.filter { it.parent == notebook })
-
             else -> create(sections, request, parent = notebook)
         }
     }
@@ -374,18 +376,22 @@ class FakeGraphServer : AutoCloseable {
         val suffix = match.groupValues[4]
         val existing = item(drive, path)
         return when {
-            suffix.isEmpty() && request.method == "GET" -> if (existing == null) {
-                Response.Http(404)
-            } else {
-                json(200, itemJson(existing))
+            suffix.isEmpty() && request.method == "GET" -> {
+                if (existing == null) {
+                    Response.Http(404)
+                } else {
+                    json(200, itemJson(existing))
+                }
             }
 
-            suffix == "/content" && request.method == "PUT" -> write(
-                drive = drive,
-                path = path,
-                content = request.body,
-                conflict = request.query["@microsoft.graph.conflictBehavior"] ?: "rename",
-            )
+            suffix == "/content" && request.method == "PUT" -> {
+                write(
+                    drive = drive,
+                    path = path,
+                    content = request.body,
+                    conflict = request.query["@microsoft.graph.conflictBehavior"] ?: "rename",
+                )
+            }
 
             suffix == "/createUploadSession" && request.method == "POST" -> {
                 val conflict = Json.parseToJsonElement(request.text).jsonObject["item"]!!.jsonObject
@@ -395,7 +401,9 @@ class FakeGraphServer : AutoCloseable {
                 json(200, """{"uploadUrl":"$base/upload/session/$id","expirationDateTime":"2026-11-01T00:00:00Z"}""")
             }
 
-            else -> Response.Http(404)
+            else -> {
+                Response.Http(404)
+            }
         }
     }
 
@@ -409,8 +417,13 @@ class FakeGraphServer : AutoCloseable {
                 json(200, itemJson(existing))
             }
 
-            "rename" -> json(201, itemJson(store(drive, renamed(path), content)))
-            else -> Response.Http(409, body = """{"error":{"code":"nameAlreadyExists"}}""".toByteArray())
+            "rename" -> {
+                json(201, itemJson(store(drive, renamed(path), content)))
+            }
+
+            else -> {
+                Response.Http(409, body = """{"error":{"code":"nameAlreadyExists"}}""".toByteArray())
+            }
         }
     }
 

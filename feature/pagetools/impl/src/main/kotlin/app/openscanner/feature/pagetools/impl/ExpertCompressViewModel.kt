@@ -178,20 +178,38 @@ class ExpertCompressViewModel(
                         }
 
                         PdfReadResult.PasswordRequired -> screen.update { it.copy(status = OrganizeStatus.PASSWORD_REQUIRED) }
+
                         PdfReadResult.WrongPassword -> screen.update { it.copy(status = OrganizeStatus.WRONG_PASSWORD) }
                     }
                 }
 
-                OpenState.PasswordRequired -> screen.update { it.copy(status = OrganizeStatus.PASSWORD_REQUIRED) }
-                OpenState.WrongPassword -> screen.update { it.copy(status = OrganizeStatus.WRONG_PASSWORD) }
-                is OpenState.Failed -> screen.update { it.copy(status = OrganizeStatus.FAILED, errorKey = result.reasonKey) }
+                OpenState.PasswordRequired -> {
+                    screen.update { it.copy(status = OrganizeStatus.PASSWORD_REQUIRED) }
+                }
+
+                OpenState.WrongPassword -> {
+                    screen.update { it.copy(status = OrganizeStatus.WRONG_PASSWORD) }
+                }
+
+                is OpenState.Failed -> {
+                    screen.update { it.copy(status = OrganizeStatus.FAILED, errorKey = result.reasonKey) }
+                }
             }
         }
     }
 
     private fun setImage(key: String, targetDpi: Int, quality: Int) {
         changed { state ->
-            state.copy(rows = state.rows.map { if (it.key == key) it.copy(targetDpi = targetDpi, quality = quality, touched = true) else it })
+            state.copy(
+                rows = state.rows.map {
+                    if (it.key ==
+                        key
+                    )
+                        it.copy(targetDpi = targetDpi, quality = quality, touched = true)
+                    else
+                        it
+                },
+            )
         }
     }
 

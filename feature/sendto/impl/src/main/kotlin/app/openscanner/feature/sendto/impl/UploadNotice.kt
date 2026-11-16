@@ -37,13 +37,25 @@ sealed interface UploadNotice {
     companion object {
         /** The notice for [job], sent to [destination] (the name it shows), or null when the state gets none. */
         fun forJob(job: UploadJob, destination: String): UploadNotice? = when (job.state) {
-            UploadJobState.QUEUED, UploadJobState.RUNNING, UploadJobState.WAITING ->
+            UploadJobState.QUEUED, UploadJobState.RUNNING, UploadJobState.WAITING -> {
                 Sending(job.displayName, destination, percentOf(job))
+            }
 
-            UploadJobState.SENT -> Sent(job.displayName, destination)
-            UploadJobState.FAILED -> NeedsAttention(job.displayName, destination, signIn = false)
-            UploadJobState.NEEDS_SIGN_IN -> NeedsAttention(job.displayName, destination, signIn = true)
-            UploadJobState.CANCELLED -> null
+            UploadJobState.SENT -> {
+                Sent(job.displayName, destination)
+            }
+
+            UploadJobState.FAILED -> {
+                NeedsAttention(job.displayName, destination, signIn = false)
+            }
+
+            UploadJobState.NEEDS_SIGN_IN -> {
+                NeedsAttention(job.displayName, destination, signIn = true)
+            }
+
+            UploadJobState.CANCELLED -> {
+                null
+            }
         }
 
         /** The whole percent sent, from 0 to 100, or null while the total size is not known. */

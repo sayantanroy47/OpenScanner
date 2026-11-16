@@ -16,8 +16,8 @@ import app.openscanner.core.database.IssuerValueRow
 import app.openscanner.core.database.LogoRow
 import app.openscanner.core.database.SuggestionDao
 import app.openscanner.core.database.SuggestionEntity
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 

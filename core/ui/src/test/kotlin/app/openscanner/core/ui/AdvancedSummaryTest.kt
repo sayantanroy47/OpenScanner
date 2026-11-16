@@ -4,8 +4,8 @@ package app.openscanner.core.ui
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import com.google.common.truth.Truth.assertThat
-import java.util.Locale
 import org.junit.Test
+import java.util.Locale
 
 /**
  * The Advanced row's subtitle (W2): what is inside, in plain words, and how many more ("Archive format, password,

@@ -65,8 +65,14 @@ class VersionRetentionViewModel(
                     save { it.copy(keep = action.keep) }
                 }
             }
-            is VersionRetentionAction.SetRemoveOlder -> save { it.copy(removeOlderThanAgeLimit = action.enabled) }
-            VersionRetentionAction.DismissSaveFailure -> _state.update { it.copy(saveFailed = false) }
+
+            is VersionRetentionAction.SetRemoveOlder -> {
+                save { it.copy(removeOlderThanAgeLimit = action.enabled) }
+            }
+
+            VersionRetentionAction.DismissSaveFailure -> {
+                _state.update { it.copy(saveFailed = false) }
+            }
         }
     }
 

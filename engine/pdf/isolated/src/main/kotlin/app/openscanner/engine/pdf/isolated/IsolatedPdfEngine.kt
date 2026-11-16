@@ -38,10 +38,13 @@ class IsolatedPdfEngine internal constructor(
      * [PdfOpenFailure.WRONG_PASSWORD]), and [PdfOpenFailure.UNSAFE] when it died, timed out, or answered something unexpected.
      */
     override suspend fun open(source: PdfSource, password: String?): PdfDocument = when (source) {
-        is PdfSource.FilePath -> openDescriptor(
-            descriptor = { ParcelFileDescriptor.open(source.path, ParcelFileDescriptor.MODE_READ_ONLY) },
-            password = password,
-        )
+        is PdfSource.FilePath -> {
+            openDescriptor(
+                descriptor = { ParcelFileDescriptor.open(source.path, ParcelFileDescriptor.MODE_READ_ONLY) },
+                password = password,
+            )
+        }
+
         is PdfSource.Descriptor -> {
             val copy = try {
                 ParcelFileDescriptor.fromFd(source.fd)
@@ -89,11 +92,17 @@ class IsolatedPdfEngine internal constructor(
 
     private fun PdfWorkerFailure.toOpenFailure(): PdfOpenFailure = when (this) {
         PdfWorkerFailure.PASSWORD_REQUIRED -> PdfOpenFailure.PASSWORD_REQUIRED
+
         PdfWorkerFailure.WRONG_PASSWORD -> PdfOpenFailure.WRONG_PASSWORD
+
         PdfWorkerFailure.UNREADABLE -> PdfOpenFailure.UNREADABLE
+
         PdfWorkerFailure.NO_PAGES -> PdfOpenFailure.NO_PAGES
+
         PdfWorkerFailure.TOO_MANY_DOCUMENTS -> PdfOpenFailure.UNREADABLE
+
         PdfWorkerFailure.PARSER_ERROR, PdfWorkerFailure.UNKNOWN_DOCUMENT, PdfWorkerFailure.CANCELLED,
-        PdfWorkerFailure.BAD_REQUEST, PdfWorkerFailure.REPLY_TOO_LARGE -> PdfOpenFailure.UNSAFE
+        PdfWorkerFailure.BAD_REQUEST, PdfWorkerFailure.REPLY_TOO_LARGE,
+        -> PdfOpenFailure.UNSAFE
     }
 }

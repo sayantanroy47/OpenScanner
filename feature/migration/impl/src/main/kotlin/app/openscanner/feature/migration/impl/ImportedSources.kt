@@ -79,7 +79,12 @@ fun MigrationPlan.withoutImported(known: Set<String>): NewFiles {
     val kept = items.mapNotNull { item ->
         val files = item.files.filter { file -> file.fingerprint == null || file.fingerprint !in known }
         left += item.files.size - files.size
-        if (files.isEmpty()) null else if (files.size == item.files.size) item else item.copy(files = files)
+        if (files.isEmpty())
+            null
+        else if (files.size == item.files.size)
+            item
+        else
+            item.copy(files = files)
     }
     return NewFiles(copy(items = kept), left)
 }

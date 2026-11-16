@@ -7,8 +7,8 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.DocumentKind
 import app.openscanner.core.navigation.DocumentHistoryRoute
 import com.google.common.truth.Truth.assertThat
-import kotlin.time.Instant
 import org.junit.Test
+import kotlin.time.Instant
 
 /** The version history as a document action (FR-LIB-012): offered for scans and PDFs, and opening the history of that document. */
 class HistoryDocumentActionTest {

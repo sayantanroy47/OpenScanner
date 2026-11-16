@@ -209,7 +209,10 @@ class FakeBoxServer : AutoCloseable {
                 normal(recorded)
             }
             when (response) {
-                Response.Drop -> exchange.close()
+                Response.Drop -> {
+                    exchange.close()
+                }
+
                 is Response.Http -> {
                     response.headers.forEach { (name, value) -> exchange.responseHeaders.add(name, value) }
                     if (response.body.isEmpty()) {
@@ -236,21 +239,57 @@ class FakeBoxServer : AutoCloseable {
         val path = request.path
         val method = request.method
         return when {
-            path == "/2.0/users/me" -> json(200, """{"type":"user","id":"1","name":"Ada Lovelace","login":"ada@example.com"}""")
-            path == "/2.0/folders" && method == "POST" -> createFolder(request)
-            method == "GET" && FOLDER_ITEMS.groupOf(path) != null -> folderItems(request, FOLDER_ITEMS.groupOf(path)!!)
-            method == "GET" && FILE_INFO.groupOf(path) != null -> fileInfo(request, FILE_INFO.groupOf(path)!!)
-            path == "/2.0/files/content" && method == "OPTIONS" -> preflight(request)
-            path == "/upload/2.0/files/content" && method == "POST" -> uploadNew(request)
-            method == "POST" && VERSION_CONTENT.groupOf(path) != null -> uploadVersion(request, VERSION_CONTENT.groupOf(path)!!)
-            path == "/upload/2.0/files/upload_sessions" && method == "POST" -> createSession(request, null)
-            method == "POST" && VERSION_SESSIONS.groupOf(path) != null ->
-                createSession(request, VERSION_SESSIONS.groupOf(path)!!)
+            path == "/2.0/users/me" -> {
+                json(200, """{"type":"user","id":"1","name":"Ada Lovelace","login":"ada@example.com"}""")
+            }
 
-            method == "PUT" && SESSION.groupOf(path) != null -> part(request, SESSION.groupOf(path)!!)
-            method == "GET" && SESSION_PARTS.groupOf(path) != null -> listParts(request, SESSION_PARTS.groupOf(path)!!)
-            method == "POST" && SESSION_COMMIT.groupOf(path) != null -> commit(request, SESSION_COMMIT.groupOf(path)!!)
-            else -> Response.Http(404)
+            path == "/2.0/folders" && method == "POST" -> {
+                createFolder(request)
+            }
+
+            method == "GET" && FOLDER_ITEMS.groupOf(path) != null -> {
+                folderItems(request, FOLDER_ITEMS.groupOf(path)!!)
+            }
+
+            method == "GET" && FILE_INFO.groupOf(path) != null -> {
+                fileInfo(request, FILE_INFO.groupOf(path)!!)
+            }
+
+            path == "/2.0/files/content" && method == "OPTIONS" -> {
+                preflight(request)
+            }
+
+            path == "/upload/2.0/files/content" && method == "POST" -> {
+                uploadNew(request)
+            }
+
+            method == "POST" && VERSION_CONTENT.groupOf(path) != null -> {
+                uploadVersion(request, VERSION_CONTENT.groupOf(path)!!)
+            }
+
+            path == "/upload/2.0/files/upload_sessions" && method == "POST" -> {
+                createSession(request, null)
+            }
+
+            method == "POST" && VERSION_SESSIONS.groupOf(path) != null -> {
+                createSession(request, VERSION_SESSIONS.groupOf(path)!!)
+            }
+
+            method == "PUT" && SESSION.groupOf(path) != null -> {
+                part(request, SESSION.groupOf(path)!!)
+            }
+
+            method == "GET" && SESSION_PARTS.groupOf(path) != null -> {
+                listParts(request, SESSION_PARTS.groupOf(path)!!)
+            }
+
+            method == "POST" && SESSION_COMMIT.groupOf(path) != null -> {
+                commit(request, SESSION_COMMIT.groupOf(path)!!)
+            }
+
+            else -> {
+                Response.Http(404)
+            }
         }
     }
 
