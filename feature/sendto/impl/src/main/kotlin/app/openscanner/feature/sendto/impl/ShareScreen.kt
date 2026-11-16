@@ -21,8 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +47,7 @@ import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
+import app.openscanner.core.designsystem.component.OsSlider
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.icon.OsIcons
@@ -192,16 +191,11 @@ internal fun MoreOptions(
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
-            Slider(
+            OsSlider(
                 value = quality,
                 onValueChange = { quality = it },
                 onValueChangeFinished = { onQuality(quality.toInt()) },
                 valueRange = ShareViewModel.MIN_QUALITY.toFloat()..ShareViewModel.MAX_QUALITY.toFloat(),
-                colors = SliderDefaults.colors(
-                    thumbColor = OsTheme.colors.ink,
-                    activeTrackColor = OsTheme.colors.ink,
-                    inactiveTrackColor = OsTheme.colors.outline,
-                ),
                 modifier = Modifier.fillMaxWidth(),
             )
         }

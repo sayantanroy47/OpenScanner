@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -36,6 +36,7 @@ import app.openscanner.core.designsystem.component.OsBottomSheet
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsSecondaryButton
+import app.openscanner.core.designsystem.component.OsSlider
 import app.openscanner.core.designsystem.component.OsSwitchRow
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -61,10 +62,20 @@ internal fun AdjustSheet(
     onErase: () -> Unit,
     onBlur: () -> Unit,
     onDismiss: () -> Unit,
+    /** Told the sheet's height in pixels whenever it changes, so the screen can keep the page in view above it. */
+    onHeight: (Int) -> Unit = {},
 ) {
     var tab by remember { mutableStateOf(AdjustTab.LIGHT) }
     // The tabs stay put and only the tab's controls scroll, so the sheet does not scroll as a whole.
-    OsBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.os_feature_editor_impl_adjust), scrollable = false) {
+    // No scrim, and the screen moves the page up above the sheet: the sliders change the page, so the page has to be seen, in its
+    // own colours, while they move. Under the scrim a tall page showed a dimmed top edge and a wide one nothing at all (1.0.1).
+    OsBottomSheet(
+        onDismiss = onDismiss,
+        modifier = Modifier.onSizeChanged { onHeight(it.height) },
+        title = stringResource(R.string.os_feature_editor_impl_adjust),
+        scrollable = false,
+        scrim = false,
+    ) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -289,7 +300,7 @@ private fun AdjustmentSlider(
             )
         }
         val shown = sliderValueLabel(value, bipolar = range.start < 0f)
-        Slider(
+        OsSlider(
             value = value,
             onValueChange = { onChange(AdjustmentLimits.quantise(it)) },
             valueRange = range,
@@ -418,7 +429,7 @@ private fun CurveSlider(
         style = MaterialTheme.typography.labelMedium,
         modifier = Modifier.padding(top = 6.dp),
     )
-    Slider(
+    OsSlider(
         value = moving,
         onValueChange = { moving = it },
         onValueChangeFinished = { onCommit(moving) },

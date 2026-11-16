@@ -4,6 +4,7 @@ package app.openscanner.feature.editor.impl
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
@@ -78,7 +79,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -133,6 +138,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.roundToInt
 import androidx.compose.foundation.pager.PageSize as PagerPageSize
 
 /**
@@ -180,6 +186,17 @@ fun ReviewScreen(
     // Every registered look is offered under the page, the five common ones first (A8-021).
     val looks = remember(filters) { (FILTER_CHOICES + filters.map { it.id }).distinct() }
     var adjustOpen by remember { mutableStateOf(false) }
+    // While Adjust is open the page is laid out in the room above the sheet (see pageLift): the sheet's height, and where the
+    // page's part of the screen ends, both in the window's pixels.
+    var adjustSheetPx by remember { mutableIntStateOf(0) }
+    var pageAreaBottomPx by remember { mutableIntStateOf(0) }
+    val windowHeightPx = LocalWindowInfo.current.containerSize.height
+    val pageLift by animateDpAsState(
+        targetValue = with(LocalDensity.current) {
+            pageLiftPx(open = adjustOpen, sheetPx = adjustSheetPx, areaBottomPx = pageAreaBottomPx, windowPx = windowHeightPx).toDp()
+        },
+        label = "reviewPageLift",
+    )
     // The one-time first-save note: due after a save when the promise is kept, and shown until the person chooses (R.10).
     var firstSaveDue by remember { mutableStateOf(false) }
     // The promise as the store says now, watched from the moment the Review opens, so the save does not depend on one read made
@@ -386,7 +403,13 @@ fun ReviewScreen(
             },
         )
         val originalPath = state.originalPath
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .onGloballyPositioned { pageAreaBottomPx = (it.positionInWindow().y + it.size.height).roundToInt() }
+                .padding(bottom = pageLift),
+        ) {
             when {
                 !state.hasPages -> {
                     // A skeleton while the pages are read, so the screen is not blank for the first frames; the empty words only once they are known to be none.
@@ -618,6 +641,7 @@ fun ReviewScreen(
                     viewModel.onAction(ReviewAction.EnterBlur)
                 },
                 onDismiss = { adjustOpen = false },
+                onHeight = { adjustSheetPx = it },
             )
         }
         if (state.folderSheetOpen) {

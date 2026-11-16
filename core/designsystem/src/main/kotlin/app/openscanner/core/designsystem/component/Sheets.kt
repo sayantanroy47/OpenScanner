@@ -62,6 +62,8 @@ import app.openscanner.core.designsystem.theme.OsTheme
  *
  * @param onDismiss called after a drag down, a scrim tap or Back. The caller hides the sheet by leaving it out.
  * @param dismissible false keeps a scrim tap and Back from closing it (a sheet mid-job); dragging is turned off too.
+ * @param scrim false leaves what is behind the sheet undimmed: for a sheet whose controls change what is behind it (the page
+ *   under Adjust), which must be seen in its own colours. A tap outside still closes the sheet.
  * @param scrollable false for a sheet that scrolls part of its content itself (a `verticalScroll` inside, with a footer
  *   that stays put): a scroll inside a scroll of the same direction is measured without a height limit, which Compose refuses.
  *   Such content must also give a direct child a `weight` only when this is false.
@@ -75,6 +77,7 @@ fun OsBottomSheet(
     subtitle: String? = null,
     dismissible: Boolean = true,
     scrollable: Boolean = true,
+    scrim: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = OsTheme.colors
@@ -90,7 +93,7 @@ fun OsBottomSheet(
         containerColor = Color.Transparent,
         contentColor = colors.ink,
         tonalElevation = 0.dp,
-        scrimColor = colors.scrim,
+        scrimColor = if (scrim) colors.scrim else Color.Transparent,
         dragHandle = null,
         // Positional: (dismiss on Back, dismiss on a scrim tap). The named form also matches the overload that takes a
         // secure-flag policy first, and positional arguments pick the two-Boolean constructor without ambiguity.
