@@ -1,7 +1,8 @@
 # Publishing checklist
 
-> M1 1.26-11. Kept ready for the day the owner makes the source public. **Nothing here has been done**: the repository is private,
-> no store listing exists, and no signing key has been made. The list is what to do, in the order that avoids doing it twice.
+> M1 1.26-11. Kept ready for the day the owner makes the source public. **1.0.0 was released on 2026-11-16** as a GitHub release
+> of the private repository ([notes](v1.0.0.md)): the boxes ticked below were done for it. The repository is still private and no
+> store listing exists. The rest of the list is what to do, in the order that avoids doing it twice.
 
 ## Before anything is published
 
@@ -10,19 +11,23 @@
 - [ ] **History.** Read `git log` once for anything that should not be public (names in test fixtures, addresses, keys). Either
       publish the history as it is, or squash it into one import commit. Squash loses the per-phase commit messages, which are the
       project's record of what was and was not built; keep them somewhere (the DEFERRALS file already carries the substance).
-- [ ] **The signing key.** The owner makes it, on a machine the owner controls; it never enters the repository, CI, or an
+- [x] **The signing key.** The owner makes it, on a machine the owner controls; it never enters the repository, CI, or an
       environment file. Back it up in two places. Losing it means a new application id on Play and a re-install on F-Droid.
-- [ ] **Version.** `versionCode = major*1_000_000 + minor*10_000 + patch*100 + abiOffset` (ARD 17), `versionName` from SemVer. v1.0.0
+- [x] **Version.** `versionCode = major*1_000_000 + minor*10_000 + patch*100 + abiOffset` (ARD 17), `versionName` from SemVer. v1.0.0
       is `1000000` plus the ABI offset. Tag `v1.0.0`.
-- [ ] **Run the gate on the tag:** `./gradlew verifyAll`, then the emulator lane (`tools/emulator/README.md`) and the Lite lane.
+- [x] **Run the gate on the tag:** `./gradlew verifyAll`, then the emulator lane (`tools/emulator/README.md`) and the Lite lane.
+      For 1.0.0 every part of the gate was run and passes except Android lint beyond the release build's own fatal checks, and
+      the Lite lane was not run.
 - [ ] **Read `docs/DEFERRALS.md` section 8 end to end** and decide, row by row, that it is acceptable to ship with it, or fix it.
       The release notes say what v1.0 does not do, in the same words.
 
 ## GitHub Releases (first)
 
-- [ ] Build the signed per-ABI APKs from the tag (`assembleFossRelease`), sign with `apksigner`, publish the four APKs, the
+- [x] Build the signed per-ABI APKs from the tag (`assembleFossRelease`), sign with `apksigner`, publish the four APKs, the
       `mapping.txt` of the build (so a crash report can be read back), the SBOM (`./gradlew sbom`) and the SHA-256 of each file.
-- [ ] Release notes: what is in it, what is not (the DEFERRALS list in plain words), how to check the signature.
+      For 1.0.0 the build signs the APKs itself from `keystore.properties`; there is no `sbom` task yet, so `licenses.json` was
+      published in its place.
+- [x] Release notes: what is in it, what is not (the DEFERRALS list in plain words), how to check the signature.
 
 ## F-Droid
 

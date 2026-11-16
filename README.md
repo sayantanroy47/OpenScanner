@@ -2,26 +2,24 @@
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 ![Platform: Android](https://img.shields.io/badge/platform-Android-3DDC84.svg)
-![Status: In development](https://img.shields.io/badge/status-in%20development-orange.svg)
+![Release: 1.0.0](https://img.shields.io/badge/release-1.0.0-brightgreen.svg)
 
-**OpenScanner** is a fast, private, open-source document scanner and PDF suite for Android. It captures
-documents with real-time edge detection and auto-capture and lets you re-edit every page later without
-loss. OCR makes every page searchable, and the app sorts and names your documents automatically. It
-includes a full PDF toolkit (view, annotate, fill forms, sign, certificate-sign with PAdES, merge, split,
-compress, convert) and sends files with one tap to your own cloud: Google Drive, OneDrive, Dropbox,
-WebDAV/Nextcloud, SFTP, SMB, S3 and more.
+**OpenScanner** is a private, open-source document scanner and PDF suite for Android. It finds the page's
+edges as you point the camera, takes the shot by itself, straightens the page, and lets you re-edit every
+page later without loss. Text recognition on the phone makes pages searchable, and the app can sort and
+name documents by rules. It includes a PDF toolkit (view, annotate, fill forms, sign, edit content, redact,
+merge, split, compress, convert) and shares files through Android's share sheet, to a folder on the phone,
+to a computer on the same Wi-Fi, or as a backup archive.
 
-No account. No watermark. No ads. Processing stays on-device by default.
+No account. No watermark. No ads. Nothing leaves the phone unless you share it.
 
-> **Status:** in development. M1 (the v1.0 scanner) is underway: **phases 1.1 Foundations and 1.2 Quiet
-> glass are complete** — the JDK 24 toolchain and every host-side gate, the design system with its full
-> motion vocabulary, and the Library, Settings, Search, Document and Share screens brought to their approved
-> artboards. Next is 1.3 Detection. There is no installable release yet; the release criteria are in
-> [Milestone 1](docs/ROADMAP.md#4-milestone-1-scanning), and the task-by-task position is in
-> [STATE.md](docs/implementation/STATE.md).
+> **Release 1.0.0** is the first release. What is in it, what it does not do, the measured quality and the
+> checksums of its files are in the [release notes](docs/release/v1.0.0.md). It is not in F-Droid or Google
+> Play; the APKs are on the repository's Releases page.
 
 ## Documents
 
+- [Release notes 1.0.0](docs/release/v1.0.0.md): what is in the release and what is not
 - [Product Requirements (PRD)](docs/PRD.md): vision, personas, feature requirements, roadmap
 - [Architecture Requirements & Design (ARD)](docs/ARD.md): system design, modules, data, security, performance
 - [Roadmap](docs/ROADMAP.md): milestones and phases for every requirement
@@ -37,7 +35,7 @@ No account. No watermark. No ads. Processing stays on-device by default.
 
 Requires **JDK 24** and nothing else — no Android Studio and no hand-installed SDK. `./gradlew verifyAll`
 runs every host-side gate: lint, ktlint, the Konsist architecture rules, SPDX and licence checks, the FOSS
-classpath audit, the module-graph check and the screenshot lane (324 baselines). `./gradlew designFidelity`
+classpath audit, the module-graph check and the screenshot lane. `./gradlew designFidelity`
 builds a report putting each baseline next to its approved artboard; it needs Node and a Chrome or Edge
 install, and **skips with a message naming the missing tool** rather than failing.
 
