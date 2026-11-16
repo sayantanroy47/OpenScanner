@@ -2,7 +2,7 @@
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 ![Platform: Android](https://img.shields.io/badge/platform-Android-3DDC84.svg)
-![Release: 1.0.0](https://img.shields.io/badge/release-1.0.0-brightgreen.svg)
+![Release: 1.0.1](https://img.shields.io/badge/release-1.0.1-brightgreen.svg)
 
 **OpenScanner** is a private, open-source document scanner and PDF suite for Android. It finds the page's
 edges as you point the camera, takes the shot by itself, straightens the page, and lets you re-edit every
@@ -13,13 +13,13 @@ to a computer on the same Wi-Fi, or as a backup archive.
 
 No account. No watermark. No ads. Nothing leaves the phone unless you share it.
 
-> **Release 1.0.0** is the first release. What is in it, what it does not do, the measured quality and the
-> checksums of its files are in the [release notes](docs/release/v1.0.0.md). It is not in F-Droid or Google
+> **Release 1.0.1** is the current release. What is in it, what it does not do, the measured quality and the
+> checksums of its files are in the [release notes](docs/release/v1.0.1.md). It is not in F-Droid or Google
 > Play; the APKs are on the repository's Releases page.
 
 ## Documents
 
-- [Release notes 1.0.0](docs/release/v1.0.0.md): what is in the release and what is not
+- [Release notes 1.0.1](docs/release/v1.0.1.md): what is in the release and what is not
 - [Product Requirements (PRD)](docs/PRD.md): vision, personas, feature requirements, roadmap
 - [Architecture Requirements & Design (ARD)](docs/ARD.md): system design, modules, data, security, performance
 - [Roadmap](docs/ROADMAP.md): milestones and phases for every requirement

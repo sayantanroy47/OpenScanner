@@ -1,7 +1,7 @@
 # Publishing checklist
 
-> M1 1.26-11. Kept ready for the day the owner makes the source public. **1.0.0 was released on 2026-11-16** as a GitHub release
-> of the private repository ([notes](v1.0.0.md)): the boxes ticked below were done for it. The repository is still private and no
+> M1 1.26-11. Kept ready for the day the owner makes the source public. **1.0.0 and then 1.0.1 were released on 2026-11-16** as GitHub releases
+> of the private repository ([notes](v1.0.1.md)): the boxes ticked below were done for it. The repository is still private and no
 > store listing exists. The rest of the list is what to do, in the order that avoids doing it twice.
 
 ## Before anything is published
@@ -25,8 +25,8 @@
 
 - [x] Build the signed per-ABI APKs from the tag (`assembleFossRelease`), sign with `apksigner`, publish the four APKs, the
       `mapping.txt` of the build (so a crash report can be read back), the SBOM (`./gradlew sbom`) and the SHA-256 of each file.
-      For 1.0.0 the build signs the APKs itself from `keystore.properties`; there is no `sbom` task yet, so `licenses.json` was
-      published in its place.
+      The build signs the APKs itself from `keystore.properties`. The task is `:app:sbom`; 1.0.0 went out without its output
+      by mistake, 1.0.1 carries it.
 - [x] Release notes: what is in it, what is not (the DEFERRALS list in plain words), how to check the signature.
 
 ## F-Droid

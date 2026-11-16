@@ -200,7 +200,7 @@ tasks.register("sbom") {
     val artifacts = layout.buildDirectory.file("reports/licensee/androidFossRelease/artifacts.json")
     val vendored = rootProject.layout.projectDirectory.file("tools/licenses/vendored.json")
     val output = layout.buildDirectory.file("reports/sbom/openscanner-foss-release.cdx.json")
-    val appVersion = "1.0.0"
+    val appVersion = "1.0.1"
     inputs.files(artifacts, vendored)
     outputs.file(output)
     doLast {
