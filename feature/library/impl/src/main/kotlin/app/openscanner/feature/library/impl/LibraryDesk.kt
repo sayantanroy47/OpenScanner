@@ -42,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -78,6 +77,7 @@ import app.openscanner.core.model.DocumentType
 import app.openscanner.core.model.ProcessingState
 import app.openscanner.core.ui.OsContextItem
 import app.openscanner.core.ui.OsContextMenu
+import app.openscanner.core.ui.PageCover
 import app.openscanner.core.ui.PageThumbnail
 import app.openscanner.core.ui.onSecondaryClick
 import app.openscanner.core.ui.statusLabelRes
@@ -361,8 +361,8 @@ internal fun DeskCard(
                         path = document.coverThumbPath,
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                        alignment = Alignment.TopCenter,
+                        contentScale = PageCover.Scale,
+                        alignment = PageCover.Place,
                     )
                 }
                 if ((continueHere || unfinished) && onContinue != null) {

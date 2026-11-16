@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
   Strings for the migration tools (M7 7.3, FR-LIB-018 and FR-LIB-019): importing scans from other apps, and exporting the whole
   library in formats any app can read. The brand names of the other apps are not translated; everything else is.

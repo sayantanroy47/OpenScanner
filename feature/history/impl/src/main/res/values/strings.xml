@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
   Strings for the version history (FR-LIB-012, phase 5.5): the saved versions of one document, with a preview, restore and delete.
   The action's name is the document action's label; the screen uses the rest. Each tool label says what was about to change.

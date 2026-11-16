@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
   Strings for the conversion tools (FR-CNV-001, FR-CNV-002). The tools' names are the descriptors' titles in the Tools hub;
   the screens use the rest. Every user-visible string lives here (lint treats hard-coded text as an error).

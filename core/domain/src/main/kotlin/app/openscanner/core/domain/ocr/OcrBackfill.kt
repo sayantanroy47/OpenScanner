@@ -46,7 +46,31 @@ class OcrBackfill(
      * switch and the same charging rule, so a scanned PDF becomes searchable the way an old scan does. Null reads scans only.
      */
     private val pdfs: PdfTextIndex? = null,
+    /**
+     * The viewer's "a page on screen is waiting" signal (R4 FR1): before each page the reading gives way to it, for a bounded time, so
+     * a PDF opened while pages are being read is drawn first. Only the start of the next page waits; what is read, and in what order,
+     * is unchanged.
+     */
+    private val foreground: ForegroundRenders = ForegroundRenders.Shared,
+    /** The longest the reading gives way before one page; a test shortens it. */
+    private val giveWayMillis: Long = ForegroundRenders.MAX_GIVE_WAY_MILLIS,
 ) {
+    /**
+     * [shouldContinue], asked before each page, after first giving way to a page on screen that is waiting to be drawn. The wait ends
+     * early when [shouldContinue] turns false, so a stop is never held up by it.
+     */
+    private fun givingWay(shouldContinue: () -> Boolean): () -> Boolean = {
+        when {
+            !shouldContinue() -> false
+            // Asked once more only after a wait: a stop may have come while the reading waited.
+            foreground.isWaiting -> {
+                foreground.giveWay(giveWayMillis, stop = { !shouldContinue() })
+                shouldContinue()
+            }
+            else -> true
+        }
+    }
+
     /** How many pages are waiting to be read, or 0 when this build has no recogniser or text recognition is switched off. */
     suspend fun pending(): Int {
         if (!ocr.isEnabled()) return 0
@@ -66,6 +90,7 @@ class OcrBackfill(
         shouldContinue: () -> Boolean = { true },
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): Int = withContext(dispatchers.io) {
+        val shouldContinue = givingWay(shouldContinue)
         // Switched off in Settings, nothing is read: the pages stay in the list for when it is switched on again.
         if (!ocr.isEnabled()) return@withContext 0
         val engine = ocr.engineVersion ?: return@withContext 0
@@ -106,6 +131,7 @@ class OcrBackfill(
         shouldContinue: () -> Boolean = { true },
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): Int = withContext(dispatchers.io) {
+        val shouldContinue = givingWay(shouldContinue)
         if (!ocr.isEnabled()) return@withContext 0
         val index = pdfs ?: return@withContext 0
         val total = index.pendingOcrPages()

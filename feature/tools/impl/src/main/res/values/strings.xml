@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
   Strings for the Tools hub (FR-LIB-009). Each tool's name and line are here, because the descriptors are in this module;
   a tool contributed by another module keeps its own strings there.

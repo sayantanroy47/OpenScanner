@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
   Strings for "Run on…" and a run's progress (FR-WFL-003, phase 5.5; Milestone R, R.7). Since R.7 a recipe is an automation with the
   trigger "I tap Run"; its list and its editor are Automations, in the rules feature.

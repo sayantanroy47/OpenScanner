@@ -10,8 +10,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.ScaleFactor
+import androidx.compose.ui.unit.IntOffset
 import app.openscanner.core.designsystem.component.LocalOnWhitePaper
 import app.openscanner.core.designsystem.theme.OsTheme
 import coil3.compose.AsyncImage
@@ -73,4 +76,31 @@ fun PageThumbnail(
             )
         }
     }
+}
+
+/**
+ * How a document's cover fills its tile (round 4): a page taller than it is wide fills the tile and keeps its top, where its
+ * heading is; a page wider than it is tall (a card, a receipt on its side, a slide) is shown whole, in the middle of the tile.
+ * Cropped like an upright page, a wide page showed only its middle: half a word and a few digits.
+ */
+object PageCover {
+    /** Fills the tile for an upright page, fits the whole of a wide one. */
+    val Scale: ContentScale = object : ContentScale {
+        override fun computeScaleFactor(srcSize: Size, dstSize: Size): ScaleFactor =
+            if (isWide(srcSize.width, srcSize.height)) {
+                ContentScale.Fit.computeScaleFactor(srcSize, dstSize)
+            } else {
+                ContentScale.Crop.computeScaleFactor(srcSize, dstSize)
+            }
+    }
+
+    /** The top of a picture taller than the tile, the middle of one that is shorter; centred across. */
+    val Place: Alignment = Alignment { size, space, _ -> offsetIn(size.width, size.height, space.width, space.height) }
+
+    /** True for a page wider than it is tall. A square page counts as upright. */
+    fun isWide(width: Float, height: Float): Boolean = width > height && height > 0f
+
+    /** Where a picture of [width] by [height] sits in a tile of [spaceWidth] by [spaceHeight]. */
+    fun offsetIn(width: Int, height: Int, spaceWidth: Int, spaceHeight: Int): IntOffset =
+        IntOffset((spaceWidth - width) / 2, if (height < spaceHeight) (spaceHeight - height) / 2 else 0)
 }

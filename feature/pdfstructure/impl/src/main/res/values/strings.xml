@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
   Strings for the PDF structure tools (M3 5.2): making an imported PDF searchable, its bookmarks, and its page labels
   (FR-OCR-015, FR-AI-017, FR-PDF-022). The tools' names are the descriptors' titles in the Tools hub; the screen uses the rest.

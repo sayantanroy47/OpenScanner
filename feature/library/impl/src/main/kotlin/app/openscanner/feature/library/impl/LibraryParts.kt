@@ -31,7 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -54,6 +53,7 @@ import app.openscanner.core.model.DocumentId
 import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.LibrarySort
+import app.openscanner.core.ui.PageCover
 import app.openscanner.core.ui.PageThumbnail
 
 /**
@@ -165,8 +165,8 @@ private fun PinnedCard(document: Document, selected: Boolean, onClick: () -> Uni
                 path = document.coverThumbPath,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
+                contentScale = PageCover.Scale,
+                alignment = PageCover.Place,
             )
             // Drawn over the cover, since a background under it would be hidden by the picture.
             if (selected) SelectionTint(Modifier.fillMaxSize())
@@ -227,8 +227,8 @@ internal fun DocumentListRow(
                 path = document.coverThumbPath,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
+                contentScale = PageCover.Scale,
+                alignment = PageCover.Place,
             )
             // Drawn over the cover: a tint under it was hidden by the picture, so a chosen row looked unchosen in the list layout.
             if (selected) SelectionTint(Modifier.fillMaxSize())

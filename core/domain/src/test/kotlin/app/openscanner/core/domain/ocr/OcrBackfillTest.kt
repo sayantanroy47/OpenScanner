@@ -21,6 +21,7 @@ import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
+import kotlin.concurrent.thread
 
 /** Reading the pages that need it, and carrying on from where a run stopped (M1 1.21-03). */
 class OcrBackfillTest {
@@ -211,6 +212,54 @@ class OcrBackfillTest {
         backfill.run(onProgress = { done, total -> seen += done to total })
 
         assertThat(seen).containsExactly(1 to 3, 2 to 3, 3 to 3).inOrder()
+    }
+
+    @Test
+    fun the_reading_gives_way_while_a_page_on_screen_waits_and_then_reads_every_page_in_order() = runTest {
+        val ids = pages(3)
+        val foreground = ForegroundRenders()
+        val giving = OcrBackfill(repository, job, dispatchers, foreground = foreground, giveWayMillis = 5_000)
+        val claim = foreground.claim()
+        val viewer = thread {
+            Thread.sleep(300)
+            claim.release()
+        }
+
+        val started = System.nanoTime()
+        val done = giving.run()
+        val tookMillis = (System.nanoTime() - started) / 1_000_000
+        viewer.join()
+
+        // Nothing was read until the viewer had drawn; then every page (R4 FR1).
+        assertThat(tookMillis).isAtLeast(250L)
+        assertThat(done).isEqualTo(3)
+        assertThat(recogniser.reads).containsExactlyElementsIn(ids.map { it.value })
+    }
+
+    @Test
+    fun a_viewer_that_never_finishes_drawing_slows_the_reading_but_never_stops_it() = runTest {
+        pages(2)
+        val foreground = ForegroundRenders()
+        foreground.claim()
+        val giving = OcrBackfill(repository, job, dispatchers, foreground = foreground, giveWayMillis = 50)
+
+        assertThat(giving.run()).isEqualTo(2)
+        assertThat(giving.pending()).isEqualTo(0)
+    }
+
+    @Test
+    fun a_stop_while_giving_way_reads_nothing_more() = runTest {
+        pages(2)
+        val foreground = ForegroundRenders()
+        foreground.claim()
+        val giving = OcrBackfill(repository, job, dispatchers, foreground = foreground, giveWayMillis = 10_000)
+        var asked = 0
+
+        // The first ask says go on, and the reading then waits for the viewer; the next ask, made during the wait, says stop.
+        val done = giving.run(shouldContinue = { asked++ == 0 })
+
+        assertThat(done).isEqualTo(0)
+        assertThat(recogniser.reads).isEmpty()
     }
 
     @Test
