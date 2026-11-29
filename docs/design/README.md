@@ -16,7 +16,8 @@
 
 ## Explorations
 
-`explorations/` holds the boards used to choose the direction (sources for private artifacts):
+The boards used to choose the direction were removed after 1.0.2; their sources stay in
+[`explorations/` at that tag](https://github.com/sayantanroy47/OpenScanner/tree/v1.0.2/docs/design/explorations) (each was published as a private artifact):
 
 | File | Artifact | What it shows |
 |---|---|---|

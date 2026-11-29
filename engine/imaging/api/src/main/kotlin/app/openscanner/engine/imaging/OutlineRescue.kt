@@ -89,7 +89,8 @@ class StillColour(val width: Int, val height: Int, val argb: IntArray) {
  *    share of the picture, and whether it leans on the picture's border.
  *
  * Fitted on the training photographs only (5 folds for the margin: fixed 13 outlines and broke 1), read on S1's held-out photographs
- * (`audit/S3-work`, `s3chain.py`, the reference this file was written from). With page_corners_v3, which trained on those photographs:
+ * (`tools/train/corner_refiner/s3chain.py`, the reference this file was written from).
+ * With page_corners_v3, which trained on those photographs:
  * Mendeley outlines more than 8 % off 21.7 % -> 18.8 % (CI -4.9...-1.3 points, 9 fixed, none broken), tilted over 4 degrees 22.7 % ->
  * 19.4 %; SmartDoc no page worse. With the fair baseline model, which did not: 28.8 % -> 25.6 % and 31.1 % -> 26.9 %. Luma alone instead
  * of colour fixes less and turned one SmartDoc page wrong, so without [StillColour] there is no rescue. Most of Mendeley's misses

@@ -2,7 +2,7 @@
 """Real photographs for the page-corner detector (M1 1.3-13), mixed with synth.py's frames by train.py.
 
 Reads the sets prepared by data/fetch_*.py (labels in synth.py's corner order, licences recorded per row;
-see docs/research/research_notes/detector-training-data.md) and turns each into a training frame the way the
+see tools/train/detector/DATA.md) and turns each into a training frame the way the
 app sees one: grayscale, the whole frame squashed to SIZE x SIZE.
 
 Three kinds of sample come out:

@@ -40,4 +40,4 @@ adb logcat -d -s System.out | Select-String "LITE"
 ```
 
 A CI job for this lane is not written: the workflow file is deferred until the owner schedules CI
-(`docs/implementation/M1-scanning.md`, task 1.1-12). It would start this AVD with the same arguments.
+(`docs/implementation/M1-scanning.md` at tag v1.0.2, task 1.1-12). It would start this AVD with the same arguments.

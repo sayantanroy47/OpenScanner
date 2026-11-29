@@ -6,7 +6,7 @@
 | **Date** | 2026-10-06 |
 | **Owner** | @sayantanroy47 |
 | **License** | AGPL-3.0 |
-| **Related** | [PRD](PRD.md) · [ADRs](adr/README.md) · [Research](research/2026-10-market-and-user-research.md) · [Tech-stack research](research/reports/Android%20scanner%20MVP%20tech%20stack.md) |
+| **Related** | [PRD](PRD.md) · [ADRs](adr/README.md) · [Research](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/research/2026-10-market-and-user-research.md) · [Tech-stack research](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/research/reports/Android%20scanner%20MVP%20tech%20stack.md) |
 
 ---
 
@@ -691,7 +691,7 @@ it only **writes scan PDFs**. Reading, viewing and editing PDFs arrive in v1.1+ 
     *Amended in phase 3.1:* the first viewer build renders on the document actor itself, in order, with no
     render pool. Tiles are cancelled through a MuPDF cookie, so a scrolled-away tile stops without a second
     thread. The render pool stays the next step if the 120 Hz criterion fails on the reference device; see
-    [the phase note](implementation/phases/3.1-pdf-viewer.md).
+    [the phase note](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/phases/3.1-pdf-viewer.md).
 - **Viewer:** viewport-driven tiles (256/512 px) with a low-res placeholder → hi-res refinement, an LRU
   tile cache with a `Bitmap` reuse pool, prefetch of the next pages in the scroll direction, and
   cancellation of off-screen work.
@@ -761,7 +761,7 @@ else; the worker reads it as a `PdfSource.Descriptor`, so it never takes a path,
 tiles and page text travel in `SharedMemory` because a Binder transaction is capped near 1 MB. The client is
 `engine:pdf:isolated`, which holds the connection, the watchdogs (open 15 s, render 10 s, query 5 s) and the restart rule;
 a dead worker makes the file `UNSAFE`, and the next open starts a new one. Imports rasterize PDFs through the worker. Module
-layout and the open questions for the device are in `docs/implementation/phases/4.5.md`.
+layout and the open questions for the device are in `docs/implementation/phases/4.5.md` at tag v1.0.2.
 
 ---
 
@@ -1200,7 +1200,7 @@ Decided in [ADR-0013](adr/0013-toolchain-sdk-native-builds.md).
 - **Versioning:** SemVer; `versionCode = major*1_000_000 + minor*10_000 + patch*100 + abiOffset`.
 
 ### 17.1 Pinned versions (October 2026)
-Pinned on 2026-10-06 from the [tech-stack research](research/reports/Android%20scanner%20MVP%20tech%20stack.md),
+Pinned on 2026-10-06 from the [tech-stack research](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/research/reports/Android%20scanner%20MVP%20tech%20stack.md),
 with MuPDF in place of the research's in-house PDF writer. "Both" means the identical artifact ships in
 `foss` and `play`. "From source" means built in-tree with CMake and NDK 28.2. Renovate proposes updates;
 each re-pin is a reviewed change.
@@ -1211,7 +1211,7 @@ each re-pin is a reviewed change.
 | Codegen | KSP2 | 2.3.12 (9 Sep 2026) | Both | Room 3 only |
 | Build | Android Gradle Plugin | 9.4.0 (Sep 2026) | Both | Gradle 9.6+, JDK 17 minimum, max API 37; `optimization { enable = true }` |
 | Build | Gradle | 9.8.0 (late Sep 2026); fallback 9.7.1 | Both | Configuration cache on; Isolated Projects off |
-| Build | JDK toolchain / NDK | **24** / 28.2.13676358 (AGP default) | Both | One JDK for Gradle, the build logic and every test ([D1](implementation/M1-scanning.md)). Modules still emit Java 17 bytecode for Android. NDK r28+ for 16 KB pages |
+| Build | JDK toolchain / NDK | **24** / 28.2.13676358 (AGP default) | Both | One JDK for Gradle, the build logic and every test ([D1](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md)). Modules still emit Java 17 bytecode for Android. NDK r28+ for 16 KB pages |
 | Platform | compileSdk / targetSdk / minSdk | 37 / 36 / 26 | Both | targetSdk 37 after orientation/resizability testing |
 | UI | Compose BOM | 2026.09.00 (ui, foundation, runtime, animation 1.12.1, 9 Sep 2026) | Both | Benchmark the SlotTable and lazy cache-window flags before enabling them |
 | UI | Material 3 | 1.4.0 (stable) | Both | `@OptIn` Expressive for `MotionScheme` only; revisit at 1.5.0 stable |
@@ -1361,7 +1361,7 @@ fallback tiers, and an API 30–32 device where marked. No public measurement ex
 device for detector frame time, OCR seconds per page, glass cost, camera open time or the size of a
 reduced-operator ORT build, so the v1.0 spikes are the critical path: S1 (v1.0 part), S3, S4, S5, S7,
 S8, S11 and S12–S16. S2, S6, S9 and S10 run before the release that needs them (v1.1+). Revised and new
-spikes come from the [tech-stack research](research/reports/Android%20scanner%20MVP%20tech%20stack.md),
+spikes come from the [tech-stack research](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/research/reports/Android%20scanner%20MVP%20tech%20stack.md),
 with S1 and S11 adapted to MuPDF as the v1.0 writer.
 
 | ID | Spike | Question to answer | Exit criterion |

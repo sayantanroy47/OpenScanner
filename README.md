@@ -19,17 +19,16 @@ No account. No watermark. No ads. Nothing leaves the phone unless you share it.
 
 ## Documents
 
-- [Release notes 1.0.1](docs/release/v1.0.1.md): what is in the release and what is not
+- [Release notes 1.0.2](docs/release/v1.0.2.md): what is in the release and what is not
 - [Product Requirements (PRD)](docs/PRD.md): vision, personas, feature requirements, roadmap
 - [Architecture Requirements & Design (ARD)](docs/ARD.md): system design, modules, data, security, performance
 - [Roadmap](docs/ROADMAP.md): milestones and phases for every requirement
-- [Implementation plan, M1: Scanning](docs/implementation/M1-scanning.md): task-level plan for v1.0
-- [Working state](docs/implementation/STATE.md): where the work actually stands, task by task
 - [Deferrals](docs/DEFERRALS.md): what the MVP left out, and why
 - [Architecture Decision Records](docs/adr/README.md)
 - [Design: "Quiet glass"](docs/design/README.md): design direction and prototype sources
 - [Database](docs/database.md) · [OCR models](docs/models.md) · [Eval harness](docs/eval.md)
-- [Market & user research (Oct 2026)](docs/research/2026-10-market-and-user-research.md): competitor teardown, user complaints, model licensing
+- The build-time material (milestone and phase plans, the working-state log, design boards and market research) was
+  removed after 1.0.2 and stays readable [at that tag](https://github.com/sayantanroy47/OpenScanner/tree/v1.0.2/docs).
 
 ## Building
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Shared pieces for the real-photo training sets (M1 1.3-13, docs/research/research_notes/detector-training-data.md).
+"""Shared pieces for the real-photo training sets (M1 1.3-13, tools/train/detector/DATA.md).
 
 Every fetcher writes the same layout under the data root (default D:/OpenScannerData/detector, or
 $OPENSCANNER_DETECTOR_DATA, never inside the repository):

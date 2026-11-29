@@ -25,7 +25,7 @@ import java.nio.FloatBuffer
  * 3.2 to 1.2 pixels and the 90th percentile from 26.8 to 11.4; followed by [app.openscanner.engine.imaging.QuadRefiner]
  * with a narrow band, the share of straightened SmartDoc pages tilted by more than 2 degrees went from 19 % to 8 %.
  *
- * The patch is read exactly as `audit/S1-work/cnnref.py` reads it (bilinear, edges repeated, the mirror folded into the
+ * The patch is read exactly as `tools/train/corner_refiner/cnnref.py` reads it (bilinear, edges repeated, the mirror folded into the
  * read), so the host test can hold this class to the Python numbers.
  */
 class MlCornerRefiner(
@@ -160,7 +160,7 @@ class MlCornerRefiner(
     }
 }
 
-/** The corner model this refiner ships with (docs/models.md; trained by `audit/S1-work/cnn_train.py`). */
+/** The corner model this refiner ships with (docs/models.md; trained by `tools/train/corner_refiner/cnn_train.py`). */
 object CornerRefinerModel {
     const val ASSET_PATH = "models/detector/corner_refiner_v1.onnx"
 

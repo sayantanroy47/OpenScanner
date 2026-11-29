@@ -7,7 +7,7 @@
 | **Owner** | @sayantanroy47 |
 | **Scope** | Every requirement in the [PRD](PRD.md), P0, P1 and P2, plus every item in [DEFERRALS.md](DEFERRALS.md) |
 | **Replaces** | The MVP implementation plan (phases P0–P13, deleted 2026-10-07; its architecture rules now live in [ADR-0014](adr/0014-modules-and-extension-points.md) and [ADR-0015](adr/0015-theme-engine.md)) |
-| **Implementation** | [M1: Scanning](implementation/M1-scanning.md) (task level). Later milestones get theirs when they start |
+| **Implementation** | [M1: Scanning](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md) (task level). Later milestones get theirs when they start |
 | **Related** | [PRD](PRD.md) · [ARD](ARD.md) · [ADRs](adr/README.md) · [Design](design/README.md) |
 
 ---
@@ -117,7 +117,7 @@ in the PR. **A milestone cannot ship until every device sign-off in it has passe
 - New UI has TalkBack labels, targets of at least 48 dp, and AA contrast in every glass tier.
 - **Design fidelity:** every screen the phase adds or changes is compared, in both themes, with the approved design
   files: its own artboard, or for a screen with no artboard, the closest approved artboard named in the
-  [M1 plan's fidelity table](implementation/M1-scanning.md#design-fidelity) together with the DesignSystem board.
+  [M1 plan's fidelity table](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#design-fidelity) together with the DesignSystem board.
   Differences are fixed or recorded in the PR. No new artboards are drawn (owner's decision, 2026-10-07).
 - Every string is externalized. Every network call goes through the egress log.
 - Spike results, and any decisions they change, are written into the ARD or an ADR in the same PR.
@@ -201,8 +201,8 @@ reachable from anywhere. Stage C is Capture pro. Stage D ships.
 **Feature.** The engineering base that every later phase relies on: one JDK, every gate the MVP skipped, and no
 placeholder code left in the app.
 
-> **Status: tasks complete** — 24 of 24 ([M1 plan](implementation/M1-scanning.md#phase-11-foundations-on-jdk-24-l),
-> [working state](implementation/STATE.md)). The engineering half of *Done when* is met: `./gradlew verifyAll`
+> **Status: tasks complete** — 24 of 24 ([M1 plan](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-11-foundations-on-jdk-24-l),
+> [working state](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/STATE.md)). The engineering half of *Done when* is met: `./gradlew verifyAll`
 > is green with 186 gates, and no test is skipped because of the JDK. **One criterion has not been exercised —
 > a fresh clone on a machine with only JDK 24 installed.** Everything is verified on the development machine,
 > which has a full toolchain; the fresh-clone run is the real gap and is recorded as such in STATE.md.
@@ -217,7 +217,7 @@ FR-UX-005.
 
 **Closes.** Deferral §4 (Robolectric) and §6 (tooling row); the placeholders found in the MVP.
 
-**Tasks.** [M1 plan, Phase 1.1](implementation/M1-scanning.md#phase-11-foundations-on-jdk-24-l).
+**Tasks.** [M1 plan, Phase 1.1](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-11-foundations-on-jdk-24-l).
 
 **Verify.** Host: the whole suite runs on JDK 24, with no test skipped because of the JDK. Emulator: Room
 migration tests, trash retention and undo, rename, scans absent from MediaStore.
@@ -231,8 +231,8 @@ per screen, glass only on what floats, and the full motion vocabulary, all of wh
 and battery saver. Existing screens are brought to their artboards, and a fidelity report makes every later phase
 checkable against the approved design files.
 
-> **Status: tasks complete** — 9 of 9; **awaiting the owner's sign-off** ([M1 plan](implementation/M1-scanning.md#phase-12-quiet-glass-for-real-l),
-> [working state](implementation/STATE.md)). The three *Verify* criteria that are machine-checkable are met:
+> **Status: tasks complete** — 9 of 9; **awaiting the owner's sign-off** ([M1 plan](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-12-quiet-glass-for-real-l),
+> [working state](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/STATE.md)). The three *Verify* criteria that are machine-checkable are met:
 > every screen has screenshot baselines in both themes and three tiers (324 of them), `ContrastTest` holds text
 > on glass at ≥ 4.5:1 in every tier, and `ContrastTest` and `ReduceMotionTest` cover the resting-state and
 > contrast claims — the latter measuring rendered pixels rather than comparing two settled images, because a
@@ -255,7 +255,7 @@ NFR-A11Y-001 (contrast on glass).
 `null`, motion exists only in a few components, Settings lacks the Scanning and Text recognition sections, and the
 design gallery shows one glass tier three times.
 
-**Tasks.** [M1 plan, Phase 1.2](implementation/M1-scanning.md#phase-12-quiet-glass-for-real-l).
+**Tasks.** [M1 plan, Phase 1.2](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-12-quiet-glass-for-real-l).
 
 **Verify.** Host: screenshot tests of every screen in both themes and three tiers; reduce-motion screenshots equal
 the resting layout; text on glass ≥ 4.5:1 in every tier. Owner: the fidelity report (screens next to their
@@ -272,7 +272,7 @@ remains as graceful degradation.
 
 **Closes.** Deferral §1, page detection.
 
-**Tasks.** [M1 plan, Phase 1.3](implementation/M1-scanning.md#phase-13-page-detection-on-a-real-model-l).
+**Tasks.** [M1 plan, Phase 1.3](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-13-page-detection-on-a-real-model-l).
 
 **Verify.** Eval: ≥ 95 % detection and corner error within tolerance on the eval set, including low-contrast and
 small-document cases. Emulator: the overlay runs on the scene camera; the fallback triggers when the session
@@ -290,7 +290,7 @@ controls and the quality gate, all verified against real camera behaviour.
 
 **Closes.** Deferral §5: tap-to-focus, lens selection, warm-provider handoff, shutter sound, haptics, camera S12.
 
-**Tasks.** [M1 plan, Phase 1.4](implementation/M1-scanning.md#phase-14-smart-capture-finished-xl).
+**Tasks.** [M1 plan, Phase 1.4](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-14-smart-capture-finished-xl).
 
 **Verify.** Emulator: CameraX instrumented smoke test on the scene camera, draft recovery after
 `am kill`, TalkBack announcements through the accessibility test framework. Device sign-off: warm orb → preview
@@ -305,7 +305,7 @@ correction with a paper-size override, and every page operation undoable.
 
 **Closes.** Deferral §6: the crop loupe and the rotate glyph.
 
-**Tasks.** [M1 plan, Phase 1.5](implementation/M1-scanning.md#phase-15-crop-and-review-complete-l).
+**Tasks.** [M1 plan, Phase 1.5](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-15-crop-and-review-complete-l).
 
 **Verify.** Host: geometry tests and screenshot tests of the loupe. Emulator: drag latency trace ≤ 1 frame; undo
 for every page operation. Device sign-off: the loupe is readable under a thumb on a real screen.
@@ -319,7 +319,7 @@ orientation coming from a real model.
 **Closes.** Deferral §1, learned enhancement (by decision; see below), and the page-orientation weights the MVP's
 test notes listed as missing.
 
-**Tasks.** [M1 plan, Phase 1.6](implementation/M1-scanning.md#phase-16-enhance-complete-l).
+**Tasks.** [M1 plan, Phase 1.6](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-16-enhance-complete-l).
 
 **Verify.** Eval: orientation ≥ 98 %; Auto filter ≥ 90 % agreement; preview vs export diff under threshold.
 Emulator: re-edit after restart is pixel-identical (FR-EDT-007). Device sign-off: filter switch < 100 ms and
@@ -332,7 +332,7 @@ sliders ≥ 30 fps on the API 30–32 path.
 
 **Closes.** Deferral §1, barcode decoding.
 
-**Tasks.** [M1 plan, Phase 1.7](implementation/M1-scanning.md#phase-17-capture-modes-and-barcodes-l).
+**Tasks.** [M1 plan, Phase 1.7](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-17-capture-modes-and-barcodes-l).
 
 **Verify.** Host: decoder tests on a symbology corpus (real zxing-cpp built for the host). Eval: the per-mode sets.
 Emulator: mode switch in ≤ 1 swipe; barcode actions. Device sign-off: ID card printed at 100 %.
@@ -346,7 +346,7 @@ half) · spikes **S3** (Latin), **S15** (OCR half).
 
 **Closes.** Deferral §1, text recognition.
 
-**Tasks.** [M1 plan, Phase 1.8](implementation/M1-scanning.md#phase-18-on-device-ocr-l).
+**Tasks.** [M1 plan, Phase 1.8](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-18-on-device-ocr-l).
 
 **Verify.** Eval: Latin CER ≤ 2 %. Interop: text selectable in pdf.js and `mutool`, boxes matching words.
 Emulator: OCR runs in the background with status badges and retry. Device sign-off: ≤ 1.5 s/page (or re-set
@@ -362,7 +362,7 @@ together with the egress log and the zero-egress test.
 **Closes.** Deferral §6, language pack download UI; the `pending-` placeholder checksums in
 `LanguagePackRegistry`.
 
-**Tasks.** [M1 plan, Phase 1.9](implementation/M1-scanning.md#phase-19-language-packs-and-the-network-m).
+**Tasks.** [M1 plan, Phase 1.9](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-19-language-packs-and-the-network-m).
 
 **Verify.** Eval: CER ≤ 5 % per non-Latin script; script detection ≥ 95 %. Emulator: an instrumented zero-egress
 test (fresh install + all core flows → 0 requests) and an egress-log completeness test; a sideload install in
@@ -376,7 +376,7 @@ across the whole library. A result opens the document **at the matched page**, w
 
 **Closes.** Deferral §3 (FTS5 and trigram) and §6 (search result page-jump).
 
-**Tasks.** [M1 plan, Phase 1.10](implementation/M1-scanning.md#phase-110-search-on-fts5-m).
+**Tasks.** [M1 plan, Phase 1.10](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-110-search-on-fts5-m).
 
 **Verify.** Emulator: FTS5 instrumented tests (word, prefix, trigram substring, diacritics, 1–2-character CJK);
 the migration from FTS4 with data; 10 k-page library query < 150 ms (S5) on the emulator as a guide, with device
@@ -392,7 +392,7 @@ spikes **S1**,
 
 **Closes.** Deferral §2 (hand-written writer, CCITT G4), §6 (export preset row), §5 (interop corpus).
 
-**Tasks.** [M1 plan, Phase 1.11](implementation/M1-scanning.md#phase-111-pdf-engine-and-export-complete-xl).
+**Tasks.** [M1 plan, Phase 1.11](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-111-pdf-engine-and-export-complete-xl).
 
 **Verify.** Interop: the whole corpus passes. Eval: prediction within ± 15 %; a 2-page certificate legible at
 200 KB. Emulator: UI test capture → share in ≤ 3 taps; kill during save never corrupts the file. Device sign-off:
@@ -406,7 +406,7 @@ spikes **S1**,
 **Requirements.** FR-CAP-012 (scan side) · FR-INT-001 · FR-EDT-008 (insert from import) · FR-LIB-001 (import
 action on Home).
 
-**Tasks.** [M1 plan, Phase 1.12](implementation/M1-scanning.md#phase-112-import-and-share-target-m).
+**Tasks.** [M1 plan, Phase 1.12](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-112-import-and-share-target-m).
 
 **Verify.** Host: decoder tests per format. Emulator: share from the Files app and the Photo Picker; a 50-file
 import without blocking the UI.
@@ -417,7 +417,7 @@ another app that asks for a file.
 
 **Requirements.** FR-CAP-001 · FR-UX-007 · FR-INT-002 · NFR-PERF-002 (widget/tile) · spike **S10**.
 
-**Tasks.** [M1 plan, Phase 1.13](implementation/M1-scanning.md#phase-113-quick-entry-and-scan-for-result-m).
+**Tasks.** [M1 plan, Phase 1.13](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-113-quick-entry-and-scan-for-result-m).
 
 **Verify.** Emulator: S10 callers (Chrome `<input type=file>`, an `IMAGE_CAPTURE` caller, ODK Collect, Gmail
 attach). Device sign-off: widget/tile → preview < 700 ms warm.
@@ -430,7 +430,7 @@ the machine-readable zone.
 
 **Requirements.** FR-CAP-018, FR-CAP-021 · FR-AI-010.
 
-**Tasks.** [M1 plan, Phase 1.14](implementation/M1-scanning.md#phase-114-business-cards-and-passports-m).
+**Tasks.** [M1 plan, Phase 1.14](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-114-business-cards-and-passports-m).
 
 **Verify.** Eval: the card and MRZ sets (synthetic MRZ plus specimen documents). Host: ICAO 9303 parser tests.
 
@@ -440,7 +440,7 @@ offline.
 
 **Requirements.** FR-CAP-020 · FR-CAP-029 · FR-OCR-016.
 
-**Tasks.** [M1 plan, Phase 1.15](implementation/M1-scanning.md#phase-115-text-grab-and-live-translate-l).
+**Tasks.** [M1 plan, Phase 1.15](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-115-text-grab-and-live-translate-l).
 
 **Verify.** Emulator: text grab on the scene camera; translation offline after the pack is installed. Device
 sign-off: copy ≤ 2 s; overlay frame rate.
@@ -450,7 +450,7 @@ sign-off: copy ≤ 2 s; overlay frame rate.
 
 **Requirements.** FR-CAP-024, FR-CAP-025, FR-CAP-032.
 
-**Tasks.** [M1 plan, Phase 1.16](implementation/M1-scanning.md#phase-116-stacks-and-duplex-l).
+**Tasks.** [M1 plan, Phase 1.16](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-116-stacks-and-duplex-l).
 
 **Verify.** Emulator: replayed sheet-swap video sequences. Eval: 10 double-sided sheets → 20 ordered pages with
 blanks removed; a stack with 3 separator sheets → 4 documents.
@@ -460,7 +460,7 @@ blanks removed; a stack with 3 separator sheets → 4 documents.
 
 **Requirements.** FR-CAP-023 · FR-EDT-010, FR-EDT-011.
 
-**Tasks.** [M1 plan, Phase 1.17](implementation/M1-scanning.md#phase-117-book-pro-l).
+**Tasks.** [M1 plan, Phase 1.17](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-117-book-pro-l).
 
 **Verify.** Eval: a 100-page book with < 2 % missed or double pages; straight baselines on curved pages; fingers
 removed without text loss. Device sign-off: hands-free session on a real book (PRD flow F9).
@@ -471,7 +471,7 @@ pages move between documents.
 
 **Requirements.** FR-CAP-026, FR-CAP-027 · FR-EDT-019.
 
-**Tasks.** [M1 plan, Phase 1.18](implementation/M1-scanning.md#phase-118-splitting-joining-and-stitching-m).
+**Tasks.** [M1 plan, Phase 1.18](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-118-splitting-joining-and-stitching-m).
 
 **Verify.** Eval: ≥ 4 receipts separated in one frame; seamless stitch on the long-receipt set.
 
@@ -481,7 +481,7 @@ color and grid lines, page size, low light and moiré.
 
 **Requirements.** FR-EDT-009, 012, 013, 014, 015, 016, 017.
 
-**Tasks.** [M1 plan, Phase 1.19](implementation/M1-scanning.md#phase-119-clean-up-tools-l).
+**Tasks.** [M1 plan, Phase 1.19](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-119-clean-up-tools-l).
 
 **Verify.** Eval: faded-receipt CER improves; crease MOS ≥ 4; handwriting removed with printed text intact.
 
@@ -490,7 +490,7 @@ color and grid lines, page size, low light and moiré.
 
 **Requirements.** FR-CAP-022 · FR-EDT-020.
 
-**Tasks.** [M1 plan, Phase 1.20](implementation/M1-scanning.md#phase-120-photos-and-id-photos-m).
+**Tasks.** [M1 plan, Phase 1.20](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-120-photos-and-id-photos-m).
 
 **Verify.** Eval: glare area reduced ≥ 80 %. Host: output matches each preset (pixels, background).
 
@@ -500,7 +500,7 @@ OCR gets better.
 
 **Requirements.** FR-CAP-030 · FR-OCR-013, FR-OCR-014.
 
-**Tasks.** [M1 plan, Phase 1.21](implementation/M1-scanning.md#phase-121-quality-and-proofreading-m).
+**Tasks.** [M1 plan, Phase 1.21](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-121-quality-and-proofreading-m).
 
 **Verify.** Eval: grades correlate with CER. Emulator: backfill survives a process kill and resumes.
 
@@ -509,7 +509,7 @@ OCR gets better.
 
 **Requirements.** FR-CAP-028 · FR-OCR-012 · FR-CNV-007.
 
-**Tasks.** [M1 plan, Phase 1.22](implementation/M1-scanning.md#phase-122-tables-m).
+**Tasks.** [M1 plan, Phase 1.22](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-122-tables-m).
 
 **Verify.** Eval: cell F1 ≥ 0.85 on the table set. Host: the XLSX opens in LibreOffice in CI.
 
@@ -518,7 +518,7 @@ OCR gets better.
 
 **Requirements.** FR-CAP-031 · FR-SEC-005 (the keys this mode needs).
 
-**Tasks.** [M1 plan, Phase 1.23](implementation/M1-scanning.md#phase-123-evidence-mode-m).
+**Tasks.** [M1 plan, Phase 1.23](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-123-evidence-mode-m).
 
 **Verify.** Host: tampering with any page fails verification. Emulator: the Keystore key is non-exportable.
 
@@ -527,7 +527,7 @@ OCR gets better.
 
 **Requirements.** FR-UX-016 · NFR-MEM-001 · NFR-COMPAT-001.
 
-**Tasks.** [M1 plan, Phase 1.24](implementation/M1-scanning.md#phase-124-lite-tier-m).
+**Tasks.** [M1 plan, Phase 1.24](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-124-lite-tier-m).
 
 **Verify.** Emulator: a 2 GB AVD runs the core flows. Device sign-off: 3 GB device memory budget.
 
@@ -539,7 +539,7 @@ any tracking.
 
 **Requirements.** FR-UX-012 · FR-SEC-012 · FR-UX-011 · NFR-PRIV-003.
 
-**Tasks.** [M1 plan, Phase 1.25](implementation/M1-scanning.md#phase-125-first-run-and-support-m).
+**Tasks.** [M1 plan, Phase 1.25](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-125-first-run-and-support-m).
 
 **Verify.** UI test: first launch → first saved scan; with no consent, no crash data is stored or sent.
 
@@ -553,7 +553,7 @@ Play internal testing. Public store publication follows when the owner makes the
 **Closes.** Deferral §5 (baseline profiles, perf gates). Deferral §7 (repository history) is handled when the
 repository goes public; it is not part of this phase.
 
-**Tasks.** [M1 plan, Phase 1.26](implementation/M1-scanning.md#phase-126-release-v10-l).
+**Tasks.** [M1 plan, Phase 1.26](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md#phase-126-release-v10-l).
 
 **Publishing, when the owner makes the repository public** (not a gate for this phase). MuPDF is AGPL, so any
 public distribution of the APK must come with its corresponding source. Public distribution therefore means
@@ -648,7 +648,7 @@ itself. **Release: v1.5.**
 v1.6.**
 
 > **Status: built and driven on the emulator (2026-10-20), except 7.2**, which the owner deferred. Phases 7.1, 7.3, 7.4, 7.5 and
-> 7.6 are implemented ([M7 plan](implementation/M7-connected.md), [working state §0d](implementation/STATE.md)). The OAuth
+> 7.6 are implemented ([M7 plan](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M7-connected.md), [working state §0d](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/STATE.md)). The OAuth
 > destinations (OneDrive, SharePoint, OneNote, Dropbox, Box, Google Docs/Sheets) are built against loopback fakes and stay hidden
 > until the publisher's client ids are supplied, so their *Done when* needs that owner input and a device check. What M7 left out
 > is in [DEFERRALS §9](DEFERRALS.md#9-milestone-7-connected-2026-10-19).
@@ -671,9 +671,9 @@ the structure fits on a thumb (four dock stops, tools on the document, five sett
 accident, and one word means one thing. **Release: v1.7** (Trust and the milestones after it move up one release).
 
 > **Status: planned, not started (2026-10-20).** Source: the [whole-app critique](design/2026-10-redesign-plan.md)
-> (20/40, `.impeccable/critique/`), the [redesign board](design/explorations/2026-10-redesign-board.html)
+> (20/40), the [redesign board](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/design/explorations/2026-10-redesign-board.html)
 > (private artifact https://claude.ai/artifact/Ae2ewGvd6ShjK3F9z5kyrU, picks in `redesign/picks`) and the per-area plans in
-> [`design/explorations/2026-10-redesign/plan/`](design/explorations/2026-10-redesign/plan/). The milestone is named R, not
+> [`design/explorations/2026-10-redesign/plan/`](https://github.com/sayantanroy47/OpenScanner/tree/v1.0.2/docs/design/explorations/2026-10-redesign/plan). The milestone is named R, not
 > 8, so that the phase numbers 8.1–16.1 cited across the docs and code keep their meaning.
 
 **The owner's picks (2026-10-20).** N2 four stops · L2 the desk · T2 tools live on the document · A2 one automation

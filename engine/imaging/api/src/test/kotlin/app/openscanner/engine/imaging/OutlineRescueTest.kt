@@ -6,7 +6,7 @@ import org.junit.Test
 import kotlin.math.abs
 
 /**
- * The rescue on a drawn page. The expected figures for [scene] come from the reference (`audit/S3-work/six_final.py`, `fan.py`), which
+ * The rescue on a drawn page. The expected figures for [scene] come from the reference (`tools/train/corner_refiner/fan.py`), which
  * is what was measured on photographs, so these tests also hold the port to it.
  */
 class OutlineRescueTest {

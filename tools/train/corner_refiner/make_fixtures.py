@@ -23,7 +23,7 @@ def main():
             picks.append(extra)
     lines = ["# Held-out frames: SmartDoc ch1 (Burie, Chazalon, Coustaty et al., ICDAR 2015, CC BY 4.0) and the Mendeley corner set",
              "# (S. Dizaj, Mendeley Data v3, doi:10.17632/x3nm4cxr83.3, CC BY 4.0), shrunk to 640 px grey. Columns: file, detector quad",
-             "# (TL TR BR BL x,y fractions), the Python refiner's quad (audit/S1-work/cnnref.py refine_k), the labelled quad.",
+             "# (TL TR BR BL x,y fractions), the Python refiner's quad (tools/train/corner_refiner/cnnref.py refine_k), the labelled quad.",
              "file," + ",".join(f"in{i}" for i in range(8)) + "," + ",".join(f"py{i}" for i in range(8)) + "," + ",".join(f"gt{i}" for i in range(8))]
     for k, pid in enumerate(picks):
         s = by[pid]

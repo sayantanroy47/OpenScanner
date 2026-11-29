@@ -6,7 +6,7 @@
 | **Date** | 2026-10-06 (v0.1: 2026-10-05) |
 | **Owner** | @sayantanroy47 |
 | **License** | AGPL-3.0 |
-| **Related** | [ARD](ARD.md) · [ADRs](adr/README.md) · [Market & user research](research/2026-10-market-and-user-research.md) |
+| **Related** | [ARD](ARD.md) · [ADRs](adr/README.md) · [Market & user research](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/research/2026-10-market-and-user-research.md) |
 
 ---
 
@@ -70,7 +70,7 @@ search, and save/share. The PDF toolkit and everything else follow in v1.x (§13
 - **On-device AI is now practical:** open OCR, layout and embedding models, Apache-2.0 LLMs that run on
   phones, and LiteRT-LM. This makes a *trustworthy, offline* smart scanner possible for the first time.
 
-See [research](research/2026-10-market-and-user-research.md) §1–2 for the evidence.
+See [research](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/research/2026-10-market-and-user-research.md) §1–2 for the evidence.
 
 ## 3. Vision, thesis and product principles
 
@@ -792,13 +792,13 @@ in the portal.
 - **Type: Mona Sans** (chosen 2026-10-06): one variable family (OFL), bundled in both flavors. Titles use
   a wide cut (`wdth` about 120, weight 700, slight negative tracking); interface text uses the normal
   width; numbers use tabular figures. It replaces Sora + Plus Jakarta Sans, which read as generic.
-- **Color and type studio:** [design/explorations/2026-10-quiet-glass-studio.html](design/explorations/2026-10-quiet-glass-studio.html),
+- **Color and type studio:** [design/explorations/2026-10-quiet-glass-studio.html](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/design/explorations/2026-10-quiet-glass-studio.html),
   also a private artifact (https://claude.ai/artifact/Cnqf3bbvPm6dBTaLseM5ut). It shows the five palettes
   and five typefaces that were compared.
 - **Motion:** purposeful (rise, press, detection light, filter sweep, processing shimmer, capture
   fly-in), and all of it is disabled by reduce-motion and battery saver.
 - **Signature details (idea board, 2026-10-15):** the owner picked 20 of 30 ideas from
-  [design/explorations/2026-10-ui-idea-board.html](design/explorations/2026-10-ui-idea-board.html) (private artifact
+  [design/explorations/2026-10-ui-idea-board.html](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/design/explorations/2026-10-ui-idea-board.html) (private artifact
   https://claude.ai/artifact/8aDeyWhPKeyk5FmsmugPy8). They extend Quiet glass rather than replace it: the Fold icon
   family with moving icons, paper-cut spot icons and drawn empty scenes, glass that catches a tilt light, the orb's
   hold-for-modes fan and its hand-off into the camera as the shutter, a dock that tucks on scroll, living stacks, a
@@ -810,7 +810,7 @@ in the portal.
   Tools drawer, glowing teal rims and border beam on ordinary controls).
 - **Home:** the library (search at the top, recent documents). Folders arrive in v1.1.
 - **Primary design target:** the everyday consumer.
-- **Exploration board:** [design/explorations/2026-10-ui-directions.html](design/explorations/2026-10-ui-directions.html),
+- **Exploration board:** [design/explorations/2026-10-ui-directions.html](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/design/explorations/2026-10-ui-directions.html),
   also published as a private artifact (https://claude.ai/artifact/RcRNsepJ9FdFbYZdzffFdn). It compares
   four directions, navigation options and signature moments.
 - **Prototype and design system:** a clickable mock-up of the v1.0 screens (Library, Camera, Review,
