@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# TEMPORARY (PR #5): records the checksums a Linux runner downloads that gradle/verification-metadata.xml lacks (it was
+# written on Windows: aapt2's -linux jar, and everything the local cache never re-resolved). Removed once the file is updated.
+name: Verification metadata
+
+on:
+  pull_request:
+    paths: [".github/workflows/verification-metadata.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  write:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+      - name: Resolve every configuration and the release, lint and gate tasks, writing checksums
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/resolve-all.init.gradle.kts <<'EOF'
+          allprojects {
+              val all = configurations
+              tasks.register("resolveAllDependencies") {
+                  notCompatibleWithConfigurationCache("resolves every configuration of its project")
+                  doLast {
+                      all.filter { it.isCanBeResolved }.forEach { c ->
+                          try {
+                              c.resolvedConfiguration.lenientConfiguration.artifacts.forEach { it.file }
+                          } catch (e: Exception) {
+                              logger.warn("not resolved: ${c.name}: ${e.message}")
+                          }
+                      }
+                  }
+              }
+          }
+          EOF
+          ./gradlew --no-configuration-cache --write-verification-metadata sha256 --continue \
+            resolveAllDependencies ktlintCheck spdxCheck checkModuleGraph checkFossClasspath checkOfflineManifest \
+            :app:assembleFossRelease :app:lintFossDebug
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: verification-metadata
+          path: gradle/verification-metadata.xml
