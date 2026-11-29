@@ -4,7 +4,7 @@ package app.openscanner.core.ui
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipDescription
-import android.net.Uri
+import androidx.core.net.toUri
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,8 +36,8 @@ class FileDropTargetTest {
 
     @Test
     fun `a drop yields its content URIs in the order the source gave them`() {
-        val first = Uri.parse("content://a/1")
-        val second = Uri.parse("content://a/2")
+        val first = "content://a/1".toUri()
+        val second = "content://a/2".toUri()
         val clip = ClipData(ClipDescription("two", arrayOf("application/pdf")), ClipData.Item(first)).apply {
             addItem(ClipData.Item(second))
         }

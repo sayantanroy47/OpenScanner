@@ -69,7 +69,7 @@ class DueReminderWorkerTest {
     fun a_queued_date_reminder_succeeds_and_shows_exactly_what_was_queued() {
         val result = run(input())
 
-        assertThat(result).isInstanceOf(ListenableWorker.Result.Success::class.java)
+        assertThat(result).isEqualTo(ListenableWorker.Result.success())
         assertThat(shown).containsExactly(
             ReminderData(id = 7L, kind = "DUE", date = "2026-11-01", literal = "1 Nov", source = ReminderSource.DUE),
         )
@@ -94,7 +94,7 @@ class DueReminderWorkerTest {
     fun a_job_with_no_reminder_id_fails_and_shows_nothing() {
         val result = run(Data.Builder().putString(DueReminderWorker.KEY_LITERAL, "x").build())
 
-        assertThat(result).isInstanceOf(ListenableWorker.Result.Failure::class.java)
+        assertThat(result).isEqualTo(ListenableWorker.Result.failure())
         assertThat(shown).isEmpty()
     }
 
@@ -138,7 +138,7 @@ class DueReminderWorkerTest {
 
         val result = run(input(), store, posted = false)
 
-        assertThat(result).isInstanceOf(ListenableWorker.Result.Success::class.java)
+        assertThat(result).isEqualTo(ListenableWorker.Result.success())
         assertThat(shown).hasSize(1)
         assertThat(store.due.single().state).isEqualTo(DueState.REMINDER_SET)
         assertThat(store.due.single().reminderAt).isEqualTo(1L)

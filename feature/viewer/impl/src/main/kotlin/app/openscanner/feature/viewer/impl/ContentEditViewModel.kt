@@ -292,7 +292,6 @@ class ContentEditViewModel(
         val closing = document
         document = null
         if (closing != null) viewModelScope.launch(NonCancellable) { closing.close() }
-        super.onCleared()
     }
 
     fun onAction(action: ContentEditAction) {

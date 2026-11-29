@@ -88,6 +88,8 @@ class MoneyScreenshotTest(
             documentId = null,
             expenses = fixture.expenses,
             reads = fixture.reads,
+            // The test's own day: with the default, the new entry showed the day the test ran, and the baseline changed daily.
+            today = { today },
             defaultCurrency = "EUR",
         )
         screenshot.setContent { ExpenseEditorScreen(viewModel = viewModel, onDone = {}) }

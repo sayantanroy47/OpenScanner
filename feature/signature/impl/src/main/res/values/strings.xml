@@ -3,9 +3,11 @@
 <resources>
     <!-- The bar over the pages -->
     <string name="os_feature_signature_impl_sign">Sign</string>
-    <string name="os_feature_signature_impl_placed_count">%1$d placed</string>
+    <plurals name="os_feature_signature_impl_placed_count">
+        <item quantity="one">%1$d placed</item>
+        <item quantity="other">%1$d placed</item>
+    </plurals>
     <string name="os_feature_signature_impl_finalize">Write into document</string>
-    <string name="os_feature_signature_impl_done">Done</string>
     <string name="os_feature_signature_impl_remove">Remove</string>
     <string name="os_feature_signature_impl_busy">Writing signatures…</string>
     <string name="os_feature_signature_impl_finalized">Signatures written into the document.</string>
@@ -39,7 +41,6 @@
     <string name="os_feature_signature_impl_action_move_up">Move up</string>
     <string name="os_feature_signature_impl_action_move_down">Move down</string>
     <string name="os_feature_signature_impl_select_placed">Select</string>
-    <string name="os_feature_signature_impl_selected_on_page">Placed on page %1$d</string>
 
     <!-- The library sheet -->
     <string name="os_feature_signature_impl_library_title">Signatures</string>

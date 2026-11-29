@@ -44,14 +44,18 @@ internal fun LiveTextOverlay(lines: List<LiveTextLine>, onPick: (LiveTextLine) -
                 Modifier
                     .offset(centreX - hitWidth / 2f, centreY - hitHeight / 2f)
                     .size(hitWidth, hitHeight)
-                    .semantics {
-                        role = Role.Button
-                        contentDescription = line.text
-                    }
+                    .semantics { role = Role.Button }
                     .clickable { onPick(line) },
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(width, height).border(1.5.dp, outline, RoundedCornerShape(6.dp)))
+                // The line's text is on the drawn outline: the button merges its children, and Compose gives a merging node with
+                // children no description of its own, so TalkBack would hear only "Button" (found by the accessibility checks).
+                Box(
+                    Modifier
+                        .size(width, height)
+                        .semantics { contentDescription = line.text }
+                        .border(1.5.dp, outline, RoundedCornerShape(6.dp)),
+                )
             }
         }
     }

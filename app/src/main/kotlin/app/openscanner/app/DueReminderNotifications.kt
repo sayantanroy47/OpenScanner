@@ -35,9 +35,7 @@ class DueReminderNotifications(private val context: Context) : DueReminderNotifi
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
         ensureChannel(manager)
         // A channel the person switched off drops the post the same way, so it does not count as shown.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
-        ) {
+        if (manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) {
             return false
         }
         val title = if (data.source == ReminderSource.ACTION) {
@@ -89,7 +87,6 @@ class DueReminderNotifications(private val context: Context) : DueReminderNotifi
     )
 
     private fun ensureChannel(manager: NotificationManager) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         if (manager.getNotificationChannel(CHANNEL) != null) return
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, context.getString(R.string.due_reminder_channel), NotificationManager.IMPORTANCE_DEFAULT),

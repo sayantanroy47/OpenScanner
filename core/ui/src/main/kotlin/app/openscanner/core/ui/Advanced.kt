@@ -95,7 +95,7 @@ sealed interface AdvancedSummary {
 /** The subtitle line for [names] ("Archive format, password, 4 more"), or null when there is nothing inside. */
 @Composable
 fun advancedSummaryText(names: List<String>): String? {
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     return when (val summary = remember(names, locale) { AdvancedSummary.of(names, locale) }) {
         AdvancedSummary.Empty -> null
 

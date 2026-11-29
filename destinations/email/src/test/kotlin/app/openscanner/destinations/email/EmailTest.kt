@@ -3,6 +3,7 @@ package app.openscanner.destinations.email
 
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
@@ -64,7 +65,7 @@ class EmailTest {
 
     @Test
     fun `one attachment is an ACTION_SEND carrying the stream, subject and text`() {
-        val uri = Uri.parse("content://app.openscanner.test.fileprovider/exports/invoice.pdf")
+        val uri = "content://app.openscanner.test.fileprovider/exports/invoice.pdf".toUri()
         val intent = EmailIntent.build(
             recipients = listOf("me@example.org"),
             subject = "Invoice March",
@@ -85,8 +86,8 @@ class EmailTest {
     @Test
     fun `several attachments are an ACTION_SEND_MULTIPLE with every URI`() {
         val uris = listOf(
-            Uri.parse("content://app.openscanner.test.fileprovider/p/1.jpg"),
-            Uri.parse("content://app.openscanner.test.fileprovider/p/2.jpg"),
+            "content://app.openscanner.test.fileprovider/p/1.jpg".toUri(),
+            "content://app.openscanner.test.fileprovider/p/2.jpg".toUri(),
         )
         val intent = EmailIntent.build(emptyList(), "", "", uris, "image/jpeg", "Pages")
         assertEquals(Intent.ACTION_SEND_MULTIPLE, intent.action)
@@ -101,7 +102,7 @@ class EmailTest {
             recipients = emptyList(),
             subject = " ",
             body = "",
-            attachments = listOf(Uri.parse("content://x/y.pdf")),
+            attachments = listOf("content://x/y.pdf".toUri()),
             mimeType = "application/pdf",
             displayName = "y.pdf",
         )

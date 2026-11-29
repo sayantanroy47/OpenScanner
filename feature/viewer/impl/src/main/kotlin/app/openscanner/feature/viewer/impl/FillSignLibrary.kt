@@ -2,6 +2,7 @@
 package app.openscanner.feature.viewer.impl
 
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.data.document.DocumentFileChanges
 import app.openscanner.core.data.document.DocumentRepository
@@ -199,7 +200,7 @@ class DocumentFillSignLibrary(
             val tile = document.renderTile(
                 TileRequest(page = 0, scale = scale, left = 0, top = 0, width = width, height = height),
             ) ?: return@withContext null
-            val bitmap = Bitmap.createBitmap(tile.width, tile.height, Bitmap.Config.ARGB_8888).also {
+            val bitmap = createBitmap(tile.width, tile.height, Bitmap.Config.ARGB_8888).also {
                 it.copyPixelsFromBuffer(ByteBuffer.wrap(tile.rgba))
             }
             try {

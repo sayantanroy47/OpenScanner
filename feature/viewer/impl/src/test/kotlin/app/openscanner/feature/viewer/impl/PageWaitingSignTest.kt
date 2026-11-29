@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.core.graphics.createBitmap
 import app.openscanner.core.model.PdfViewMode
 import app.openscanner.core.testing.OsScreenshotRule
 import app.openscanner.engine.pdf.tiles.TileKey
@@ -61,7 +62,7 @@ class PageWaitingSignTest {
     }
 
     private fun picture(page: Int): Pair<TileKey, Bitmap> =
-        TileKey.preview(page, 3) to Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        TileKey.preview(page, 3) to createBitmap(8, 8, Bitmap.Config.ARGB_8888)
 
     @Test
     fun a_page_with_no_picture_shows_the_sign_only_after_the_delay_and_loses_it_when_drawn() {

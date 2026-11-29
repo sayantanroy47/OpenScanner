@@ -13,6 +13,8 @@ dependencies {
     implementation(project(":core:data"))
     implementation(project(":core:domain"))
     implementation(project(":core:designsystem"))
+    // The KTX toUri (the form of Uri.parse) builds the links it opens.
+    implementation(libs.androidx.core)
     implementation(project(":core:ui"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

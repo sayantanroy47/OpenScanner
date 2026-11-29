@@ -277,8 +277,8 @@ internal fun SelectionBar(
     onColor: () -> Unit,
     onMerge: () -> Unit,
     onTrash: () -> Unit,
-    onRecipe: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onRecipe: (() -> Unit)? = null,
 ) {
     var overflow by remember { mutableStateOf(false) }
     // Choosing from the menu's Select starts with nothing chosen: the actions wait until something is, rather than doing nothing.

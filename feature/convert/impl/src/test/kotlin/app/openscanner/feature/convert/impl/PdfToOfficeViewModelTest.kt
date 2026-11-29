@@ -2,6 +2,7 @@
 package app.openscanner.feature.convert.impl
 
 import android.net.Uri
+import androidx.core.net.toUri
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.domain.convert.ConversionFailure
 import app.openscanner.core.domain.convert.FigureCropper
@@ -155,7 +156,7 @@ class PdfToOfficeViewModelTest {
 
     private fun staged(name: String = "Report.pdf"): StagedFile = StagedFile(temp.newFile(name), name)
 
-    private val uri: Uri = Uri.parse("content://documents/report")
+    private val uri: Uri = "content://documents/report".toUri()
 
     @Test
     fun picking_a_pdf_with_pages_chooses_it_and_counts_its_pages() {
@@ -212,7 +213,7 @@ class PdfToOfficeViewModelTest {
         val output = TrackingOutput()
         model.onAction(PdfToOfficeAction.Save(output))
         assertThat(model.uiState.value.phase).isEqualTo(ConvertPhase.Done)
-        val text = output.bytes.toString(Charsets.UTF_8)
+        val text = String(output.bytes.toByteArray(), Charsets.UTF_8)
         assertThat(text).contains("\"pageCount\": 2")
         assertThat(text).contains("Page 2 words")
         assertThat(output.closed).isTrue()

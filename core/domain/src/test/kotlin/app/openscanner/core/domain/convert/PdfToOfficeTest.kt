@@ -128,7 +128,7 @@ class PdfToOfficeTest {
         )
         assertThat(written.name).isEqualTo("Report.json")
         assertThat(written.mimeType).isEqualTo("application/json")
-        val text = output.toString(Charsets.UTF_8)
+        val text = String(output.toByteArray(), Charsets.UTF_8)
         assertThat(text).contains("\"pageCount\": 2")
         assertThat(text).contains("Hello world")
         assertThat(text).contains("Second page")
@@ -146,7 +146,7 @@ class PdfToOfficeTest {
             "2026-10-17T10:00:00Z",
             output,
         )
-        val text = output.toString(Charsets.UTF_8)
+        val text = String(output.toByteArray(), Charsets.UTF_8)
         assertThat(text).contains("\"pageCount\": 1")
         assertThat(text).contains("Second page")
         assertThat(text).doesNotContain("Hello world")
@@ -238,7 +238,7 @@ class PdfToOfficeTest {
             "2026-10-17T10:00:00Z",
             output,
         )
-        val text = output.toString(Charsets.UTF_8)
+        val text = String(output.toByteArray(), Charsets.UTF_8)
         assertThat(text).contains("\"pageCount\": 1")
         assertThat(text).contains("Last page")
     }

@@ -565,7 +565,6 @@ class PageWorkbenchViewModel(
         forgetRemoved()
         // The screen is gone: the document its pictures kept open is let go (R10b-009).
         thumbnails.release()
-        super.onCleared()
     }
 
     private fun cell(documentId: DocumentId?, title: String, index: Int, rotation: Int): WorkbenchCell =

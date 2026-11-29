@@ -22,8 +22,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -32,6 +30,7 @@ import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import app.openscanner.core.designsystem.component.NamedFieldDecoration
 import app.openscanner.core.designsystem.component.OsGap
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.theme.OsTheme
@@ -63,9 +62,9 @@ internal fun PdfTextField(
             cursorBrush = SolidColor(OsTheme.colors.ink),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else KeyboardType.Text),
+            decorationBox = { innerTextField -> NamedFieldDecoration(label, innerTextField) },
             modifier = Modifier
                 .fillMaxWidth()
-                .semantics { contentDescription = label }
                 .clip(RoundedCornerShape(14.dp))
                 .background(OsTheme.colors.field)
                 .padding(horizontal = 14.dp, vertical = 12.dp),

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.pdf.mupdf.viewer
 
+import androidx.core.graphics.createBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.openscanner.engine.pdf.annot.AnnotationKind
@@ -20,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
@@ -52,7 +54,7 @@ class MuPdfAnnotationRoundTripDeviceTest {
         }
         val xref = out.size()
         val table = StringBuilder("xref\n0 ${objects.size + 1}\n0000000000 65535 f \n")
-        offsets.forEach { table.append(String.format("%010d 00000 n \n", it)) }
+        offsets.forEach { table.append(String.format(Locale.ROOT, "%010d 00000 n \n", it)) }
         table.append("trailer\n<< /Size ${objects.size + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n")
         out.write(table.toString().toByteArray(Charsets.US_ASCII))
         return out.toByteArray()
@@ -199,7 +201,7 @@ class MuPdfAnnotationRoundTripDeviceTest {
         val original = file.readBytes()
         val actor = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         val jpeg = ByteArrayOutputStream().also { out ->
-            android.graphics.Bitmap.createBitmap(64, 32, android.graphics.Bitmap.Config.ARGB_8888)
+            createBitmap(64, 32, android.graphics.Bitmap.Config.ARGB_8888)
                 .compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
         }.toByteArray()
 

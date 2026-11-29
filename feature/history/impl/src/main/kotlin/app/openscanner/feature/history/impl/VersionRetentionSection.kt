@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,7 +57,11 @@ class VersionRetentionSection : SettingsSection {
         ),
         SettingEntry(
             id = "versions.age",
-            title = stringResource(R.string.os_feature_history_impl_age_title, VersionSettings.AGE_LIMIT_DAYS),
+            title = pluralStringResource(
+                R.plurals.os_feature_history_impl_age_title,
+                VersionSettings.AGE_LIMIT_DAYS,
+                VersionSettings.AGE_LIMIT_DAYS,
+            ),
             keywords = listOf("older", "remove", "days", "age", "limit"),
         ),
     )
@@ -70,7 +75,7 @@ class VersionRetentionSection : SettingsSection {
         return if (keep == VersionSettings.KEEP_ALL) {
             stringResource(R.string.os_feature_history_impl_summary_keep_all)
         } else {
-            stringResource(R.string.os_feature_history_impl_summary_keep_count, keep)
+            pluralStringResource(R.plurals.os_feature_history_impl_summary_keep_count, keep, keep)
         }
     }
 
@@ -124,7 +129,11 @@ class VersionRetentionSection : SettingsSection {
                 )
             }
             OsSwitchRow(
-                title = stringResource(R.string.os_feature_history_impl_age_title, VersionSettings.AGE_LIMIT_DAYS),
+                title = pluralStringResource(
+                    R.plurals.os_feature_history_impl_age_title,
+                    VersionSettings.AGE_LIMIT_DAYS,
+                    VersionSettings.AGE_LIMIT_DAYS,
+                ),
                 subtitle = stringResource(R.string.os_feature_history_impl_age_subtitle),
                 checked = settings.removeOlderThanAgeLimit,
                 onCheckedChange = { viewModel.onAction(VersionRetentionAction.SetRemoveOlder(it)) },

@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,9 +45,9 @@ import app.openscanner.engine.office.OfficeFormat
 @Composable
 fun PdfToOfficeScreen(
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
     documentId: String? = null,
     pickedUri: String? = null,
-    modifier: Modifier = Modifier,
 ) {
     val viewModel = osViewModel<PdfToOfficeViewModel>()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -75,6 +76,7 @@ fun PdfToOfficeContent(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val resolver = context.contentResolver
     val undoHost = LocalUndoHost.current
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -93,7 +95,7 @@ fun PdfToOfficeContent(
             val stream = destination.open(uri)
             if (stream == null) {
                 // The provider would not open the file the dialog made: the person is told, rather than the tap doing nothing.
-                undoHost?.show(context.getString(R.string.os_feature_convert_impl_failure_write))
+                undoHost?.show(resources.getString(R.string.os_feature_convert_impl_failure_write))
             } else {
                 val saved = SavedFile.of(resolver, uri)
                 savedName = saved?.name

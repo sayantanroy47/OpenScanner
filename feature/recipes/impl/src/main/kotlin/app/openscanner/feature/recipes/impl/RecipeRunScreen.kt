@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -118,7 +119,7 @@ private fun ProgressSummary(run: RecipeRunView) {
             text = if (run.finished) {
                 stringResource(R.string.os_feature_recipes_impl_run_result, succeeded, run.failed)
             } else {
-                stringResource(R.string.os_feature_recipes_impl_run_progress, run.handled, total)
+                pluralStringResource(R.plurals.os_feature_recipes_impl_run_progress, total, run.handled, total)
             },
             color = OsTheme.colors.ink,
             style = MaterialTheme.typography.bodyLarge,

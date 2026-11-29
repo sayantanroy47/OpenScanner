@@ -31,6 +31,8 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:model"))
     implementation(project(":core:designsystem"))
+    // The KTX toUri (the form of Uri.parse) builds the sign-in link.
+    implementation(libs.androidx.core)
     implementation(project(":core:navigation"))
     implementation(project(":core:ui"))
     implementation(platform(libs.compose.bom))

@@ -12,7 +12,8 @@
   The permission is named with `${applicationId}`, so the debug and release builds do not clash. Manifest placeholders from a library
   are not merged, which is why nothing here reads one.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!--
       The group the AUTOMATE permission sits in (X2-013), so a grant is one prompt the person can read, under this name, instead of an
@@ -63,10 +64,14 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- The key path to EXPORT, UPLOAD and QUERY. Explicit only. -->
+        <!--
+          The key path to EXPORT, UPLOAD and QUERY. Explicit only. It is exported without a permission on purpose: the caller proves
+          itself with the automation key instead (AutomationGuard.decide), and nothing runs while automation is off.
+        -->
         <receiver
             android:name=".AutomationReceiver"
-            android:exported="true" />
+            android:exported="true"
+            tools:ignore="ExportedReceiver" />
 
         <!-- The permission path to the same commands. The system delivers a broadcast here only to a caller that holds the permission. -->
         <receiver

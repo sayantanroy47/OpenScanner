@@ -50,6 +50,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -645,7 +646,11 @@ private fun TableSummary(table: PdfTable, page: Int, onCsv: () -> Unit, onXlsx: 
         color = OsTheme.colors.inkMuted,
     )
     Text(
-        text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_size, table.rows.size, table.columnCount),
+        text = stringResource(
+            ViewerR.string.os_feature_viewer_impl_pro_tables_size,
+            pluralStringResource(ViewerR.plurals.os_feature_viewer_impl_pro_tables_rows, table.rows.size, table.rows.size),
+            pluralStringResource(ViewerR.plurals.os_feature_viewer_impl_pro_tables_columns, table.columnCount, table.columnCount),
+        ),
         style = BODY_STYLE,
         color = OsTheme.colors.ink,
     )
@@ -1010,7 +1015,12 @@ private fun PageUsageList(usage: List<PdfPageUsage>, none: String) {
     for (page in usage) {
         val fonts = page.fonts.joinToString(", ") { it.name }.ifBlank { none }
         FactRow(
-            label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_page_row, page.page + 1, page.images),
+            label = pluralStringResource(
+                ViewerR.plurals.os_feature_viewer_impl_pro_inspector_page_row,
+                page.images,
+                page.page + 1,
+                page.images,
+            ),
             value = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_page_fonts, fonts),
         )
     }

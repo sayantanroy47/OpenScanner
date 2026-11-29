@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.navigation.EntryInstaller
 import app.openscanner.core.navigation.OpenScannerNavHost
 import app.openscanner.core.navigation.SettingsGroupRoute
@@ -105,7 +106,8 @@ class SettingsWindowScreenshotTest(
 
         @Composable
         override fun Content(modifier: Modifier, highlightEntryId: String?) {
-            Text(description, modifier = modifier.padding(22.dp))
+            // In the theme's ink, as a real section draws its text: Material's default is black, which is unreadable in dark.
+            Text(description, color = OsTheme.colors.ink, modifier = modifier.padding(22.dp))
         }
     }
 

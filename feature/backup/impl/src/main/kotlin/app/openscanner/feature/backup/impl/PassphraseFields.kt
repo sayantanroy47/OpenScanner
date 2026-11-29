@@ -24,11 +24,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import app.openscanner.core.designsystem.component.NamedFieldDecoration
 import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.theme.OsTheme
 
@@ -41,7 +41,13 @@ internal fun PassphraseField(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth()) {
-        Text(text = label, style = MaterialTheme.typography.labelMedium, color = OsTheme.colors.inkMuted)
+        // The label is read as the field's name, once, on the field (its decoration below), so it is not read a second time here.
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = OsTheme.colors.inkMuted,
+            modifier = Modifier.clearAndSetSemantics { },
+        )
         Spacer(Modifier.height(6.dp))
         BasicTextField(
             value = value,
@@ -51,13 +57,13 @@ internal fun PassphraseField(
             cursorBrush = SolidColor(OsTheme.colors.ink),
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            decorationBox = { innerTextField -> NamedFieldDecoration(label, innerTextField) },
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(OsTheme.colors.field)
-                .padding(horizontal = 14.dp, vertical = 12.dp)
-                .semantics { contentDescription = label },
+                .padding(horizontal = 14.dp, vertical = 12.dp),
         )
     }
 }

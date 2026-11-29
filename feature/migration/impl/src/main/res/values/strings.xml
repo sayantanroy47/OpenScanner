@@ -4,7 +4,7 @@
   Strings for the migration tools (M7 7.3, FR-LIB-018 and FR-LIB-019): importing scans from other apps, and exporting the whole
   library in formats any app can read. The brand names of the other apps are not translated; everything else is.
 -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="os_feature_migration_impl_done">Done</string>
     <string name="os_feature_migration_impl_import_more">Import another</string>
     <string name="os_feature_migration_impl_running_title">In progress</string>
@@ -56,7 +56,10 @@
     <string name="os_feature_migration_impl_start">Start import</string>
     <string name="os_feature_migration_impl_include_imported">Import these again</string>
     <string name="os_feature_migration_impl_running">Your scans are being imported. You can leave this screen: the import goes on in the background, and OCR follows it.</string>
-    <string name="os_feature_migration_impl_progress">%1$d of %2$d files</string>
+    <plurals name="os_feature_migration_impl_progress">
+        <item quantity="one">%1$d of %2$d file</item>
+        <item quantity="other">%1$d of %2$d files</item>
+    </plurals>
     <string name="os_feature_migration_impl_done_folder">They are in %1$s.</string>
 
     <plurals name="os_feature_migration_impl_summary_pdfs">
@@ -100,7 +103,10 @@
     <string name="os_feature_migration_impl_export_choose_other">Choose another folder</string>
     <string name="os_feature_migration_impl_export_what">Each document gets its own folder with its PDF, its page pictures, its text and a document.json. Documents in Trash are not included. Notes, voice notes, links, due dates, amounts, people, kits and signatures are not included either.</string>
     <string name="os_feature_migration_impl_export_start">Share library</string>
-    <string name="os_feature_migration_impl_export_progress">%1$d of %2$d documents</string>
+    <plurals name="os_feature_migration_impl_export_progress">
+        <item quantity="one">%1$d of %2$d document</item>
+        <item quantity="other">%1$d of %2$d documents</item>
+    </plurals>
     <string name="os_feature_migration_impl_export_running">The library is being written. You can leave this screen; the copy goes on in the background.</string>
     <string name="os_feature_migration_impl_export_stop">Stop the copy</string>
     <string name="os_feature_migration_impl_export_stopping">Stopping, and removing what was written so far.</string>
@@ -128,13 +134,14 @@
     <string name="os_feature_migration_impl_notify_starting">Starting</string>
 
     <!-- The README written at the top of an export. -->
-    <string name="os_feature_migration_impl_readme">OpenScanner library export
+    <!-- The number after the Documents label is a value, not a count that a noun follows, so there is no plural to make. -->
+    <string name="os_feature_migration_impl_readme" tools:ignore="PluralsCandidate">OpenScanner library export
 Documents: %1$d
 Exported: %2$s
 
 Each document is a folder named after its title and a short id. Inside it:
   &lt;title&gt;.pdf     the document as a PDF; for a scan, its pages as they were saved
-  pages/          the page pictures, JPEG, in page order (page-001.jpg, page-002.jpg, ...)
+  pages/          the page pictures, JPEG, in page order (page-001.jpg, page-002.jpg, …)
   &lt;title&gt;.txt    the recognised text, with pages separated by a form feed
   document.json   the details: id, title, created, updated, folder, tags, colour, pages, fields and text per page
 

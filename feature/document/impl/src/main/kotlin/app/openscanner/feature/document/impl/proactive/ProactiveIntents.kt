@@ -4,6 +4,7 @@ package app.openscanner.feature.document.impl.proactive
 import android.content.Intent
 import android.net.Uri
 import android.provider.CalendarContract
+import androidx.core.net.toUri
 import app.openscanner.core.domain.extract.ContactDraft
 import app.openscanner.core.domain.extract.ContactPhone
 import app.openscanner.core.domain.extract.PhoneLabel
@@ -29,7 +30,7 @@ internal object ProactiveIntents {
         // A number read from the page can hold a `#` or `*` (a service code). Left raw, `#` would start a fragment and the dialler
         // would dial a shorter number, so `#` is percent-encoded. `+` and `*` stay readable: the dialler decodes both forms alike.
         is EntityAction.Call -> {
-            Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(action.number, "+*")))
+            Intent(Intent.ACTION_DIAL, ("tel:" + Uri.encode(action.number, "+*")).toUri())
         }
 
         is EntityAction.SaveContact -> {
@@ -42,11 +43,11 @@ internal object ProactiveIntents {
         }
 
         is EntityAction.Open -> {
-            Intent(Intent.ACTION_VIEW, Uri.parse(action.url))
+            Intent(Intent.ACTION_VIEW, action.url.toUri())
         }
 
         is EntityAction.ShowOnMap -> {
-            Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(action.address)}"))
+            Intent(Intent.ACTION_VIEW, "geo:0,0?q=${Uri.encode(action.address)}".toUri())
         }
 
         is EntityAction.AddToCalendar -> {

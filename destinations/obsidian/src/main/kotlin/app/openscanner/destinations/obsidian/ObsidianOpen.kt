@@ -3,7 +3,7 @@ package app.openscanner.destinations.obsidian
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import app.openscanner.core.security.SecretVault
 
 /**
@@ -23,7 +23,7 @@ object ObsidianOpen {
     fun intent(context: Context, vault: SecretVault, relativePath: String?): Intent? {
         val name = vault.read(ObsidianVaultNames.VAULT_NAME)?.takeIf { it.isNotBlank() } ?: return null
         if (!installed(context)) return null
-        return Intent(Intent.ACTION_VIEW, Uri.parse(ObsidianLinks.openUri(name, relativePath)))
+        return Intent(Intent.ACTION_VIEW, ObsidianLinks.openUri(name, relativePath).toUri())
             .setPackage(PACKAGE)
     }
 }

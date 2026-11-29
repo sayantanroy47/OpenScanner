@@ -188,6 +188,16 @@ class OsScreenshotRule(
      */
     fun capture(name: String) {
         compose.onRoot().captureRoboImage(filePath = "$OUTPUT_DIRECTORY/${variant.id}_$name.png")
+        // Every screenshot is checked for accessibility too, unless OPENSCANNER_A11Y=off (a quick local run of one screen).
+        if (System.getenv("OPENSCANNER_A11Y") != "off") checkAccessibility(name)
+    }
+
+    /**
+     * Runs the accessibility checks over the frame just captured ([ScreenAccessibility]): each window's content is handed over
+     * with its place in the window, so the contrast checks read the colours that were drawn.
+     */
+    private fun checkAccessibility(name: String) {
+        ScreenAccessibility.check(name, compose, measureContrast = variant.tier == GlassTier.FROSTED, variant = variant.id)
     }
 
     companion object {

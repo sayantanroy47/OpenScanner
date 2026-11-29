@@ -1046,7 +1046,6 @@ class FormDesignerViewModel(
         if (closing != null) {
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { closing.close() }
         }
-        super.onCleared()
     }
 
     private companion object {

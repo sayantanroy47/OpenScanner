@@ -2,6 +2,7 @@
 package app.openscanner.core.security.secrets
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -34,13 +35,16 @@ class SharedPreferencesSecretSourceTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit(commit = true) { clear() }
     }
 
     @Test
     fun `reads only the named keys, as bytes`() {
         val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-        prefs.edit().putString("token", "tok_1").putString("other", "keep").commit()
+        prefs.edit(commit = true) {
+            putString("token", "tok_1")
+            putString("other", "keep")
+        }
         val values = SharedPreferencesSecretSource(prefs, setOf("token", "missing")).read()
         assertEquals(setOf("token"), values.keys)
         assertArrayEquals("tok_1".encodeToByteArray(), values.getValue("token"))
@@ -49,7 +53,10 @@ class SharedPreferencesSecretSourceTest {
     @Test
     fun `clear removes the named keys from the disk and leaves the rest`() {
         val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-        prefs.edit().putString("token", "tok_1").putString("other", "keep").commit()
+        prefs.edit(commit = true) {
+            putString("token", "tok_1")
+            putString("other", "keep")
+        }
         SharedPreferencesSecretSource(prefs, setOf("token")).clear()
         // A fresh handle reads the file, not the in-memory copy, so this is what a restart would see.
         val reopened = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -60,7 +67,7 @@ class SharedPreferencesSecretSourceTest {
     @Test
     fun `the migration moves a plain-text secret out of the preferences file for good`() = runBlocking {
         val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-        prefs.edit().putString("legacy.token", "tok_old_plaintext").commit()
+        prefs.edit(commit = true) { putString("legacy.token", "tok_old_plaintext") }
         val secrets = SecretStore(TestAead.create(), java.io.File(folder.root, "secrets.json"))
 
         PlaintextMigration(secrets, listOf(SharedPreferencesSecretSource(prefs, setOf("legacy.token")))).runOnce()

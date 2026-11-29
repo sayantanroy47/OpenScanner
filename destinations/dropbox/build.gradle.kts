@@ -32,4 +32,6 @@ dependencies {
     implementation(project(":core:designsystem"))
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    // The KTX toUri (the form of Uri.parse) builds the sign-in link.
+    implementation(libs.androidx.core)
 }

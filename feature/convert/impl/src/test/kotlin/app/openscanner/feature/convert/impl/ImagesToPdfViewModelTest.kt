@@ -2,6 +2,7 @@
 package app.openscanner.feature.convert.impl
 
 import android.net.Uri
+import androidx.core.net.toUri
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.domain.convert.ConversionFailure
 import app.openscanner.core.domain.convert.ConversionWorkspace
@@ -121,7 +122,7 @@ class ImagesToPdfViewModelTest {
     }
 
     private fun pick(vm: ImagesToPdfViewModel) {
-        vm.onAction(ImagesToPdfAction.Picked(listOf(Uri.parse("content://test/1"))))
+        vm.onAction(ImagesToPdfAction.Picked(listOf("content://test/1".toUri())))
     }
 
     @Test

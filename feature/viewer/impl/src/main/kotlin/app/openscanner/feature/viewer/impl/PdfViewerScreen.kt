@@ -465,11 +465,11 @@ fun PdfViewerContent(
     onAction: (PdfViewerAction) -> Unit,
     onBack: () -> Unit,
     onOpenExternal: (String) -> Unit,
+    modifier: Modifier = Modifier,
     /** The table selection layer: it sits over the pages and under the bars, so the bars stay tappable while it is open (A7d-019). */
     tableLayer: @Composable (GlassState) -> Unit = {},
     /** Drawn over the viewer with the viewer's glass; the tools (M4 4.4) come in through it. Nothing by default. */
     overlay: @Composable (GlassState) -> Unit = {},
-    modifier: Modifier = Modifier,
     documentId: DocumentId? = null,
     overlays: List<ViewerPageOverlay> = emptyList(),
     onPickImage: () -> Unit = {},

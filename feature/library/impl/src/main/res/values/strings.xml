@@ -9,7 +9,6 @@
     <string name="os_feature_library_impl_search_hint">Search titles and page text</string>
     <string name="os_feature_library_impl_empty_title">No documents yet</string>
     <string name="os_feature_library_impl_empty_message">Scan your first page with the button below. Everything stays on this phone.</string>
-    <string name="os_feature_library_impl_trash_action">Delete</string>
     <string name="os_feature_library_impl_trashed_message">Document in Trash</string>
     <!-- Home tiles (M2 6.6, FR-UX-013) -->
     <string name="os_feature_library_impl_home_cards">IDs and cards</string>
@@ -73,11 +72,6 @@
     </plurals>
     <string name="os_feature_library_impl_group_today">Today</string>
     <string name="os_feature_library_impl_group_week">This week</string>
-    <string name="os_feature_library_impl_group_earlier">Earlier</string>
-    <plurals name="os_feature_library_impl_resume_line">
-        <item quantity="one">%1$d page from %2$s · keep going</item>
-        <item quantity="other">%1$d pages from %2$s · keep going</item>
-    </plurals>
     <string name="os_feature_library_impl_cd_discard_draft">Discard the unfinished scan</string>
     <string name="os_feature_library_impl_select_action">Select</string>
     <string name="os_feature_library_impl_clear_selection">Clear selection</string>
@@ -98,14 +92,11 @@
         <item quantity="one">Scan of %1$d page in Trash</item>
         <item quantity="other">Scan of %1$d pages in Trash</item>
     </plurals>
-    <string name="os_feature_library_impl_continue_eyebrow">Just scanned</string>
-    <string name="os_feature_library_impl_continue_action">Continue</string>
     <string name="os_feature_library_impl_add_pages_action">Add pages</string>
 
     <!-- Organising (M2 2.1, FR-LIB-002, 003, 004): folders, tags, sort and filter, bulk actions. -->
     <string name="os_feature_library_impl_breadcrumb_root">Library</string>
     <string name="os_feature_library_impl_sort_and_filter">Sort and filter</string>
-    <string name="os_feature_library_impl_sort_and_filter_count">Sort and filter, %1$d</string>
     <string name="os_feature_library_impl_sort_by">Sort by</string>
     <string name="os_feature_library_impl_sort_name">Name</string>
     <string name="os_feature_library_impl_sort_created">Date created</string>
@@ -148,9 +139,7 @@
     <string name="os_feature_library_impl_type_evidence">Evidence</string>
     <string name="os_feature_library_impl_new_folder">New folder</string>
     <string name="os_feature_library_impl_new_folder_title">New folder</string>
-    <string name="os_feature_library_impl_rename_folder">Rename</string>
     <string name="os_feature_library_impl_rename_folder_title">Rename folder</string>
-    <string name="os_feature_library_impl_delete_folder">Delete folder</string>
     <string name="os_feature_library_impl_cd_rename_folder">Rename folder %1$s</string>
     <string name="os_feature_library_impl_cd_delete_folder">Delete folder %1$s</string>
     <string name="os_feature_library_impl_delete_folder_title">Delete %1$s?</string>
@@ -167,12 +156,8 @@
     </plurals>
     <string name="os_feature_library_impl_folder_name_hint">Folder name</string>
     <string name="os_feature_library_impl_folder_save">Save</string>
-    <string name="os_feature_library_impl_folder_menu">Folder options</string>
-    <string name="os_feature_library_impl_cd_folder">Folder %1$s, %2$s</string>
     <string name="os_feature_library_impl_move_sheet_title">Move to folder</string>
     <string name="os_feature_library_impl_move_top_level">Library (top level)</string>
-    <string name="os_feature_library_impl_layout_to_list">Show as a list</string>
-    <string name="os_feature_library_impl_layout_to_grid">Show as a grid</string>
     <string name="os_feature_library_impl_pinned_title">Pinned</string>
     <string name="os_feature_library_impl_pin_action">Pin</string>
     <string name="os_feature_library_impl_unpin_action">Unpin</string>
@@ -225,7 +210,6 @@
     <string name="os_feature_library_impl_import_pdfs_document_hint">Kept exactly as it was, and opened in the viewer.</string>
     <string name="os_feature_library_impl_import_pdfs_scan_hint">Each page becomes a scan page you can crop, enhance and read.</string>
 
-    <string name="os_feature_library_impl_outside_title">Opened from other apps</string>
     <string name="os_feature_library_impl_outside_last_opened">Last opened %1$s</string>
     <string name="os_feature_library_impl_outside_kept">Still available to open</string>
     <string name="os_feature_library_impl_outside_not_kept">Ask the other app to send it again</string>

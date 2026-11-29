@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.security.lan
 
+import android.annotation.SuppressLint
 import app.openscanner.core.security.EgressAuditLog
 import app.openscanner.core.security.EgressEntry
 import app.openscanner.core.security.EgressOutcome
@@ -140,6 +141,9 @@ class LanTransferServerTest {
     /** A TLS client that trusts the one certificate whose SHA-256 is [fingerprint], and nothing else. */
     private fun pinnedClient(): SSLContext {
         val expected = fingerprint
+
+        // The pin trusts exactly one certificate and rejects every other, so the platform's chain validation is not wanted here.
+        @SuppressLint("CustomX509TrustManager")
         val pin = object : X509TrustManager {
             override fun checkClientTrusted(chain: Array<out X509Certificate>, authType: String) =
                 throw CertificateException("Not a client")

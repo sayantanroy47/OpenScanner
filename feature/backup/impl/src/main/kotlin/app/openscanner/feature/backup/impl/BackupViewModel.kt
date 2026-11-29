@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.backup.impl
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openscanner.core.common.launchSafely
@@ -21,6 +23,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import java.io.InputStream
+import java.io.OutputStream
 import kotlin.concurrent.thread
 
 /** Where the backup or restore screen is. */
@@ -59,6 +63,8 @@ sealed interface BackupStage {
 @ViewModelKey
 @Inject
 @ContributesIntoMap(AppScope::class, binding<ViewModel>())
+// Its Context is the Application (AppGraph.applicationContext), which outlives every view model: nothing leaks.
+@SuppressLint("StaticFieldLeak")
 class BackupViewModel(
     private val context: Context,
     private val maker: BackupMaker,
@@ -66,6 +72,12 @@ class BackupViewModel(
 ) : ViewModel() {
     private val _stage = MutableStateFlow<BackupStage>(BackupStage.Ready)
     val stage: StateFlow<BackupStage> = _stage.asStateFlow()
+
+    /** Opens [uri] for writing over what it holds. The caller owns the stream and closes it (each caller does, with `use`). */
+    private fun outputOf(uri: Uri): OutputStream? = context.contentResolver.openOutputStream(uri, "wt")
+
+    /** Opens [uri] for reading. The caller owns the stream and closes it (each caller does, with `use`). */
+    private fun inputOf(uri: Uri): InputStream? = context.contentResolver.openInputStream(uri)
 
     /** Puts the screen in restore mode, once, when it opens as the restore screen. */
     fun startRestore() {
@@ -109,22 +121,25 @@ class BackupViewModel(
                 activeWriting = work.toString()
                 store.settings.update { it.copy(writingUri = work.toString()) }
                 val destination = work
-                val output = withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(destination, "wt") }
+                val output = withContext(Dispatchers.IO) { outputOf(destination) }
                     ?: throw java.io.IOException("The provider would not open the file")
                 var shown = -1
-                val manifest = maker.write(output, passphrase.toCharArray()) { done, total ->
-                    val percent = percentOf(done, total)
-                    if (percent != shown) {
-                        shown = percent
-                        _stage.value = BackupStage.Working(restoring = false, percent = percent)
+                // `write` closes the stream itself; `use` only makes that visible here, and closing twice is harmless.
+                val manifest = output.use { stream ->
+                    maker.write(stream, passphrase.toCharArray()) { done, total ->
+                        val percent = percentOf(done, total)
+                        if (percent != shown) {
+                            shown = percent
+                            _stage.value = BackupStage.Working(restoring = false, percent = percent)
+                        }
                     }
                 }
                 // Read back, and every byte checked against the manifest, before the backup counts as saved: a provider that stored the
                 // file short would otherwise say "saved" for a backup that will not open. A scheduled backup is checked the same way.
                 _stage.value = BackupStage.Working(restoring = false, percent = null)
-                val stored = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(destination) }
+                val stored = withContext(Dispatchers.IO) { inputOf(destination) }
                     ?: throw java.io.IOException("The provider would not open the file")
-                val checked = maker.verify(stored, passphrase.toCharArray())
+                val checked = stored.use { maker.verify(it, passphrase.toCharArray()) }
                 if (checked.entries != manifest.entries || checked.createdAt != manifest.createdAt) {
                     throw BackupException(BackupError.VERIFY_FAILED)
                 }
@@ -172,7 +187,7 @@ class BackupViewModel(
     private suspend fun removeUnfinished() {
         val left = store.settings.get().writingUri ?: return
         if (left == activeWriting) return
-        val uri = Uri.parse(left)
+        val uri = left.toUri()
         runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
         runCatching { context.contentResolver.releasePersistableUriPermission(uri, GRANT) }
         store.settings.update { if (it.writingUri == left) it.copy(writingUri = null) else it }
@@ -213,14 +228,16 @@ class BackupViewModel(
         reading = viewModelScope.launchSafely("BackupViewModel.open") {
             try {
                 val size = withContext(Dispatchers.IO) { sizeOf(file) }
-                val input = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(file) }
+                val input = withContext(Dispatchers.IO) { inputOf(file) }
                     ?: throw java.io.IOException("The provider would not open the file")
                 var shown = -1
-                val manifest = maker.stage(input, size, passphrase.toCharArray()) { done ->
-                    val percent = if (size != null) percentOf(done, size) else null
-                    if (percent != null && percent != shown) {
-                        shown = percent
-                        _stage.value = BackupStage.Working(restoring = true, percent = percent)
+                val manifest = input.use { stream ->
+                    maker.stage(stream, size, passphrase.toCharArray()) { done ->
+                        val percent = if (size != null) percentOf(done, size) else null
+                        if (percent != null && percent != shown) {
+                            shown = percent
+                            _stage.value = BackupStage.Working(restoring = true, percent = percent)
+                        }
                     }
                 }
                 _stage.value = BackupStage.Preview(manifest, removedHere = maker.documentsRemovedByStaged())

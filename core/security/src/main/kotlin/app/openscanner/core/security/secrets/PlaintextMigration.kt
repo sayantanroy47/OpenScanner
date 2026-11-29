@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.security.secrets
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 
@@ -26,6 +27,8 @@ class SharedPreferencesSecretSource(
         preferences.getString(key, null)?.let { key to it.encodeToByteArray() }
     }.toMap()
 
+    // The Boolean from commit() is checked below, and the KTX edit(commit = true) form does not return it, so the editor stays.
+    @SuppressLint("UseKtx")
     override fun clear() {
         val editor = preferences.edit()
         keys.forEach { key -> editor.remove(key) }

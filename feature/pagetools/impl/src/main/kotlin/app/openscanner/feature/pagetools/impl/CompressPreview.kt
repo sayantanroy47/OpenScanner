@@ -7,6 +7,8 @@ import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import app.openscanner.engine.pdf.PdfColorMode
 import app.openscanner.engine.pdf.PdfCompression
 import java.io.File
@@ -63,8 +65,7 @@ internal object CompressPreview {
         val scaled = if (scale >= 1f) {
             decoded
         } else {
-            Bitmap.createScaledBitmap(
-                decoded,
+            decoded.scale(
                 (decoded.width * scale).roundToInt().coerceAtLeast(1),
                 (decoded.height * scale).roundToInt().coerceAtLeast(1),
                 true,
@@ -95,7 +96,7 @@ internal object CompressPreview {
             PdfColorMode.GRAYSCALE -> ColorMatrix().apply { setSaturation(0f) }
             PdfColorMode.BLACK_AND_WHITE -> ColorMatrix(blackAndWhiteRows())
         }
-        val out = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(bitmap.width, bitmap.height)
         val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) }
         Canvas(out).drawBitmap(bitmap, 0f, 0f, paint)
         return out

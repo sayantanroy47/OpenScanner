@@ -3,8 +3,8 @@ package app.openscanner.feature.viewer.impl
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.core.net.toUri
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.data.pdf.ExternalPdfRepository
 import app.openscanner.core.domain.importing.ImportRequest
@@ -74,7 +74,7 @@ class ContentExternalPdfs(
     private val dispatchers: AppDispatchers,
 ) : ExternalPdfs {
     override suspend fun displayName(uri: String): String = withContext(dispatchers.io) {
-        val parsed = Uri.parse(uri)
+        val parsed = uri.toUri()
         val fromProvider = runCatching {
             context.contentResolver.query(parsed, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) cursor.getString(0) else null
@@ -87,7 +87,7 @@ class ContentExternalPdfs(
 
     override suspend fun open(uri: String): ReadableDescriptor? = withContext(dispatchers.io) {
         val descriptor = runCatching {
-            context.contentResolver.openFileDescriptor(Uri.parse(uri), "r")
+            context.contentResolver.openFileDescriptor(uri.toUri(), "r")
         }.getOrNull() ?: return@withContext null
         object : ReadableDescriptor {
             override val fd: Int = descriptor.fd
@@ -101,7 +101,7 @@ class ContentExternalPdfs(
     override suspend fun keepReadAccess(uri: String): Boolean = withContext(dispatchers.io) {
         // A grant that the sender did not make persistable refuses this, and a file address that is not content refuses it too.
         runCatching {
-            context.contentResolver.takePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.contentResolver.takePersistableUriPermission(uri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }.isSuccess
     }
 
@@ -110,7 +110,7 @@ class ContentExternalPdfs(
     }
 
     override suspend fun addToLibrary(uri: String): AddToLibraryResult = withContext(dispatchers.io) {
-        val batch = stager.stageAll(listOf(Uri.parse(uri)))
+        val batch = stager.stageAll(listOf(uri.toUri()))
         when {
             batch.files.isEmpty() && batch.noSpace -> AddToLibraryResult.NO_SPACE
             batch.files.isEmpty() -> AddToLibraryResult.UNREADABLE

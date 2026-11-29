@@ -28,7 +28,9 @@ class DocumentDragProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     private fun router(): DragOutRouter =
-        (requireContext().applicationContext as OpenScannerApplication).container.dragOutRouter
+        // `context`, not `requireContext()`: that one is API 30, and the app runs from API 26. A provider has its context from
+        // before onCreate, so it is never null here.
+        (checkNotNull(context).applicationContext as OpenScannerApplication).container.dragOutRouter
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (mode != "r") throw SecurityException("A dragged item can only be read")

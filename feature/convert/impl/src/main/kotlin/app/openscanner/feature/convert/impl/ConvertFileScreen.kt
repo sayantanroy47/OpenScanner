@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.core.net.toUri
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.component.OsListRow
 import app.openscanner.core.designsystem.icon.OsIcons
@@ -139,7 +140,7 @@ fun ConvertFileScreen(
                     title = stringResource(R.string.os_feature_convert_impl_file_open_office),
                     subtitle = stringResource(R.string.os_feature_convert_impl_file_open_office_note),
                     leading = OsIcons.Page,
-                    onClick = { openInOfficeApp(context, Uri.parse(uri), pickedMime) },
+                    onClick = { openInOfficeApp(context, uri.toUri(), pickedMime) },
                 )
             }
             if (converters.isNotEmpty()) {

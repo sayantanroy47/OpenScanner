@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.backup.impl
 
+import android.annotation.SuppressLint
 import com.google.common.truth.Truth.assertThat
 import org.junit.Before
 import org.junit.Rule
@@ -390,6 +391,8 @@ class BackupArchiveTest {
         file.writeBytes(bytes)
     }
 
+    // The files root is a made-up path that is only written into the manifest, never opened, so the SD card check does not apply.
+    @SuppressLint("SdCardPath")
     private fun manifestValue(vararg entries: Pair<String, ByteArray>) = BackupManifest(
         format = BackupArchive.MANIFEST_FORMAT,
         schemaVersion = SCHEMA,

@@ -8,7 +8,6 @@
     <string name="os_feature_money_impl_action_read">Read a receipt</string>
     <string name="os_feature_money_impl_action_read_totals">Read totals</string>
     <string name="os_feature_money_impl_action_add_expense">Add to expenses</string>
-    <string name="os_feature_money_impl_action_invoice">Open an e-invoice</string>
     <string name="os_feature_money_impl_action_report">Report</string>
     <string name="os_feature_money_impl_action_warranties">Warranties</string>
     <string name="os_feature_money_impl_action_invoice_short">E-invoice</string>
@@ -138,7 +137,6 @@
     <string name="os_feature_money_impl_read_problem_no_date">This receipt shows no date. Edit it first and enter the date, then save.</string>
     <string name="os_feature_money_impl_read_problem_read">The read failed. Try again.</string>
     <string name="os_feature_money_impl_read_problem_storage">The entry could not be added.</string>
-    <string name="os_feature_money_impl_read_nothing">Nothing was read from this document yet.</string>
     <string name="os_feature_money_impl_read_field_number">Number</string>
     <string name="os_feature_money_impl_read_field_vendor">Vendor</string>
     <string name="os_feature_money_impl_read_field_buyer">Buyer</string>

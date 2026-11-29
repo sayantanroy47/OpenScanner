@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.versions
 
+import android.annotation.SuppressLint
 import android.content.Context
 import androidx.work.ListenableWorker
 import androidx.work.WorkerFactory
@@ -69,6 +70,8 @@ class VersionSweepWorkerTest {
 
     private fun idsOf(documentId: String): List<String> = runBlocking { store.list(documentId).map { it.id } }
 
+    // WorkSpec is internal to WorkManager; the test reads the request's own schedule and constraints, which is what it checks.
+    @SuppressLint("RestrictedApi")
     @Test
     fun `the daily request runs once a day, when the battery is not low, and not only when the phone is idle`() {
         val request = VersionSweepWorker.periodicRequest()
@@ -78,6 +81,8 @@ class VersionSweepWorkerTest {
         assertThat(request.workSpec.constraints.requiresBatteryNotLow()).isTrue()
     }
 
+    // WorkSpec is internal to WorkManager; the test reads the request's worker class name, which is what it checks.
+    @SuppressLint("RestrictedApi")
     @Test
     fun `the request names this worker, so the registry builds the sweep and not some other job`() {
         val request = VersionSweepWorker.periodicRequest()
@@ -91,7 +96,7 @@ class VersionSweepWorkerTest {
 
         val result = run(retention = { RetentionPolicy(keepLast = 2) })
 
-        assertThat(result).isInstanceOf(ListenableWorker.Result.Success::class.java)
+        assertThat(result).isEqualTo(ListenableWorker.Result.success())
         assertThat(idsOf("doc")).containsExactly("doc-v3", "doc-v4").inOrder()
         assertThat(files.removed).containsExactly("/versions/doc-v1.pdf", "/versions/doc-v2.pdf").inOrder()
     }
@@ -102,7 +107,7 @@ class VersionSweepWorkerTest {
 
         val result = run(retention = { RetentionPolicy(keepLast = 50) })
 
-        assertThat(result).isInstanceOf(ListenableWorker.Result.Success::class.java)
+        assertThat(result).isEqualTo(ListenableWorker.Result.success())
         assertThat(idsOf("doc")).hasSize(4)
         assertThat(files.removed).isEmpty()
     }
@@ -122,7 +127,7 @@ class VersionSweepWorkerTest {
 
         val result = run(retention = { RetentionPolicy(keepLast = 50, maxAgeDays = 30) })
 
-        assertThat(result).isInstanceOf(ListenableWorker.Result.Success::class.java)
+        assertThat(result).isEqualTo(ListenableWorker.Result.success())
         assertThat(idsOf("doc")).containsExactly("fresh")
     }
 
@@ -132,7 +137,7 @@ class VersionSweepWorkerTest {
 
         val result = run(retention = { throw IllegalStateException("store locked") }, attempt = 0)
 
-        assertThat(result).isInstanceOf(ListenableWorker.Result.Retry::class.java)
+        assertThat(result).isEqualTo(ListenableWorker.Result.retry())
         assertThat(idsOf("doc")).hasSize(4)
     }
 
@@ -142,7 +147,7 @@ class VersionSweepWorkerTest {
 
         val result = run(retention = { throw IllegalStateException("store locked") }, attempt = 3)
 
-        assertThat(result).isInstanceOf(ListenableWorker.Result.Failure::class.java)
+        assertThat(result).isEqualTo(ListenableWorker.Result.failure())
     }
 
     /** In-memory version rows: the seam [DocumentVersions] reads and writes through. */

@@ -54,6 +54,8 @@ dependencies {
     api(libs.kotlin.test)
     api(libs.truth)
     api(libs.androidx.test.core)
+    // The accessibility checks every screenshot runs (OsScreenshotRule.capture). Test classpath only.
+    implementation(libs.accessibility.test.framework)
 
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)

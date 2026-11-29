@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.net.Uri
+import androidx.core.graphics.createBitmap
 import app.openscanner.core.common.OsLog
 import app.openscanner.core.common.UprightBitmap
 import app.openscanner.engine.pdf.annot.PdfImage
@@ -36,7 +37,7 @@ private fun decodeFlat(resolver: ContentResolver, uri: Uri): PdfImage? {
         if (picture.width <= 0 || picture.height <= 0) return null
         // A JPEG has no transparency, and a transparent pixel is stored black, so the picture is laid on white first: a signature
         // or a logo with a clear background keeps a white page instead of turning black.
-        val flat = Bitmap.createBitmap(picture.width, picture.height, Bitmap.Config.ARGB_8888)
+        val flat = createBitmap(picture.width, picture.height, Bitmap.Config.ARGB_8888)
         try {
             Canvas(flat).apply {
                 drawColor(Color.WHITE)

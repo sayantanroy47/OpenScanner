@@ -42,6 +42,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.openscanner.core.designsystem.component.NamedFieldDecoration
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
@@ -216,6 +217,7 @@ fun PasswordSheet(
                     color = OsTheme.colors.inkMuted,
                     modifier = Modifier.padding(top = 8.dp),
                 )
+                val passwordFieldName = stringResource(ViewerR.string.os_feature_viewer_impl_password_field)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -226,7 +228,7 @@ fun PasswordSheet(
                 ) {
                     if (password.isEmpty()) {
                         Text(
-                            text = stringResource(ViewerR.string.os_feature_viewer_impl_password_field),
+                            text = passwordFieldName,
                             style = SHEET_BODY,
                             color = OsTheme.colors.inkMuted,
                             maxLines = 1,
@@ -241,6 +243,7 @@ fun PasswordSheet(
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(onGo = { if (password.isNotEmpty()) submit() }),
+                        decorationBox = { innerTextField -> NamedFieldDecoration(passwordFieldName, innerTextField) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

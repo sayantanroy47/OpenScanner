@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
+import android.annotation.SuppressLint
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
@@ -45,6 +46,8 @@ class AnnotateLinksTest {
     }
 
     @Test
+    // The file path below is a sample address that must be refused, not a real storage path the app reads.
+    @SuppressLint("SdCardPath")
     fun another_scheme_is_refused_so_a_script_or_a_file_is_never_linked() {
         assertThat(LinkAddress.normalise("javascript:alert(1)")).isNull()
         assertThat(LinkAddress.normalise("file:///sdcard/a.pdf")).isNull()

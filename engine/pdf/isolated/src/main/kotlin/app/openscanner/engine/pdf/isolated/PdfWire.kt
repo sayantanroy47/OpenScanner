@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.pdf.isolated
 
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -19,6 +20,7 @@ import app.openscanner.engine.pdf.viewer.PdfRect
 import app.openscanner.engine.pdf.viewer.PdfSize
 import app.openscanner.engine.pdf.viewer.RenderedTile
 import app.openscanner.engine.pdf.viewer.TileRequest
+import java.io.Closeable
 import java.nio.ByteBuffer
 
 /**
@@ -73,6 +75,9 @@ internal object PdfWire {
     private const val K_COUNT = "count"
     private const val K_BULK = "bulk"
     private const val K_BULK_SIZE = "bulkSize"
+
+    /** The bytes themselves, on Android 8.0, which has no [SharedMemory] (it came in 8.1). */
+    private const val K_BULK_BYTES = "bulkBytes"
     private const val K_FAILURE = "failure"
     private const val K_MESSAGE = "message"
     private const val K_WIDTH_PT = "widthPt"
@@ -171,11 +176,11 @@ internal object PdfWire {
     }
 
     /** A reply on the wire, with the shared memory it carries (null when it carries none), which the sender closes after sending. */
-    class Encoded(val message: Message, val memory: SharedMemory?)
+    class Encoded(val message: Message, val memory: Closeable?)
 
     fun replyMessage(requestId: Int, reply: PdfWorkerReply): Encoded {
         val bundle = Bundle()
-        var memory: SharedMemory? = null
+        var memory: Closeable? = null
         val kind = when (reply) {
             is PdfWorkerReply.Opened -> {
                 bundle.putLong(K_HANDLE, reply.handle)
@@ -382,8 +387,17 @@ internal object PdfWire {
         return bundle
     }
 
-    /** Writes [bytes] into shared memory, read-only from the moment it is written. The caller closes the result after sending. */
-    private fun putBulk(bundle: Bundle, bytes: ByteArray): SharedMemory {
+    /**
+     * Writes [bytes] into shared memory, read-only from the moment it is written. The caller closes the result after sending.
+     *
+     * Android 8.0 (API 26) has no [SharedMemory], so there the bytes ride in the bundle itself and null is returned. A reply too
+     * large for one transaction then fails with [TransactionTooLargeException], which [send] turns into a failure the app is told of.
+     */
+    private fun putBulk(bundle: Bundle, bytes: ByteArray): Closeable? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) {
+            bundle.putByteArray(K_BULK_BYTES, bytes)
+            return null
+        }
         val memory = SharedMemory.create(MEMORY_NAME, bytes.size.coerceAtLeast(1))
         val buffer = try {
             memory.mapReadWrite()
@@ -405,6 +419,8 @@ internal object PdfWire {
     /** Reads the shared memory a reply carries, and closes it: the receiver owns it from here. */
     @Suppress("DEPRECATION")
     private fun readBulk(bundle: Bundle): ByteArray {
+        bundle.getByteArray(K_BULK_BYTES)?.let { return it }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return ByteArray(0)
         val memory = bundle.getParcelable<SharedMemory>(K_BULK) ?: return ByteArray(0)
         try {
             val size = bundle.getInt(K_BULK_SIZE)

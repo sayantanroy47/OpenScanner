@@ -14,7 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,8 +50,8 @@ import java.io.File
 fun ImagesToPdfScreen(
     onBack: () -> Unit,
     onDone: () -> Unit,
-    pickedUri: String? = null,
     modifier: Modifier = Modifier,
+    pickedUri: String? = null,
 ) {
     val viewModel = osViewModel<ImagesToPdfViewModel>()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -90,7 +90,7 @@ fun ImagesToPdfContent(
     val plan = state.plan
     val options = plan.options
     val working = state.phase == ConvertPhase.Working
-    var chosen by rememberSaveable { mutableStateOf(0) }
+    var chosen by rememberSaveable { mutableIntStateOf(0) }
     val index = chosen.coerceIn(0, (plan.images.size - 1).coerceAtLeast(0))
     val picture: File? = plan.images.getOrNull(index)?.file
     val pictureSize by produceState<IntSize?>(initialValue = null, picture?.absolutePath) {

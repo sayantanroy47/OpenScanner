@@ -635,7 +635,6 @@ class PageOrganizeViewModel(
     /** The screen is gone: the document its pictures kept open is let go, so it is not held for a screen that is not there (R10b-009). */
     override fun onCleared() {
         thumbnails.release()
-        super.onCleared()
     }
 
     /**

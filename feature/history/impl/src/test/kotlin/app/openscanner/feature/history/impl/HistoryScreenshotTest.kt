@@ -3,6 +3,7 @@ package app.openscanner.feature.history.impl
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.core.graphics.createBitmap
 import app.openscanner.core.data.versions.DocumentVersions
 import app.openscanner.core.data.versions.VersionRecord
 import app.openscanner.core.model.DocumentId
@@ -64,7 +65,7 @@ class HistoryScreenshotTest(
 
     /** A small picture standing in for the first page of a PDF version, so the preview is drawn. */
     private val pageJpeg: ByteArray by lazy {
-        val bitmap = Bitmap.createBitmap(120, 160, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(120, 160, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.LTGRAY)
         ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
     }

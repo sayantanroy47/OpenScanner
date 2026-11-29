@@ -2,6 +2,7 @@
 package app.openscanner.feature.sendto.impl
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -70,7 +71,11 @@ fun SendTargetsState.savedPlaces(context: Context): List<SavedPlace> =
  *
  * [onQueued] runs with the place and what was queued, once a new send is started, so the sheet can offer Undo for it. Whatever the
  * answer, the send the person chose goes ahead; a refusal only means its notifications are not shown.
+ *
+ * POST_NOTIFICATIONS is API 33. Before that it is never asked for: NotificationPermission.shouldAsk takes the API level, which lint
+ * cannot follow into, and a check of an unknown permission there only answers "not granted", which shouldAsk then ignores.
  */
+@SuppressLint("InlinedApi")
 @Composable
 fun rememberPlaceSender(
     documentId: DocumentId,

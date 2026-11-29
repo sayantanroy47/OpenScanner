@@ -11,7 +11,6 @@
     <string name="os_destinations_microsoft_library_subtitle">Choose the site and document library scans are saved to.</string>
     <string name="os_destinations_microsoft_library_search_hint">Search for a site</string>
     <string name="os_destinations_microsoft_library_search">Search</string>
-    <string name="os_destinations_microsoft_library_sites">Sites</string>
     <string name="os_destinations_microsoft_library_none_found">No sites match that search.</string>
     <string name="os_destinations_microsoft_library_libraries">Document libraries in %1$s</string>
     <string name="os_destinations_microsoft_library_no_libraries">That site has no document libraries.</string>

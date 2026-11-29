@@ -5,11 +5,11 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.core.net.toUri
 import app.openscanner.core.designsystem.component.OsFailure
 import app.openscanner.feature.viewer.impl.R as ViewerR
 
@@ -114,9 +114,9 @@ internal fun openInAnotherApp(context: Context, uri: String, chooserTitle: Strin
     // The read grant is also carried on the clip: the system chooser hands the grant on through the clip, so without it the app
     // the person picks may not be able to read the file.
     val view = Intent(Intent.ACTION_VIEW)
-        .setDataAndType(Uri.parse(uri), PDF_MIME)
+        .setDataAndType(uri.toUri(), PDF_MIME)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        .apply { clipData = ClipData.newRawUri(null, Uri.parse(uri)) }
+        .apply { clipData = ClipData.newRawUri(null, uri.toUri()) }
     return try {
         context.startActivity(Intent.createChooser(view, chooserTitle).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true

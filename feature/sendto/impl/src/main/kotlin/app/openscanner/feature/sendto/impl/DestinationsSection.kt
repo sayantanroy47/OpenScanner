@@ -25,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
@@ -178,6 +179,7 @@ class DestinationsSection(
         val state by viewModel.state.collectAsStateWithLifecycle()
         val recent = osViewModel<RecentAppsSettingsViewModel>(key = "recent-apps")
         val context = LocalContext.current
+        val resources = LocalResources.current
         val scope = rememberCoroutineScope()
         val settings = state.settings
         val undoHost = LocalUndoHost.current
@@ -288,7 +290,7 @@ class DestinationsSection(
                                 if (intent == null) {
                                     // The consent the sign-in needs was not saved: the switch stays where it was, and the person is told.
                                     if (viewModel.state.value.consentNotSaved) {
-                                        undoHost?.show(context.getString(R.string.os_feature_sendto_impl_consent_not_saved))
+                                        undoHost?.show(resources.getString(R.string.os_feature_sendto_impl_consent_not_saved))
                                     }
                                     return@launch
                                 }
@@ -296,7 +298,7 @@ class DestinationsSection(
                                 try {
                                     context.startActivity(intent)
                                 } catch (noBrowser: ActivityNotFoundException) {
-                                    undoHost?.show(context.getString(R.string.os_feature_sendto_impl_connect_no_browser))
+                                    undoHost?.show(resources.getString(R.string.os_feature_sendto_impl_connect_no_browser))
                                 }
                             }
                         },

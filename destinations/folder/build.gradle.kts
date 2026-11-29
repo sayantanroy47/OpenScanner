@@ -10,4 +10,6 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:datastore"))
     implementation(project(":core:designsystem"))
+    // The KTX toUri (the form of Uri.parse) builds the folder tree URI.
+    implementation(libs.androidx.core)
 }

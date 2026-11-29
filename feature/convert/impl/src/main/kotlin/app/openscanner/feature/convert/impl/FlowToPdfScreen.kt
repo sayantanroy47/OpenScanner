@@ -39,8 +39,8 @@ import app.openscanner.engine.flow.FlowPaper
 fun FlowToPdfScreen(
     kind: FlowKind,
     onBack: () -> Unit,
-    pickedUri: String? = null,
     modifier: Modifier = Modifier,
+    pickedUri: String? = null,
 ) {
     val viewModel = osViewModel<FlowToPdfViewModel>()
     val state by viewModel.uiState.collectAsStateWithLifecycle()

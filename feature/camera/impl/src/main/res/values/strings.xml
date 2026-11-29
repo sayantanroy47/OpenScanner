@@ -10,7 +10,10 @@
     <string name="os_feature_camera_impl_grid">Grid</string>
     <string name="os_feature_camera_impl_level">Level</string>
     <string name="os_feature_camera_impl_level_subtitle">A dot in the circle under the torch button shows how far the phone leans. Hold the phone flat over the page until the dot turns green.</string>
-    <string name="os_feature_camera_impl_level_tilted">Level, %1$d degrees off</string>
+    <plurals name="os_feature_camera_impl_level_tilted">
+        <item quantity="one">Level, %1$d degree off</item>
+        <item quantity="other">Level, %1$d degrees off</item>
+    </plurals>
     <string name="os_feature_camera_impl_level_hint">Hold the phone flat over the page; the dot turns green when level</string>
     <string name="os_feature_camera_impl_shutter_sound">Shutter sound</string>
     <string name="os_feature_camera_impl_delete_page">Delete page</string>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="os_feature_search_impl_placeholder">Words, numbers or a phrase</string>
     <string name="os_feature_search_impl_cd_clear">Clear</string>
     <string name="os_feature_search_impl_cd_delete">Delete document</string>
@@ -21,7 +21,8 @@
     <!-- The one-tap correction under an empty result (A9-D05): the word the index knows, put in the search box. -->
     <string name="os_feature_search_impl_did_you_mean">Search for %1$s instead</string>
     <!-- The next page of a search that stopped at its limit (A9-D04). -->
-    <string name="os_feature_search_impl_show_more">Show %1$d more</string>
+    <!-- more does not change with the count, so there is no noun to pluralise. -->
+    <string name="os_feature_search_impl_show_more" tools:ignore="PluralsCandidate">Show %1$d more</string>
     <string name="os_feature_search_impl_empty_index">No text yet</string>
     <string name="os_feature_search_impl_empty_index_subtitle">Search covers the text recognised on your pages. Scan a document to get started.</string>
     <plurals name="os_feature_search_impl_result_count">

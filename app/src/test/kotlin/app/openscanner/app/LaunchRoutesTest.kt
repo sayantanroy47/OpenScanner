@@ -3,7 +3,7 @@ package app.openscanner.app
 
 import android.content.ComponentName
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import app.openscanner.core.navigation.CameraRoute
 import app.openscanner.core.navigation.DocumentRoute
 import app.openscanner.core.navigation.ExternalViewerRoute
@@ -64,21 +64,21 @@ class LaunchRoutesTest {
     @Test
     fun a_pdf_sent_by_another_app_opens_in_place_at_its_address() {
         val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(Uri.parse("content://gmail.attachments/44/pdf"), LaunchRoutes.PDF_MIME)
+            .setDataAndType("content://gmail.attachments/44/pdf".toUri(), LaunchRoutes.PDF_MIME)
 
         assertThat(LaunchRoutes.routeFor(intent)).isEqualTo(ExternalViewerRoute("content://gmail.attachments/44/pdf"))
     }
 
     @Test
     fun a_pdf_from_the_files_app_opens_by_its_file_address() {
-        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse("file:///storage/emulated/0/Download/a.pdf"), "application/pdf")
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType("file:///storage/emulated/0/Download/a.pdf".toUri(), "application/pdf")
 
         assertThat(LaunchRoutes.routeFor(intent)).isEqualTo(ExternalViewerRoute("file:///storage/emulated/0/Download/a.pdf"))
     }
 
     @Test
     fun a_view_of_something_that_is_not_a_pdf_opens_nothing() {
-        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse("content://x/photo.jpg"), "image/jpeg")
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType("content://x/photo.jpg".toUri(), "image/jpeg")
 
         assertThat(LaunchRoutes.isPdfView(intent)).isFalse()
         assertThat(LaunchRoutes.routeFor(intent)).isNull()
@@ -95,7 +95,7 @@ class LaunchRoutesTest {
     @Test
     fun a_pdf_named_file_sent_with_a_generic_type_opens_in_place() {
         val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(Uri.parse("content://mail.attachments/44/Invoice.PDF"), "application/octet-stream")
+            .setDataAndType("content://mail.attachments/44/Invoice.PDF".toUri(), "application/octet-stream")
 
         assertThat(LaunchRoutes.isPdfView(intent)).isTrue()
         assertThat(LaunchRoutes.needsContentCheck(intent)).isFalse()
@@ -105,7 +105,7 @@ class LaunchRoutesTest {
     @Test
     fun a_file_with_no_name_to_go_by_is_checked_by_its_first_bytes_before_it_opens() {
         val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(Uri.parse("content://downloads/document/123"), "*/*")
+            .setDataAndType("content://downloads/document/123".toUri(), "*/*")
 
         assertThat(LaunchRoutes.isPdfView(intent)).isFalse()
         assertThat(LaunchRoutes.needsContentCheck(intent)).isTrue()

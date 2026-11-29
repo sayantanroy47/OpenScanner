@@ -42,6 +42,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -144,7 +145,7 @@ fun PageViewerScreen(
     val editUndo = rememberPendingDelete()
     val editedMessage = stringResource(R.string.os_feature_document_impl_viewer_text_changed)
     val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
-    var offeredEdit by rememberSaveable { mutableStateOf(0L) }
+    var offeredEdit by rememberSaveable { mutableLongStateOf(0L) }
     LaunchedEffect(state.undo?.serial) {
         val undo = state.undo ?: return@LaunchedEffect
         if (undo.serial != offeredEdit) {

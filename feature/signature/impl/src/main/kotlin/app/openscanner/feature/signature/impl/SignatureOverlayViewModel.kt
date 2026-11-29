@@ -448,7 +448,6 @@ class SignatureOverlayViewModel(
         if (closing != null) viewModelScope.launch(NonCancellable) { closing.close() }
         pictures.values.forEach { it.recycle() }
         pictures.clear()
-        super.onCleared()
     }
 
     private suspend fun place(action: SignatureOverlayAction.Place) {

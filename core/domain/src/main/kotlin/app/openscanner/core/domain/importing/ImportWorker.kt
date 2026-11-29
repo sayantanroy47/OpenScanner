@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.importing
 
+import android.annotation.SuppressLint
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
@@ -83,7 +84,11 @@ class ImportWorker(
         } catch (cancelled: CancellationException) {
             // Stopped. The system runs the work again, and the job goes on where it stopped from the ledger it left beside the
             // files (R02-011), so the files and the manifest stay. Cancelled by the person, it never runs again: they go now.
-            if (stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP) {
+            // `stopReason` is marked API 31, but WorkManager keeps the reason itself on every version: a cancel passes
+            // STOP_REASON_CANCELLED_BY_APP to the worker on API 26 too (Processor.stopAndCancelWork), so the check holds there.
+            @SuppressLint("NewApi")
+            val reason = stopReason
+            if (reason == WorkInfo.STOP_REASON_CANCELLED_BY_APP) {
                 job.abandon(request)
                 manifestPath?.let { File(it).delete() }
                 ImportStager.discard(request.files)

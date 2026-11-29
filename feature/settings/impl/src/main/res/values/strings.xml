@@ -30,7 +30,6 @@
     <string name="os_feature_settings_impl_haptics_title">Haptics</string>
     <string name="os_feature_settings_impl_haptics_subtitle">A short tap when a page is captured, snapped or dropped</string>
     <string name="os_feature_settings_impl_performance_title">Performance</string>
-    <string name="os_feature_settings_impl_performance_label">This phone</string>
     <string name="os_feature_settings_impl_performance_detected">The app took this phone for: %1$s</string>
     <string name="os_feature_settings_impl_performance_auto">Automatic</string>
     <string name="os_feature_settings_impl_performance_lite">Lite</string>
@@ -103,11 +102,6 @@
     <!-- The privacy section: the ledger and the one consent it needs (NFR-PRIV-001). -->
     <string name="os_feature_settings_impl_privacy_title">Privacy</string>
     <string name="os_feature_settings_impl_privacy_subtitle">What this app can reach, and what it has done</string>
-    <string name="os_feature_settings_impl_privacy_status_no_network">This build cannot reach the network: it holds no internet permission, so no request could leave it even if one were made.</string>
-    <plurals name="os_feature_settings_impl_privacy_status_nothing_sent">
-        <item quantity="one">Nothing has been sent. %1$d request has left this device.</item>
-        <item quantity="other">Nothing has been sent. %1$d requests have left this device.</item>
-    </plurals>
     <plurals name="os_feature_settings_impl_privacy_status_sent">
         <item quantity="one">%1$d request has left this device. Each one is listed below.</item>
         <item quantity="other">%1$d requests have left this device. Each one is listed below.</item>
@@ -138,12 +132,9 @@
         <item quantity="one">The %1$d request it records leaves this phone now. The log is the proof of what the app sent, so this can\'t be undone.</item>
         <item quantity="other">The %1$d requests it records leave this phone now. The log is the proof of what the app sent, so this can\'t be undone.</item>
     </plurals>
-    <string name="os_feature_settings_impl_privacy_pack_removed">Language pack deleted. You can download it again at any time.</string>
     <string name="os_feature_settings_impl_privacy_refresh">Refresh</string>
     <string name="os_feature_settings_impl_privacy_allow_downloads">Allow language pack downloads</string>
     <string name="os_feature_settings_impl_privacy_allow_downloads_subtitle">Language packs and scanning models are the only things this app downloads. Text recognition runs on the device.</string>
-    <string name="os_feature_settings_impl_privacy_packs_title">Language packs</string>
-    <string name="os_feature_settings_impl_privacy_pack_remove">Delete</string>
     <string name="os_feature_settings_impl_naming_title">Naming</string>
     <string name="os_feature_settings_impl_naming_subtitle">Name documents from their date, issuer and title</string>
     <string name="os_feature_settings_impl_naming_enabled">Name documents when saved</string>

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
-import android.net.Uri
+import androidx.core.net.toUri
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,7 +16,7 @@ class AnnotatePicturesTest {
     @Test
     fun a_picture_that_cannot_be_opened_is_refused_as_null_and_nothing_is_thrown() {
         val resolver = RuntimeEnvironment.getApplication().contentResolver
-        val missing = Uri.parse("content://app.openscanner.test.gone/picture.jpg")
+        val missing = "content://app.openscanner.test.gone/picture.jpg".toUri()
         assertThat(decodePicture(resolver, missing)).isNull()
     }
 }

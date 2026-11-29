@@ -2,6 +2,7 @@
 package app.openscanner.feature.viewer.impl
 
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
@@ -587,7 +588,6 @@ class PdfViewerViewModel(
             place?.let { (id, position) -> library.savePosition(id, position) }
             closing?.close()
         }
-        super.onCleared()
     }
 
     private suspend fun open() {
@@ -1883,6 +1883,6 @@ class PdfViewerViewModel(
 private const val TILE_BUDGET_SHARE = 8L
 
 private fun bitmapOf(tile: RenderedTile): Bitmap =
-    Bitmap.createBitmap(tile.width, tile.height, Bitmap.Config.ARGB_8888).also {
+    createBitmap(tile.width, tile.height, Bitmap.Config.ARGB_8888).also {
         it.copyPixelsFromBuffer(ByteBuffer.wrap(tile.rgba))
     }

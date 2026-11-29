@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import app.openscanner.core.designsystem.component.EmptyScene
+import app.openscanner.core.designsystem.component.NamedFieldDecoration
 import app.openscanner.core.designsystem.component.OsDivider
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
@@ -147,7 +148,7 @@ fun ToolsContent(
         )
         ToolsSearchField(
             query = state.query,
-            placeholder = stringResource(R.string.os_feature_tools_impl_search_all, state.everything.size),
+            placeholder = pluralStringResource(R.plurals.os_feature_tools_impl_search_all, state.everything.size, state.everything.size),
             onQuery = { onAction(ToolsAction.Query(it)) },
         )
 
@@ -227,7 +228,11 @@ fun ToolsContent(
                         OsDivider()
                         LinkRow(
                             title = stringResource(R.string.os_feature_tools_impl_all_title),
-                            subtitle = stringResource(R.string.os_feature_tools_impl_all_stop_subtitle, state.everything.size),
+                            subtitle = pluralStringResource(
+                                R.plurals.os_feature_tools_impl_all_stop_subtitle,
+                                state.everything.size,
+                                state.everything.size,
+                            ),
                             icon = OsIcons.Grid,
                             onClick = { onOpenRoute(AllToolsRoute(documentId = null)) },
                         )
@@ -472,7 +477,8 @@ private fun ToolsSearchField(query: String, placeholder: String, onQuery: (Strin
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = OsTheme.colors.ink),
                 cursorBrush = SolidColor(OsTheme.colors.accent),
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
+                decorationBox = { innerTextField -> NamedFieldDecoration(placeholder, innerTextField) },
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         if (query.isNotEmpty()) {

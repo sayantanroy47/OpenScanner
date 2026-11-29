@@ -603,7 +603,11 @@ private fun PendingMark(pending: PendingTextMark, send: (FillSignAction) -> Unit
                     onClick = { send(FillSignAction.CombCount(-1)) },
                 )
                 Text(
-                    text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_comb_cells, pending.combCount),
+                    text = pluralStringResource(
+                        ViewerR.plurals.os_feature_viewer_impl_fill_comb_cells,
+                        pending.combCount,
+                        pending.combCount,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = OsTheme.colors.inkMuted,
                     modifier = Modifier.padding(end = 6.dp),
@@ -632,7 +636,7 @@ private fun PendingMark(pending: PendingTextMark, send: (FillSignAction) -> Unit
 private fun PendingPictures(count: Int, send: (FillSignAction) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_pictures_placed, count),
+            text = pluralStringResource(ViewerR.plurals.os_feature_viewer_impl_fill_pictures_placed, count, count),
             style = MaterialTheme.typography.bodySmall,
             color = OsTheme.colors.inkMuted,
         )
@@ -672,7 +676,11 @@ private fun FillHint(ui: FillSignUi) {
         }
         if (ui.unsupportedFields > 0) {
             Text(
-                text = stringResource(ViewerR.string.os_feature_viewer_impl_fill_unsupported, ui.unsupportedFields),
+                text = pluralStringResource(
+                    ViewerR.plurals.os_feature_viewer_impl_fill_unsupported,
+                    ui.unsupportedFields,
+                    ui.unsupportedFields,
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = OsTheme.colors.inkMuted,
             )

@@ -1462,7 +1462,7 @@ private fun LevelIndicator(enabled: Boolean, modifier: Modifier = Modifier) {
     val reading = if (tilt.isLevel) {
         label
     } else {
-        stringResource(R.string.os_feature_camera_impl_level_tilted, tilt.degrees.roundToInt())
+        pluralStringResource(R.plurals.os_feature_camera_impl_level_tilted, tilt.degrees.roundToInt(), tilt.degrees.roundToInt())
     }
     var taps by remember { mutableIntStateOf(0) }
     var hintShown by remember { mutableStateOf(false) }

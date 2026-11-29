@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.core.graphics.createBitmap
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.PdfReadingTheme
 import app.openscanner.core.model.PdfViewMode
@@ -92,7 +93,7 @@ class PdfViewerScreenshotTest(
         val scale = RenderLevels.scaleOf(level)
         val width = (letter.width * scale).toInt()
         val height = (letter.height * scale).toInt()
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = AndroidCanvas(bitmap)
         canvas.drawColor(AndroidColor.WHITE)
         val ink = Paint().apply { color = AndroidColor.rgb(40, 36, 30) }

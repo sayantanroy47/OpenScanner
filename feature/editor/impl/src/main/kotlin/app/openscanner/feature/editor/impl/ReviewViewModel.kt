@@ -1294,7 +1294,6 @@ class ReviewViewModel(
     override fun onCleared() {
         // Gives back the straightened pages the look changes were using; the render job is cancelled with the scope first.
         straightened.clear()
-        super.onCleared()
     }
 
     fun commitAndExit(onDone: () -> Unit) {

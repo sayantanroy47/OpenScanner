@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Accessibility faults that are known, so they do not fail a screenshot test (ScreenAccessibility, DEFERRALS 1.26-05).
+# One fault per line: <screen> | <check> | <element>, as a failing test prints it. Every line is a fault to fix; the list only
+# keeps the check failing on new ones. Remove a line when its fault is fixed.
+
+# Form fields drawn on a PDF page: their size is the document's, not the app's. A larger touch area around each is the fix.
+pdf_form_designer_page | TouchTargetSizeCheck | View cd="Field signature. Double tap to select it"
+viewer_fill_date_picker_window0 | TouchTargetSizeCheck | View cd="Field, Agree. Double tap to fill it."
+viewer_fill_date_picker_window0 | TouchTargetSizeCheck | View cd="Field, Date of birth. Double tap to fill"
+viewer_fill_date_picker_window0 | TouchTargetSizeCheck | View cd="Field, Email address. Double tap to fill"
+viewer_fill_date_picker_window0 | TouchTargetSizeCheck | View cd="Field, Full name. Double tap to fill it."
+viewer_fill_field | TouchTargetSizeCheck | View cd="Field, Agree. Double tap to fill it."
+viewer_fill_field | TouchTargetSizeCheck | View cd="Field, Full name. Double tap to fill it."
+viewer_fill_loupe | TouchTargetSizeCheck | View cd="Field, Agree. Double tap to fill it."
+viewer_fill_loupe | TouchTargetSizeCheck | View cd="Field, Email address. Double tap to fill"
+viewer_fill_loupe | TouchTargetSizeCheck | View cd="Field, Full name. Double tap to fill it."
+
+# Material's date picker: its day cells are 47 dp in this window, the library's own size.
+viewer_fill_date_mark_picker_window1 | TouchTargetSizeCheck | TextView "Friday, October 30, 2026"
+viewer_fill_date_mark_picker_window1 | TouchTargetSizeCheck | TextView "Wednesday, October 28, 2026"
+viewer_fill_date_picker_window1 | TouchTargetSizeCheck | TextView "Friday, March 30, 1990"
+viewer_fill_date_picker_window1 | TouchTargetSizeCheck | TextView "Wednesday, March 28, 1990"
+
+# Text measured against the page drawn behind it: in this 470 dp test window the workbench's page overflows under the pager and the hint (OsWorkbench has no room left above its sheet). Wider windows are not affected.
+images_to_pdf_failed | TextContrast | TextView "1"
+images_to_pdf_pictures | TextContrast | TextView "1"
+pdf_form_designer_page | TextContrast | TextView "Page 1 of 2"
+pdf_form_designer_page | TextContrast | TextView "Tap a field to edit it. Drag a field to "
+
+# Text measured under a floating button that covers it.
+automations_loading | TextContrast | TextView "When Tasker, MacroDroid or Automate asks"
+
+# A small clickable not yet traced to its component (a short bar under the page on the document and library screens, the find bar's empty result, a chip row).
+custom_fields_mixed | TouchTargetSizeCheck | Button "Clear"
+custom_fields_mixed | TouchTargetSizeCheck | Button "Edit"
+custom_fields_unset | TouchTargetSizeCheck | Button "Edit"
+document_empty | TouchTargetSizeCheck | View
+document_with_pages | TouchTargetSizeCheck | View
+library_document_list_detail_compact | TouchTargetSizeCheck | View
+library_document_list_detail_expanded | TouchTargetSizeCheck | View
+library_document_list_detail_medium | TouchTargetSizeCheck | View
+library_filter_sheet_window1 | TouchTargetSizeCheck | View
+library_folder_picker_window1 | TouchTargetSizeCheck | View
+library_tag_picker_window1 | TouchTargetSizeCheck | View
+proactive_text_actions | TouchTargetSizeCheck | View
+tools_choose_document_window1 | TouchTargetSizeCheck | View
+viewer_search_none | TouchTargetSizeCheck | View
+viewer_workspace_side_by_side | TouchTargetSizeCheck | View
+
+# A clickable whose name TalkBack does not get: a merging node with children loses its own description in Compose (see NamedFieldDecoration). The name has to move onto a child, as done for the colour swatches.
+archival_images_choose | SpeakableTextPresentCheck | View
+archival_images_tiff_source | SpeakableTextPresentCheck | View
+flow_to_pdf_choose | SpeakableTextPresentCheck | View
+images_to_pdf_failed | SpeakableTextPresentCheck | View
+images_to_pdf_pictures | SpeakableTextPresentCheck | View
+pdf_to_images_choose | SpeakableTextPresentCheck | View
+pdf_to_images_source | SpeakableTextPresentCheck | View
+pdf_to_office_choose | SpeakableTextPresentCheck | View
+pdf_to_office_source | SpeakableTextPresentCheck | View
+search_results_compact | SpeakableTextPresentCheck | View
+search_results_expanded | SpeakableTextPresentCheck | View
+search_results_medium | SpeakableTextPresentCheck | View
+viewer_annotate_note_text | SpeakableTextPresentCheck | View
+viewer_fill_date_picker_window0 | SpeakableTextPresentCheck | View
+viewer_fill_field | SpeakableTextPresentCheck | View
+viewer_fill_picture | SpeakableTextPresentCheck | View
+viewer_workspace_side_by_side | SpeakableTextPresentCheck | View

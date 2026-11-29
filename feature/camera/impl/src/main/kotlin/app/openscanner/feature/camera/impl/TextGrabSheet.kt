@@ -142,7 +142,9 @@ private fun LineList(lines: List<String>, actions: TextGrabActions) {
                         role = Role.Checkbox
                         toggleableState = ToggleableState(picked[index])
                     }
-                    // A one-line row is 48 dp tall, the smallest touch target the app allows.
+                    // A one-line row is at least 48 dp tall, the smallest touch target the app allows. Padding alone made it 46
+                    // (the line is 22 dp), which the accessibility checks found.
+                    .heightIn(min = 48.dp)
                     .padding(vertical = 12.dp),
             )
         }

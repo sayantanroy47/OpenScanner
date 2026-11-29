@@ -3,6 +3,7 @@ package app.openscanner.feature.pagetools.impl
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import app.openscanner.core.data.document.DocumentRepository
 import app.openscanner.core.model.DocumentId
 import app.openscanner.engine.pdf.viewer.PdfDocument
@@ -141,7 +142,7 @@ class PdfPageThumbnails(
             val scale = widthPx / size.width
             val heightPx = (size.height * scale).roundToInt().coerceAtLeast(1)
             val tile = document.renderTile(TileRequest(pageIndex, scale, 0, 0, widthPx, heightPx)) ?: return null
-            return Bitmap.createBitmap(tile.width, tile.height, Bitmap.Config.ARGB_8888).apply {
+            return createBitmap(tile.width, tile.height).apply {
                 copyPixelsFromBuffer(ByteBuffer.wrap(tile.rgba))
             }
         } catch (cancelled: CancellationException) {

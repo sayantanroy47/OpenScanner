@@ -211,7 +211,11 @@ private fun WorkbenchContent(
         )
 
         state.doneCount != null -> WorkbenchJob.Done(
-            title = stringResource(R.string.os_feature_pagetools_impl_workbench_images_done, state.doneCount ?: 0),
+            title = pluralStringResource(
+                R.plurals.os_feature_pagetools_impl_workbench_images_done,
+                state.doneCount ?: 0,
+                state.doneCount ?: 0,
+            ),
             whereItWent = if (state.skippedCount > 0) {
                 pluralStringResource(
                     R.plurals.os_feature_pagetools_impl_workbench_zip_done_skipped,
@@ -488,7 +492,7 @@ private fun ColumnScope.OrderOptions(state: PageWorkbenchUiState, onAction: (Pag
         }
     }
     if (state.selected.isNotEmpty()) {
-        PdfIntro(stringResource(R.string.os_feature_pagetools_impl_workbench_selected, state.selected.size))
+        PdfIntro(pluralStringResource(R.plurals.os_feature_pagetools_impl_workbench_selected, state.selected.size, state.selected.size))
     }
     val single = state.selected.singleOrNull()
     // Rotate and Remove act on the whole selection: the first chosen tile names it (A6-014).

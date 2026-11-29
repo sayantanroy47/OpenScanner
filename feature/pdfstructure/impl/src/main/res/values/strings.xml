@@ -47,13 +47,11 @@
     <string name="os_feature_pdfstructure_impl_searchable_nothing">Every page already has text. Nothing needed reading.</string>
     <string name="os_feature_pdfstructure_impl_undo">Undo last change</string>
 
-    <string name="os_feature_pdfstructure_impl_bookmarks_add">Add a bookmark</string>
     <string name="os_feature_pdfstructure_impl_bookmark_title">Bookmark title</string>
     <string name="os_feature_pdfstructure_impl_bookmark_page">Page number</string>
     <string name="os_feature_pdfstructure_impl_bookmark_add_action">Add bookmark</string>
     <string name="os_feature_pdfstructure_impl_bookmark_rename_action">Rename bookmark</string>
     <string name="os_feature_pdfstructure_impl_bookmark_rename_cancel">Cancel rename</string>
-    <string name="os_feature_pdfstructure_impl_bookmarks_list">Bookmarks</string>
     <string name="os_feature_pdfstructure_impl_bookmarks_empty">No bookmarks yet.</string>
     <plurals name="os_feature_pdfstructure_impl_bookmarks_unmapped">
         <item quantity="one">%1$d bookmark leads outside this document and is not kept when saved.</item>
@@ -71,12 +69,10 @@
     <string name="os_feature_pdfstructure_impl_bookmark_delete">Delete</string>
     <string name="os_feature_pdfstructure_impl_page_number">Page %1$d</string>
 
-    <string name="os_feature_pdfstructure_impl_labels_add">Add a range of labels</string>
     <string name="os_feature_pdfstructure_impl_label_start_page">Starts at page</string>
     <string name="os_feature_pdfstructure_impl_label_prefix">Prefix</string>
     <string name="os_feature_pdfstructure_impl_label_first_number">First number</string>
     <string name="os_feature_pdfstructure_impl_label_add_action">Add range</string>
-    <string name="os_feature_pdfstructure_impl_labels_list">Ranges</string>
     <string name="os_feature_pdfstructure_impl_labels_empty">Pages are numbered 1, 2, 3 unless a range says otherwise.</string>
     <string name="os_feature_pdfstructure_impl_label_range">From page %1$d</string>
     <string name="os_feature_pdfstructure_impl_label_remove">Remove</string>

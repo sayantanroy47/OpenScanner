@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import androidx.core.content.edit
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
@@ -128,11 +129,11 @@ class SharedPreferencesTextStore(private val preferences: SharedPreferences) : T
     override fun put(name: String, value: String) {
         // Written through before returning: a service that rotates its refresh token (Box) invalidates the old one as soon as
         // it hands out the new, so a new token still waiting in memory when the process dies would sign the person out.
-        preferences.edit().putString(name, value).commit()
+        preferences.edit(commit = true) { putString(name, value) }
     }
 
     override fun remove(name: String) {
-        preferences.edit().remove(name).apply()
+        preferences.edit { remove(name) }
     }
 }
 

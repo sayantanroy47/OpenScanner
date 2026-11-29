@@ -74,16 +74,18 @@ class TimelineScreenshotTest(
             document("d2", "Bank statement", pages = 4, date = LocalDate.of(2026, 10, 2)),
             document("d3", "Passport", pages = 2, date = LocalDate.of(2026, 8, 21)),
         )
+        val viewModel = TimelineViewModel(flowOf(library), ZoneOffset.UTC)
         screenshot.setContent {
-            TimelineScreen(viewModel = TimelineViewModel(flowOf(library), ZoneOffset.UTC))
+            TimelineScreen(viewModel = viewModel)
         }
         screenshot.capture("timeline_months")
     }
 
     @Test
     fun timelineEmpty() {
+        val viewModel = TimelineViewModel(flowOf(emptyList()), ZoneOffset.UTC)
         screenshot.setContent {
-            TimelineScreen(viewModel = TimelineViewModel(flowOf(emptyList()), ZoneOffset.UTC))
+            TimelineScreen(viewModel = viewModel)
         }
         // The screen's state arrives from a flow. Taken before it has, the baseline was a blank page in some runs.
         screenshot.compose.waitUntil(timeoutMillis = 10_000) {
