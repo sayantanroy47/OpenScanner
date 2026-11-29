@@ -34,7 +34,9 @@ runs:
       shell: bash
       run: |
         sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-        yes | "$sdkmanager" --licenses > /dev/null
+        # `yes` is killed by SIGPIPE once sdkmanager stops reading, and the step's `pipefail` would fail on that; only
+        # sdkmanager's own status counts.
+        { yes 2> /dev/null || true; } | "$sdkmanager" --licenses > /dev/null
         "$sdkmanager" --install "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
         echo "installed: $(ls "$ANDROID_HOME/platforms" | tr '\n' ' ')"
 
