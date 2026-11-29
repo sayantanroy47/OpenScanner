@@ -2,8 +2,8 @@
 package app.openscanner.destinations.folder
 
 import android.content.Context
-import android.net.Uri
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.core.net.toUri
 import app.openscanner.core.datastore.TypedSettingsStore
 import app.openscanner.core.datastore.sendto.SendToSettings
 import app.openscanner.core.designsystem.icon.OsIcons
@@ -32,7 +32,7 @@ class FolderDestination(
 ) : UploadDestination {
     private val uploader = FolderUploader(
         folderUri = { settings.get().defaultFolderUri },
-        storeFor = { uri -> SafFolderStore(context.contentResolver, Uri.parse(uri)) },
+        storeFor = { uri -> SafFolderStore(context.contentResolver, uri.toUri()) },
     )
 
     override val id: String = DestinationIds.FOLDER

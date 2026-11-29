@@ -530,7 +530,11 @@ private fun LanguageChooser(
     var choosing by rememberSaveable { mutableStateOf(false) }
     if (chosen.size >= RecognitionSettings.MAX_LANGUAGES) {
         Text(
-            text = stringResource(R.string.os_feature_document_impl_languages_full, RecognitionSettings.MAX_LANGUAGES),
+            text = pluralStringResource(
+                R.plurals.os_feature_document_impl_languages_full,
+                RecognitionSettings.MAX_LANGUAGES,
+                RecognitionSettings.MAX_LANGUAGES,
+            ),
             color = OsTheme.colors.inkMuted,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(vertical = 6.dp),

@@ -980,12 +980,14 @@ private fun ColourSwatch(color: PdfColor, selected: Boolean, index: Int, onClick
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(TOUCH_TARGET)
-            .semantics { contentDescription = description }
             .clickable(role = Role.Button, onClick = onClick),
     ) {
+        // The name is on the drawn swatch, not the button: the button merges its children, and Compose gives a merging node
+        // with children no description of its own, so TalkBack heard only "Button" (found by the accessibility checks).
         Box(
             modifier = Modifier
                 .size(SWATCH_SIZE)
+                .semantics { contentDescription = description }
                 .background(color.toColor(), CircleShape)
                 .then(if (selected) Modifier.border(2.dp, OsTheme.colors.ink, CircleShape) else Modifier),
         )

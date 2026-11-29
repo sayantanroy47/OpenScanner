@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.imaging.ImageImporter
 import app.openscanner.engine.imaging.ImportedImage
@@ -363,7 +364,7 @@ class ImagesToPdfTest {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
     }
 
-    private fun pixel(bitmap: Bitmap, x: Int, y: Int): Int = bitmap.getPixel(x, y)
+    private fun pixel(bitmap: Bitmap, x: Int, y: Int): Int = bitmap[x, y]
 
     private fun Int.isWhite(): Boolean = Color.red(this) > 235 && Color.green(this) > 235 && Color.blue(this) > 235
 

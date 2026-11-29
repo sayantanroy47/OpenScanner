@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.search
 
+import app.openscanner.core.testing.TimeBudget
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import kotlin.math.abs
@@ -202,7 +203,7 @@ class VectorIndexTest {
         val millis = (1..5).map { measureNanoTime { index.topK(query, 10) } / 1_000_000 }.sorted()
 
         assertThat(index.count).isEqualTo(count)
-        assertThat(millis[2]).isLessThan(100L)
+        assertThat(millis[2]).isLessThan(TimeBudget.millis(100L))
     }
 
     private fun cosine(a: FloatArray, b: FloatArray): Double {

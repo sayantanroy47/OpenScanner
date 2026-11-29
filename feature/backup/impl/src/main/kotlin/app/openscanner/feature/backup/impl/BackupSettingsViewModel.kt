@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.backup.impl
 
+import android.annotation.SuppressLint
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -44,6 +45,8 @@ data class BackupSettingsState(
 @ViewModelKey
 @Inject
 @ContributesIntoMap(AppScope::class, binding<ViewModel>())
+// Its Context is the Application (AppGraph.applicationContext), which outlives every view model: nothing leaks.
+@SuppressLint("StaticFieldLeak")
 class BackupSettingsViewModel(
     private val context: Context,
     private val store: BackupStore,

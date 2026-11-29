@@ -6,6 +6,7 @@ import app.openscanner.core.domain.recipe.RecipeParameterKind
 import app.openscanner.core.domain.recipe.RecipeStepExecutor
 import app.openscanner.core.domain.recipe.StepContext
 import app.openscanner.core.domain.recipe.StepOutcome
+import app.openscanner.core.model.findAllIn
 import app.openscanner.engine.pdf.PdfContentEdit
 import app.openscanner.engine.pdf.PdfContentResult
 import app.openscanner.engine.pdf.PdfEditor
@@ -53,7 +54,7 @@ object PageStamps {
         }
 
         else -> {
-            val unknown = TOKEN.findAll(format).map { it.groupValues[1] }.firstOrNull { it !in TOKENS }
+            val unknown = TOKEN.findAllIn(format).map { it.groupValues[1] }.firstOrNull { it !in TOKENS }
             unknown?.let { "format has an unknown token {$it}" }
         }
     }

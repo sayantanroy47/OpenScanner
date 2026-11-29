@@ -299,7 +299,11 @@ class MigrationImportWorker(
         } catch (cancelled: CancellationException) {
             // The person stopped it: nothing will resume it, so its manifest and extracted files (a ZIP can be gigabytes) go
             // now. A stop by the system (a time limit, a constraint) is resumed by WorkManager, so its files stay.
-            if (stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP) importer.discard(jobId)
+            // `stopReason` is marked API 31, but WorkManager keeps the reason itself on every version: a cancel passes
+            // STOP_REASON_CANCELLED_BY_APP to the worker on API 26 too (Processor.stopAndCancelWork), so the check holds there.
+            @SuppressLint("NewApi")
+            val reason = stopReason
+            if (reason == WorkInfo.STOP_REASON_CANCELLED_BY_APP) importer.discard(jobId)
             throw cancelled
         } catch (failure: Exception) {
             // Whatever the failure, the manifest holds the last batch that was saved, so trying again continues from it.

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Document actions (the tools hub and the document screen list these). -->
     <string name="os_feature_pagetools_impl_action_merge">Merge documents</string>
     <string name="os_feature_pagetools_impl_action_split">Split</string>
@@ -51,7 +51,8 @@
     <string name="os_feature_pagetools_impl_organize_discard_body">The pages go back to the order and turns they had at the last save. This can\'t be undone.</string>
     <string name="os_feature_pagetools_impl_organize_keep_editing">Keep editing</string>
     <string name="os_feature_pagetools_impl_organize_blank">Blank page</string>
-    <string name="os_feature_pagetools_impl_organize_picked">Page %1$d picked up</string>
+    <!-- The number is the page's own number, not a count: "Page 3 picked up". -->
+    <string name="os_feature_pagetools_impl_organize_picked" tools:ignore="PluralsCandidate">Page %1$d picked up</string>
     <string name="os_feature_pagetools_impl_organize_pick_hint">Long-press a page to pick it up, then tap where it should go.</string>
     <string name="os_feature_pagetools_impl_organize_drop_here">Tap where the page should go. Tap it again to put it back.</string>
     <string name="os_feature_pagetools_impl_organize_save">Save changes</string>
@@ -68,7 +69,10 @@
     <string name="os_feature_pagetools_impl_menu_deselect">Deselect</string>
     <string name="os_feature_pagetools_impl_insert_pick">Choose a document. All its pages go in after this page.</string>
     <string name="os_feature_pagetools_impl_insert_cancel">Cancel</string>
-    <string name="os_feature_pagetools_impl_organize_extract">Extract %1$d selected pages as a new document</string>
+    <plurals name="os_feature_pagetools_impl_organize_extract">
+        <item quantity="one">Extract %1$d selected page as a new document</item>
+        <item quantity="other">Extract %1$d selected pages as a new document</item>
+    </plurals>
     <string name="os_feature_pagetools_impl_organize_extracted">Extracted to a new document in your library.</string>
     <string name="os_feature_pagetools_impl_error_locked_insert">That document is locked. Remove its password first, then insert its pages.</string>
 
@@ -83,7 +87,7 @@
     <string name="os_feature_pagetools_impl_merge_output_header">The merged document</string>
     <string name="os_feature_pagetools_impl_merge_output_title">Title</string>
     <string name="os_feature_pagetools_impl_merge_per_file">One bookmark per file</string>
-    <string name="os_feature_pagetools_impl_merge_range">Pages, for example 1-3, 5 (blank for all)</string>
+    <string name="os_feature_pagetools_impl_merge_range">Pages, for example 1–3, 5 (blank for all)</string>
     <string name="os_feature_pagetools_impl_merge_keep_bookmarks">Keep its bookmarks</string>
     <string name="os_feature_pagetools_impl_merge_locked">Password needed before its pages can be counted</string>
     <plurals name="os_feature_pagetools_impl_merge_pages">
@@ -105,7 +109,7 @@
     <string name="os_feature_pagetools_impl_split_mode_every">Every N pages</string>
     <string name="os_feature_pagetools_impl_split_mode_bookmarks">By bookmarks</string>
     <string name="os_feature_pagetools_impl_split_mode_size">By target size</string>
-    <string name="os_feature_pagetools_impl_split_ranges_label">Pages, for example 1-3, 5, 8-10</string>
+    <string name="os_feature_pagetools_impl_split_ranges_label">Pages, for example 1–3, 5, 8–10</string>
     <string name="os_feature_pagetools_impl_split_every_label">Pages in each part</string>
     <string name="os_feature_pagetools_impl_split_size_label">Largest part, in megabytes</string>
     <string name="os_feature_pagetools_impl_split_bookmarks_hint">Each top-level bookmark starts a part, and the pages before the first bookmark form one.</string>
@@ -201,9 +205,13 @@
         <item quantity="other">%1$d pages in the grid</item>
     </plurals>
     <string name="os_feature_pagetools_impl_workbench_undo">Undo</string>
-    <string name="os_feature_pagetools_impl_workbench_range_label">Select pages, such as 1-3, 7, odd, even, last</string>
+    <string name="os_feature_pagetools_impl_workbench_range_label">Select pages, such as 1–3, 7, odd, even, last</string>
     <string name="os_feature_pagetools_impl_workbench_clear">Clear selection</string>
-    <string name="os_feature_pagetools_impl_workbench_selected">%1$d selected</string>
+    <!-- English reads the same for every count; the plural keeps the count right in other languages. -->
+    <plurals name="os_feature_pagetools_impl_workbench_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
     <string name="os_feature_pagetools_impl_workbench_tab_order">Order</string>
     <string name="os_feature_pagetools_impl_workbench_tab_layout">Layout</string>
     <string name="os_feature_pagetools_impl_workbench_reverse">Reverse</string>
@@ -251,7 +259,10 @@
     <string name="os_feature_pagetools_impl_workbench_replace">Replace this document</string>
     <string name="os_feature_pagetools_impl_workbench_replaced_undo">Document replaced. Versions keeps the original.</string>
     <string name="os_feature_pagetools_impl_workbench_run">Make a new document</string>
-    <string name="os_feature_pagetools_impl_workbench_images_done">%1$d images saved</string>
+    <plurals name="os_feature_pagetools_impl_workbench_images_done">
+        <item quantity="one">%1$d image saved</item>
+        <item quantity="other">%1$d images saved</item>
+    </plurals>
     <string name="os_feature_pagetools_impl_error_workbench_text">A stamp uses a character Helvetica cannot draw. Use plain Western characters.</string>
     <string name="os_feature_pagetools_impl_error_workbench_form">A number on this form does not read.</string>
     <string name="os_feature_pagetools_impl_error_workbench_watermark">The watermark\'s opacity, angle or picture width is not a number. Fix it under Advanced, then run again.</string>
@@ -325,11 +336,13 @@
     <string name="os_feature_pagetools_impl_expert_images">Images</string>
     <string name="os_feature_pagetools_impl_expert_none">This document has no images to resize.</string>
     <string name="os_feature_pagetools_impl_expert_row_title">Page %1$d, %2$d × %3$d px</string>
-    <string name="os_feature_pagetools_impl_expert_row_drawn">Drawn at %1$d dpi, stored at %2$s</string>
+    <!-- The number is a resolution in dpi, not a count of anything. -->
+    <string name="os_feature_pagetools_impl_expert_row_drawn" tools:ignore="PluralsCandidate">Drawn at %1$d dpi, stored at %2$s</string>
     <string name="os_feature_pagetools_impl_expert_row_not_drawn">Not drawn on the page, stored at %1$s</string>
     <string name="os_feature_pagetools_impl_expert_row_untouched">Kept as it is</string>
-    <string name="os_feature_pagetools_impl_expert_row_target">Target %1$d dpi, quality %2$d</string>
-    <string name="os_feature_pagetools_impl_expert_dpi_chip">%1$d dpi</string>
+    <!-- The numbers are a resolution in dpi and a quality setting, not counts of anything. -->
+    <string name="os_feature_pagetools_impl_expert_row_target" tools:ignore="PluralsCandidate">Target %1$d dpi, quality %2$d</string>
+    <string name="os_feature_pagetools_impl_expert_dpi_chip" tools:ignore="PluralsCandidate">%1$d dpi</string>
     <string name="os_feature_pagetools_impl_expert_quality_chip">Quality %1$d</string>
     <string name="os_feature_pagetools_impl_expert_keep">Keep as it is</string>
     <string name="os_feature_pagetools_impl_expert_file">File</string>

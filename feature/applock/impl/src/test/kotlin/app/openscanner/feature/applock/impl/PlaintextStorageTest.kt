@@ -2,6 +2,7 @@
 package app.openscanner.feature.applock.impl
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import app.openscanner.core.datastore.SettingsStoreFactory
 import app.openscanner.core.datastore.security.SecuritySettings
@@ -74,7 +75,7 @@ class PlaintextStorageTest {
 
         // 3. A password an older build left in plain shared preferences, moved out by the migration.
         val legacy = context.getSharedPreferences(LEGACY_FILE, Context.MODE_PRIVATE)
-        legacy.edit().putString(LEGACY_KEY, LEGACY_PASSWORD).commit()
+        legacy.edit { putString(LEGACY_KEY, LEGACY_PASSWORD) }
         val source: LegacySecretSource = SharedPreferencesSecretSource(legacy, setOf(LEGACY_KEY))
         assertEquals(1, PlaintextMigration(secrets, listOf(source)).runOnce())
 

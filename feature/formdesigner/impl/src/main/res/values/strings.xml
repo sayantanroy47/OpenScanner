@@ -7,16 +7,16 @@
     <string name="os_feature_formdesigner_impl_tool_subtitle">Add fields to a PDF and exchange its form data</string>
 
     <!-- The screen -->
-    <string name="os_feature_formdesigner_impl_title">Form designer</string>
     <string name="os_feature_formdesigner_impl_page_picture">A picture of page %1$d</string>
     <string name="os_feature_formdesigner_impl_done_where">The changes are saved in this document.</string>
     <string name="os_feature_formdesigner_impl_failed_title">This form cannot be opened</string>
-    <string name="os_feature_formdesigner_impl_unsaved">Changes are not saved yet</string>
     <string name="os_feature_formdesigner_impl_hint_select">Tap a field to edit it. Drag a field to move it.</string>
     <string name="os_feature_formdesigner_impl_hint_draw">Drag on the page to draw a field, or tap to place one at its default size.</string>
     <string name="os_feature_formdesigner_impl_hint_radio">Drag one box for each option, then finish the group.</string>
-    <string name="os_feature_formdesigner_impl_finish_group">Finish group (%1$d options)</string>
-    <string name="os_feature_formdesigner_impl_cd_pending_option">A pending option</string>
+    <plurals name="os_feature_formdesigner_impl_finish_group">
+        <item quantity="one">Finish group (%1$d option)</item>
+        <item quantity="other">Finish group (%1$d options)</item>
+    </plurals>
 
     <!-- The palette -->
     <string name="os_feature_formdesigner_impl_tool_select">Select</string>
@@ -44,10 +44,6 @@
     <string name="os_feature_formdesigner_impl_discard_body">The fields go back to how they were at the last save. This can\'t be undone.</string>
     <string name="os_feature_formdesigner_impl_keep_editing">Keep editing</string>
     <string name="os_feature_formdesigner_impl_action_find">Find fields</string>
-    <string name="os_feature_formdesigner_impl_action_tab_order">Tab order</string>
-    <string name="os_feature_formdesigner_impl_action_calc_order">Calculations</string>
-    <string name="os_feature_formdesigner_impl_action_import">Import data</string>
-    <string name="os_feature_formdesigner_impl_action_import_fdf">Import FDF or XFDF</string>
     <string name="os_feature_formdesigner_impl_export_name">form-data</string>
     <string name="os_feature_formdesigner_impl_action_unlock">Open</string>
 
@@ -76,7 +72,6 @@
     <string name="os_feature_formdesigner_impl_panel_save">Save changes</string>
     <string name="os_feature_formdesigner_impl_panel_delete">Delete</string>
     <string name="os_feature_formdesigner_impl_panel_cancel">Cancel</string>
-    <string name="os_feature_formdesigner_impl_panel_move_hint">The box can be moved by dragging it on the page.</string>
 
     <!-- Why a field cannot be saved yet (FormDesignProblem) -->
     <string name="os_feature_formdesigner_impl_problem_name_empty">Give the field a name.</string>
@@ -109,8 +104,11 @@
     <string name="os_feature_formdesigner_impl_proposals_hint">Keep the ones that are right. Nothing is added until you add them.</string>
     <string name="os_feature_formdesigner_impl_likely">Likely</string>
     <string name="os_feature_formdesigner_impl_possible">Possible</string>
-    <string name="os_feature_formdesigner_impl_add_selected">Add %1$d selected</string>
-    <string name="os_feature_formdesigner_impl_select_proposal">Keep this proposal</string>
+    <!-- English reads the same for every count; the plural keeps the count right in other languages. -->
+    <plurals name="os_feature_formdesigner_impl_add_selected">
+        <item quantity="one">Add %1$d selected</item>
+        <item quantity="other">Add %1$d selected</item>
+    </plurals>
 
     <!-- Notices, after an action -->
     <string name="os_feature_formdesigner_impl_notice_saved">Saved.</string>
@@ -119,7 +117,11 @@
     <string name="os_feature_formdesigner_impl_notice_draft_dropped">Unsaved changes from before were dropped, because the file has changed since.</string>
     <string name="os_feature_formdesigner_impl_notice_deleted">Field deleted.</string>
     <string name="os_feature_formdesigner_impl_notice_added">Added %1$d.</string>
-    <string name="os_feature_formdesigner_impl_notice_added_skipped">Added %1$d. Skipped %2$d that do not fit the form\'s rules.</string>
+    <!-- Follows "Added %1$d." in the same notice. -->
+    <plurals name="os_feature_formdesigner_impl_notice_skipped">
+        <item quantity="one">Skipped %d that does not fit the form\'s rules.</item>
+        <item quantity="other">Skipped %d that do not fit the form\'s rules.</item>
+    </plurals>
     <string name="os_feature_formdesigner_impl_clear_group">Clear the boxes</string>
     <string name="os_feature_formdesigner_impl_action_undo">Undo</string>
     <string name="os_feature_formdesigner_impl_unapplied_title">Change not applied</string>
@@ -133,8 +135,19 @@
     <string name="os_feature_formdesigner_impl_field_move_right">Move right</string>
     <string name="os_feature_formdesigner_impl_field_move_up">Move up</string>
     <string name="os_feature_formdesigner_impl_field_move_down">Move down</string>
-    <string name="os_feature_formdesigner_impl_notice_imported">Filled %1$d values. %2$d names are not in this form.</string>
-    <string name="os_feature_formdesigner_impl_notice_imported_skipped">Filled %1$d values. %2$d names are not in this form. %3$d values this form does not offer were left out.</string>
+    <!-- An import's notice: the first sentence always, then each of the other two when its count is not zero. -->
+    <plurals name="os_feature_formdesigner_impl_notice_imported">
+        <item quantity="one">Filled %d value.</item>
+        <item quantity="other">Filled %d values.</item>
+    </plurals>
+    <plurals name="os_feature_formdesigner_impl_notice_unmatched">
+        <item quantity="one">%d name is not in this form.</item>
+        <item quantity="other">%d names are not in this form.</item>
+    </plurals>
+    <plurals name="os_feature_formdesigner_impl_notice_left_out">
+        <item quantity="one">%d value this form does not offer was left out.</item>
+        <item quantity="other">%d values this form does not offer were left out.</item>
+    </plurals>
     <string name="os_feature_formdesigner_impl_notice_import_invalid">This file is not form data in FDF or XFDF.</string>
     <string name="os_feature_formdesigner_impl_notice_exported">Form data written.</string>
     <string name="os_feature_formdesigner_impl_notice_export_failed">The form data could not be written.</string>

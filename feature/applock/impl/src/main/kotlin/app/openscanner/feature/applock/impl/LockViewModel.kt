@@ -187,6 +187,5 @@ class LockViewModel(
 
     override fun onCleared() {
         countdown.cancel()
-        super.onCleared()
     }
 }

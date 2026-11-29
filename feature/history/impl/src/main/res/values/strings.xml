@@ -22,7 +22,10 @@
 
     <string name="os_feature_history_impl_selected_heading">Selected version</string>
     <string name="os_feature_history_impl_preview_description">First page of the selected version</string>
-    <string name="os_feature_history_impl_preview_pages">This version has %1$d pages.</string>
+    <plurals name="os_feature_history_impl_preview_pages">
+        <item quantity="one">This version has %1$d page.</item>
+        <item quantity="other">This version has %1$d pages.</item>
+    </plurals>
     <string name="os_feature_history_impl_preview_unavailable">No preview for this version.</string>
 
     <string name="os_feature_history_impl_restore">Restore this version</string>
@@ -60,9 +63,15 @@
     <string name="os_feature_history_impl_keep_count">Last %1$d</string>
     <string name="os_feature_history_impl_keep_all">All</string>
     <string name="os_feature_history_impl_keep_save_failed">That choice could not be saved. The previous one is still in place.</string>
-    <string name="os_feature_history_impl_age_title">Older than %1$d days are removed</string>
+    <plurals name="os_feature_history_impl_age_title">
+        <item quantity="one">Older than %1$d day is removed</item>
+        <item quantity="other">Older than %1$d days are removed</item>
+    </plurals>
     <string name="os_feature_history_impl_age_subtitle">The newest version of each document is always kept.</string>
     <!-- Milestone R, R.13: the Library and naming room's status line. -->
-    <string name="os_feature_history_impl_summary_keep_count">Keeping the last %1$d versions</string>
+    <plurals name="os_feature_history_impl_summary_keep_count">
+        <item quantity="one">Keeping the last %1$d version</item>
+        <item quantity="other">Keeping the last %1$d versions</item>
+    </plurals>
     <string name="os_feature_history_impl_summary_keep_all">Keeping every version</string>
 </resources>

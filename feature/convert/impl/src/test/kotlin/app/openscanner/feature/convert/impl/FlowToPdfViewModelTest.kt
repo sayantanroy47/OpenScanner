@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.domain.convert.ComicToPdf
 import app.openscanner.core.domain.convert.ConversionFailure
@@ -154,7 +155,7 @@ class FlowToPdfViewModelTest {
     fun opening_a_kind_shows_that_kind_and_a_different_kind_clears_what_was_chosen() {
         val vm = viewModel(copies = listOf(staged("notes.txt", "Hello.".toByteArray())))
         vm.onAction(FlowToPdfAction.Open(FlowKind.PLAIN_TEXT))
-        vm.onAction(FlowToPdfAction.Picked(Uri.parse("content://t/notes")))
+        vm.onAction(FlowToPdfAction.Picked("content://t/notes".toUri()))
         assertThat(vm.uiState.value.source?.displayName).isEqualTo("notes.txt")
 
         vm.onAction(FlowToPdfAction.Open(FlowKind.MARKDOWN))
@@ -187,7 +188,7 @@ class FlowToPdfViewModelTest {
         val queue = FakeQueue()
         val vm = viewModel(queue = queue, copies = listOf(staged("Long Notes.txt", "Some text.\n\nMore text.".toByteArray())))
         vm.onAction(FlowToPdfAction.Open(FlowKind.PLAIN_TEXT))
-        vm.onAction(FlowToPdfAction.Picked(Uri.parse("content://t/n")))
+        vm.onAction(FlowToPdfAction.Picked("content://t/n".toUri()))
 
         vm.onAction(FlowToPdfAction.Create)
 
@@ -203,7 +204,7 @@ class FlowToPdfViewModelTest {
         val queue = FakeQueue(accept = false)
         val vm = viewModel(queue = queue, copies = listOf(staged("a.md", "# A".toByteArray())))
         vm.onAction(FlowToPdfAction.Open(FlowKind.MARKDOWN))
-        vm.onAction(FlowToPdfAction.Picked(Uri.parse("content://t/a")))
+        vm.onAction(FlowToPdfAction.Picked("content://t/a".toUri()))
 
         vm.onAction(FlowToPdfAction.Create)
 
@@ -259,7 +260,7 @@ class FlowToPdfViewModelTest {
         }
         val vm = viewModel(queue = queue, copies = listOf(StagedFile(archive, "issue-1.cbz")))
         vm.onAction(FlowToPdfAction.Open(FlowKind.COMIC))
-        vm.onAction(FlowToPdfAction.Picked(Uri.parse("content://t/c")))
+        vm.onAction(FlowToPdfAction.Picked("content://t/c".toUri()))
         vm.onAction(FlowToPdfAction.SetComicPageSize(ImagePageSize.A4))
 
         vm.onAction(FlowToPdfAction.Create)

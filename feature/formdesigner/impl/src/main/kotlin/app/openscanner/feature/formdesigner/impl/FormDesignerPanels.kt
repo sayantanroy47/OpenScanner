@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.component.OsIconButton
@@ -301,7 +302,7 @@ private fun ProposalSheet(
         }
         item(key = "actions") {
             OsPrimaryButton(
-                text = stringResource(R.string.os_feature_formdesigner_impl_add_selected, selected),
+                text = pluralStringResource(R.plurals.os_feature_formdesigner_impl_add_selected, selected, selected),
                 onClick = { onAction(FormDesignerAction.AddProposals) },
                 enabled = selected > 0,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),

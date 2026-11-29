@@ -53,9 +53,9 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -512,8 +512,9 @@ private fun ShellDock(
         label = "dockLabels",
     )
     val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
-    val labelsShown = dockLabelsShown(configuration.screenWidthDp.toFloat(), density.fontScale)
+    // The window's width in pixels, converted to dp with the density (Configuration.screenWidthDp is the same width, read from the config).
+    val windowWidthPx = LocalWindowInfo.current.containerSize.width
+    val labelsShown = dockLabelsShown(with(density) { windowWidthPx.toDp() }.value, density.fontScale)
 
     // The dock's real height, measured above the navigation bar (the screens pad for that bar themselves), and reported to the screens
     // through LocalDockClearance. A slimmed bar is 4 dp shorter, and a screen must not re-pad while its list scrolls, so only a bar at

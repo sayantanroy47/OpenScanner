@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.backup.impl
 
+import android.annotation.SuppressLint
 import android.content.ContentResolver
 import android.net.Uri
 import android.os.Bundle
@@ -47,6 +48,8 @@ class SafBackupFolder(
     override fun isWritable(): Boolean =
         resolver.persistedUriPermissions.any { it.uri == treeUri && it.isWritePermission }
 
+    // The stream is handed to the caller, who owns it and closes it (BackupMaker.write does): it is not left open here.
+    @SuppressLint("Recycle")
     override fun create(name: String): Pair<String, OutputStream>? {
         val created = DocumentsContract.createDocument(resolver, root, MIME, name) ?: return null
         val output = resolver.openOutputStream(created) ?: run {

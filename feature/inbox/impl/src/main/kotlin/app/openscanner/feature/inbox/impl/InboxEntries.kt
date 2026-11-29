@@ -4,6 +4,7 @@ package app.openscanner.feature.inbox.impl
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
@@ -127,7 +128,7 @@ class InboxSettingsSection(
     @Composable
     override fun summary(): String? {
         val waiting by pendingCount.collectAsStateWithLifecycle(initialValue = 0)
-        return stringResource(R.string.os_feature_inbox_impl_settings_waiting, waiting)
+        return pluralStringResource(R.plurals.os_feature_inbox_impl_settings_waiting, waiting, waiting)
     }
 
     @Composable
@@ -141,7 +142,7 @@ class InboxSettingsSection(
         ) {
             OsListRow(
                 title = stringResource(R.string.os_feature_inbox_impl_settings_open),
-                subtitle = stringResource(R.string.os_feature_inbox_impl_settings_waiting, waiting),
+                subtitle = pluralStringResource(R.plurals.os_feature_inbox_impl_settings_waiting, waiting, waiting),
                 onClick = onOpen,
                 modifier = Modifier.settingsRowHighlight("suggestions.open", highlightEntryId),
             )

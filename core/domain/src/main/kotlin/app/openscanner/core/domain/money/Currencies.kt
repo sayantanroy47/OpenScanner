@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.money
 
+import app.openscanner.core.model.findAllIn
+
 /**
  * The currencies the money features know: how many minor digits each has, and how the symbols and codes a receipt prints are
  * read (FR-AI-008, FR-AI-012).
@@ -64,7 +66,7 @@ object Currencies {
      * for an ambiguous symbol, null when nothing in the text names a currency.
      */
     fun detect(text: String): Detected? {
-        ISO_CODE.findAll(text).forEach { match ->
+        ISO_CODE.findAllIn(text).forEach { match ->
             val code = match.value
             if (minorDigits.containsKey(code)) return Detected(code, CONFIDENT, code)
         }

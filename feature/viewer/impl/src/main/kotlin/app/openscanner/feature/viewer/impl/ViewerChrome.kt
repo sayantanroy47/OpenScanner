@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -73,6 +74,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation3.runtime.NavKey
+import app.openscanner.core.designsystem.component.NamedFieldDecoration
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
@@ -254,11 +256,11 @@ private fun SearchBar(state: PdfViewerState, onAction: (PdfViewerAction) -> Unit
                         onAction(PdfViewerAction.Search(open = false))
                     },
                 )
-                // The field's name is on the box around it, so TalkBack names it and still reads the words typed in it (A7-018). The
+                // The field's name is on its decoration, so TalkBack names it and still reads the words typed in it (A7-018). The
                 // placeholder is the same name, so it is not read a second time.
                 val findName = stringResource(ViewerR.string.os_feature_viewer_impl_search_hint)
                 Box(
-                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp).semantics { contentDescription = findName },
+                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (search.query.isEmpty()) {
@@ -284,6 +286,7 @@ private fun SearchBar(state: PdfViewerState, onAction: (PdfViewerAction) -> Unit
                                 onAction(PdfViewerAction.SearchStep(1))
                             },
                         ),
+                        decorationBox = { innerTextField -> NamedFieldDecoration(findName, innerTextField) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -336,7 +339,7 @@ private fun resultsText(search: SearchUi): String = when {
     search.running -> stringResource(ViewerR.string.os_feature_viewer_impl_search_running, search.hits.size)
     search.stopped -> stringResource(ViewerR.string.os_feature_viewer_impl_search_stopped)
     search.hits.isEmpty() -> stringResource(ViewerR.string.os_feature_viewer_impl_search_none)
-    search.active < 0 -> stringResource(ViewerR.string.os_feature_viewer_impl_search_found, search.hits.size)
+    search.active < 0 -> pluralStringResource(ViewerR.plurals.os_feature_viewer_impl_search_found, search.hits.size, search.hits.size)
     else -> stringResource(ViewerR.string.os_feature_viewer_impl_search_position, search.active + 1, search.hits.size)
 }
 
@@ -772,6 +775,7 @@ private fun GoToField(missing: Boolean, onAction: (PdfViewerAction) -> Unit) {
     // Kept across a rotation: a page number typed and then turned by the device is not lost (a page label is not a secret).
     var text by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
+    val goToHint = stringResource(ViewerR.string.os_feature_viewer_impl_go_to_hint)
     val submit = {
         focus.clearFocus()
         onAction(PdfViewerAction.GoToText(text))
@@ -787,7 +791,7 @@ private fun GoToField(missing: Boolean, onAction: (PdfViewerAction) -> Unit) {
             ) {
                 if (text.isEmpty()) {
                     Text(
-                        text = stringResource(ViewerR.string.os_feature_viewer_impl_go_to_hint),
+                        text = goToHint,
                         style = BODY_STYLE,
                         color = OsTheme.colors.inkMuted,
                         maxLines = 1,
@@ -801,6 +805,7 @@ private fun GoToField(missing: Boolean, onAction: (PdfViewerAction) -> Unit) {
                     cursorBrush = SolidColor(OsTheme.colors.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { if (text.isNotBlank()) submit() }),
+                    decorationBox = { innerTextField -> NamedFieldDecoration(goToHint, innerTextField) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

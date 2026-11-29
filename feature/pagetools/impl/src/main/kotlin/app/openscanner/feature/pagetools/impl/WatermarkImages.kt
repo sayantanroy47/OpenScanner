@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
+import androidx.core.graphics.createBitmap
 import app.openscanner.core.common.UprightBitmap
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -49,7 +50,7 @@ object WatermarkImages {
         // picture is turned upright from them. A picture that is not a camera photo has no tag and decodes as it is stored.
         val bytes = readBytes(context, uri) ?: return null
         val decoded = UprightBitmap.decode(bytes, MAX_EDGE_PX) ?: return null
-        val flat = Bitmap.createBitmap(decoded.width, decoded.height, Bitmap.Config.ARGB_8888)
+        val flat = createBitmap(decoded.width, decoded.height)
         Canvas(flat).apply {
             drawColor(android.graphics.Color.WHITE)
             drawBitmap(decoded, 0f, 0f, null)

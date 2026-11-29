@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.extract
 
 import app.openscanner.core.domain.proactive.EntityFinder
+import app.openscanner.core.model.findAllIn
 import app.openscanner.engine.ocr.OcrLine
 import app.openscanner.engine.ocr.OcrPageResult
 import kotlinx.serialization.Serializable
@@ -68,7 +69,7 @@ object ContactExtractor {
     fun extract(page: OcrPageResult): ContactDraft = extract(page.lines)
 
     /** The e-mail addresses in plain [text], in the order they appear, each once (the same pattern the card reader uses). */
-    fun emailsOf(text: String): List<String> = EMAIL.findAll(text).map { it.value.trimEnd('.', ',', ';') }.distinct().toList()
+    fun emailsOf(text: String): List<String> = EMAIL.findAllIn(text).map { it.value.trimEnd('.', ',', ';') }.distinct().toList()
 
     /** The phone numbers in plain [text], each with the label printed beside it, once per number (the same rules the card reader uses). */
     fun phonesOf(text: String): List<ContactPhone> = phonesIn(text).distinctBy { digitsOf(it.number) }
@@ -89,9 +90,9 @@ object ContactExtractor {
 
         rows.forEachIndexed { i, row ->
             var rest = row.text
-            val rowEmails = EMAIL.findAll(rest).map { it.value.trimEnd('.', ',', ';') }.toList()
+            val rowEmails = EMAIL.findAllIn(rest).map { it.value.trimEnd('.', ',', ';') }.toList()
             rest = EMAIL.replace(rest, " ")
-            val rowSites = WEBSITE.findAll(rest).map { it.value.trimEnd('.', ',', ';') }.toList()
+            val rowSites = WEBSITE.findAllIn(rest).map { it.value.trimEnd('.', ',', ';') }.toList()
             rest = WEBSITE.replace(rest, " ")
             val rowPhones = phonesIn(rest)
             emails += rowEmails
@@ -142,7 +143,7 @@ object ContactExtractor {
 
     private fun phonesIn(text: String): List<ContactPhone> {
         val result = ArrayList<ContactPhone>()
-        PHONE.findAll(text).forEach { match ->
+        PHONE.findAllIn(text).forEach { match ->
             val shown = text.substring(match.range.first, phoneEnd(text, match)).trim()
             val digits = digitsOf(shown)
             if (digits.length !in MIN_DIGITS..MAX_DIGITS) return@forEach
@@ -162,7 +163,7 @@ object ContactExtractor {
     private fun withoutPhones(text: String): String {
         val out = StringBuilder()
         var at = 0
-        PHONE.findAll(text).forEach { match ->
+        PHONE.findAllIn(text).forEach { match ->
             out.append(text, at, match.range.first).append(' ')
             at = phoneEnd(text, match)
         }

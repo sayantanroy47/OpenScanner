@@ -30,6 +30,8 @@ dependencies {
     implementation(libs.graphics.core)
     // The photo picker's launcher for the annotation image tool (FR-ANN-004).
     implementation(libs.androidx.activity.compose)
+    // The KTX helpers (`String.toUri`, `createBitmap`) the viewer's files and tests use.
+    implementation(libs.androidx.core)
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)

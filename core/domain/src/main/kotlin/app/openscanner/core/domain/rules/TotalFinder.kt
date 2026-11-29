@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.rules
 
+import app.openscanner.core.model.findAllIn
+
 /**
  * Reads a receipt's or invoice's total from its recognised lines, so an amount condition (`AMOUNT > 1000`) has a value to compare
  * (FR-WFL-002, extracted-field conditions).
@@ -68,7 +70,7 @@ object TotalFinder {
         if (!TOTAL_LABEL.containsMatchIn(line)) return null
         if (NOT_THE_TOTAL.containsMatchIn(line)) return null
         val inclusive = INCLUSIVE.containsMatchIn(line)
-        val amounts = AMOUNT_TOKEN.findAll(line).mapNotNull { Amounts.parse(it.value.replace(GROUPING_SPACE, "")) }.toList()
+        val amounts = AMOUNT_TOKEN.findAllIn(line).mapNotNull { Amounts.parse(it.value.replace(GROUPING_SPACE, "")) }.toList()
         // A total written with its tax in is followed by the tax on it ("Gesamt 12,50 EUR inkl. 19% MwSt. 1,99"), so its first amount is
         // the total and the tax after it is not. Any other total line is read at its last amount, the figure written after its items.
         val amount = (if (inclusive) amounts.firstOrNull() else amounts.lastOrNull()) ?: return null

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.pdf.text
 
+import app.openscanner.core.model.findAllIn
 import app.openscanner.engine.pdf.viewer.PdfPageText
 
 /** What a page's own text layer is like, which decides whether OCR has to read the page (FR-OCR-008). */
@@ -89,7 +90,7 @@ object GarbledTextDetector {
         }
         var placeholders = 0
         // The placeholder's characters were counted above as ordinary text; here they are counted as the junk they are.
-        CID_PLACEHOLDER.findAll(text).forEach { match ->
+        CID_PLACEHOLDER.findAllIn(text).forEach { match ->
             placeholders++
             suspicious += match.value.length
         }
@@ -104,7 +105,7 @@ object GarbledTextDetector {
         return report.suspiciousShare >= GARBLED_SHARE ||
             (
                 GarbleSign.CID_CODES in report.signs &&
-                    CID_PLACEHOLDER.findAll(text).count() >= GARBLED_CID_PLACEHOLDERS
+                    CID_PLACEHOLDER.findAllIn(text).count() >= GARBLED_CID_PLACEHOLDERS
             )
     }
 

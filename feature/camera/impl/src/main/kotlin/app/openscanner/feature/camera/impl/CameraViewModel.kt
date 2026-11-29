@@ -2360,7 +2360,9 @@ class CameraViewModel(
         val captured = session.pages.getOrNull(index) ?: return
         val page = repository.page(pageId) ?: return deletePage(pageId)
         val title = repository.document(session.documentId)?.title.orEmpty()
-        val item = trash.addPages(listOf(page)) { String.format(pageTitleTemplate, title, index + 1) }.first()
+        val item = trash.addPages(listOf(page)) {
+            String.format(java.util.Locale.getDefault(), pageTitleTemplate, title, index + 1)
+        }.first()
         forgetLastRequests.incrementAndGet()
         repository.deletePages(listOf(pageId))
         trayTrash[item.id] = captured to index
@@ -2523,7 +2525,7 @@ class CameraViewModel(
         val gone = blank.mapNotNull { repository.page(it) }
         val title = repository.document(session.documentId)?.title.orEmpty()
         val trashed = trash?.takeIf { gone.isNotEmpty() }
-            ?.addPages(gone) { page -> String.format(pageTitleTemplate, title, page.index + 1) }
+            ?.addPages(gone) { page -> String.format(java.util.Locale.getDefault(), pageTitleTemplate, title, page.index + 1) }
             ?: emptyList()
         val deletion = if (gone.isEmpty()) null else actions.deletePages(gone.map { it.id })
         val byId = session.pages.associateBy { it.id }
@@ -2683,7 +2685,9 @@ class CameraViewModel(
         } else {
             val title = repository.document(session.documentId)?.title.orEmpty()
             val pages = added.mapNotNull { repository.page(it.id) }
-            val items = trash.addPages(pages) { page -> String.format(pageTitleTemplate, title, page.index + 1) }
+            val items = trash.addPages(pages) { page ->
+                String.format(java.util.Locale.getDefault(), pageTitleTemplate, title, page.index + 1)
+            }
             repository.deletePages(added.map { it.id })
             items.map { it.id }
         }

@@ -126,13 +126,16 @@ class LibraryAppSearch(
     }
 
     /** Opens the platform's search session, or null when this device has none. Blocks, so it runs on the IO dispatcher. */
-    private fun open(): AppSearchSession? = runCatching {
-        PlatformStorage.createSearchSessionAsync(
-            PlatformStorage.SearchContext.Builder(context, DATABASE).build(),
-        ).get()
-    }.getOrElse {
-        OsLog.w(TAG, "AppSearch is not available on this device")
-        null
+    private fun open(): AppSearchSession? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        return runCatching {
+            PlatformStorage.createSearchSessionAsync(
+                PlatformStorage.SearchContext.Builder(context, DATABASE).build(),
+            ).get()
+        }.getOrElse {
+            OsLog.w(TAG, "AppSearch is not available on this device")
+            null
+        }
     }
 
     /**

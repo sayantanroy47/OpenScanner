@@ -32,12 +32,14 @@ class OcrFixtureTest {
     private fun pipeline(
         longSide: Int = DbDetector.DEFAULT_LONG_SIDE,
         batch: Int = CtcRecogniser.DEFAULT_BATCH,
+        runPixels: Long = Long.MAX_VALUE,
     ): PaddlePipeline {
         val detector = DbDetector(
             runtime,
             { file(PaddleRecognizer.DETECTOR_PATH) },
             PaddleRecognizer.DETECTOR_SPEC,
             longSide = longSide,
+            maxRunPixels = runPixels,
         )
         val recogniser = CtcRecogniser(
             runtime,
@@ -140,7 +142,7 @@ class OcrFixtureTest {
     fun the_lite_tiers_smaller_detector_picture_and_batches_read_the_pages_as_well() {
         // The Lite policy (M1 1.24-01): the detector shown 960 pixels, the page decoded to 2000, two lines to a run.
         val lite = TierPolicy.of(DeviceTier.T0_LITE)
-        val liteReader = pipeline(lite.textDetectionLongSide, lite.recognitionBatchSize)
+        val liteReader = pipeline(lite.textDetectionLongSide, lite.recognitionBatchSize, lite.textDetectionRunPixels)
         val failures = mutableListOf<String>()
         var standard = 0.0
         var smaller = 0.0
@@ -161,6 +163,27 @@ class OcrFixtureTest {
         println("LITE CER mean: standard ${"%.4f".format(standard / count)}, lite ${"%.4f".format(smaller / count)}")
         assertThat(failures).isEmpty()
         assertThat(smaller / pages().size).isAtMost(standard / pages().size + LITE_MEAN_MARGIN)
+    }
+
+    @Test
+    fun a_page_detected_in_bands_reads_as_it_does_whole() {
+        // The Lite tier runs the detector in bands to hold its memory (M1 1.24-02); every page must lose nothing by it.
+        val lite = TierPolicy.of(DeviceTier.T0_LITE)
+        val whole = pipeline(lite.textDetectionLongSide)
+        val banded = pipeline(lite.textDetectionLongSide, runPixels = lite.textDetectionRunPixels)
+        val failures = mutableListOf<String>()
+        pages().forEach { page ->
+            val one = read(page, whole)
+            val bands = read(page, banded)
+            val oneError = cer(page, one)
+            val bandsError = cer(page, bands)
+            val whole = "whole ${"%.4f".format(oneError)} (${one.lines.size} lines)"
+            val inBands = "bands ${"%.4f".format(bandsError)} (${bands.lines.size} lines)"
+            println("BANDS ${page.file}: $whole, $inBands")
+            if (bandsError > oneError + BANDS_MARGIN) failures += "${page.file}: $inBands, $whole"
+            if (bands.lines.size < one.lines.size) failures += "${page.file}: ${bands.lines.size} lines in bands, ${one.lines.size} whole"
+        }
+        assertThat(failures).isEmpty()
     }
 
     @Test
@@ -261,6 +284,9 @@ class OcrFixtureTest {
         const val CLEAN_LIMIT = 0.03
         const val PHOTO_LIMIT = 0.06
         const val SMALL_LIMIT = 0.08
+
+        /** How much worse a page may read in bands than whole: less than one character in a few hundred. */
+        const val BANDS_MARGIN = 0.003
 
         /** How much worse than the standard reading the Lite tier's mean character error rate may be. */
         const val LITE_MEAN_MARGIN = 0.01

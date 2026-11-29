@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,9 +45,9 @@ import app.openscanner.core.ui.rememberWorkbenchSheetState
 @Composable
 fun PdfToImagesScreen(
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
     documentId: String? = null,
     pickedUri: String? = null,
-    modifier: Modifier = Modifier,
 ) {
     val viewModel = osViewModel<PdfToImagesViewModel>()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -79,6 +80,7 @@ fun PdfToImagesContent(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val resolver = context.contentResolver
     val undoHost = LocalUndoHost.current
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -96,7 +98,7 @@ fun PdfToImagesContent(
             val stream = zipDestination.open(uri)
             if (stream == null) {
                 // The provider would not open the file the dialog made: the person is told, rather than the tap doing nothing.
-                undoHost?.show(context.getString(R.string.os_feature_convert_impl_failure_write))
+                undoHost?.show(resources.getString(R.string.os_feature_convert_impl_failure_write))
             } else {
                 savedZipName = SavedFile.of(resolver, uri)?.name
                 onAction(PdfToImagesAction.SaveZip(stream))
@@ -169,8 +171,14 @@ fun PdfToImagesContent(
                 else -> savedZipName ?: stringResource(R.string.os_feature_convert_impl_pdf_done_title)
             },
             doneWhere = when {
-                state.stopped && options.asZip -> stringResource(R.string.os_feature_convert_impl_pdf_stopped_where, state.saved)
+                state.stopped && options.asZip -> pluralStringResource(
+                    R.plurals.os_feature_convert_impl_pdf_stopped_where,
+                    state.saved,
+                    state.saved,
+                )
+
                 state.stopped -> pluralStringResource(R.plurals.os_feature_convert_impl_pdf_stopped_folder, state.saved, state.saved)
+
                 else -> pluralStringResource(R.plurals.os_feature_convert_impl_pdf_saved, state.saved, state.saved)
             },
             fraction = progressFraction(state.progressDone, state.progressTotal),

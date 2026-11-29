@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Automations (Milestone R, R.7, pick A2): the list. -->
     <string name="os_feature_rules_impl_automations_title">Automations</string>
     <string name="os_feature_rules_impl_automations_intro">When something happens, these steps run. Nothing leaves the phone unless a step shares it.</string>
@@ -224,7 +224,9 @@
     </plurals>
     <string name="os_feature_rules_impl_hint_terms">Words or phrases, separated by commas</string>
     <string name="os_feature_rules_impl_look_in">Look in</string>
-    <string name="os_feature_rules_impl_hint_operand">Value to compare with, such as 2026-10-05 or 1000</string>
+    <!-- The hyphens in the date example are its format, which the person types, so they stay hyphens. -->
+    <string name="os_feature_rules_impl_hint_operand"
+        tools:ignore="TypographyDashes">Value to compare with, such as 2026-10-05 or 1000</string>
     <string name="os_feature_rules_impl_hint_pages">Number of pages</string>
     <string name="os_feature_rules_impl_present">Has it</string>
     <string name="os_feature_rules_impl_absent">Does not have it</string>
@@ -370,11 +372,13 @@
     <string name="os_feature_rules_impl_problem_no_steps">Add at least one step.</string>
     <string name="os_feature_rules_impl_problem_too_many">An automation can have up to 20 steps.</string>
     <string name="os_feature_rules_impl_problem_step_trigger">A step does not work with this trigger. A scan is pages, not a PDF, and Protect needs the I tap Run trigger.</string>
-    <string name="os_feature_rules_impl_problem_settings">Step %1$d needs its settings checked.</string>
+    <!-- The number names the step, it is not a count of a noun, and the verb does not change with it. -->
+    <string name="os_feature_rules_impl_problem_settings" tools:ignore="PluralsCandidate">Step %1$d needs its settings checked.</string>
     <string name="os_feature_rules_impl_problem_terms">Type at least one word or phrase.</string>
     <string name="os_feature_rules_impl_problem_regex">The pattern is not valid.</string>
     <string name="os_feature_rules_impl_problem_operand">Type a value to compare with.</string>
-    <string name="os_feature_rules_impl_problem_operand_date">Use a date like 2026-10-05.</string>
+    <!-- The hyphens in the date example are its format, which the person types, so they stay hyphens. -->
+    <string name="os_feature_rules_impl_problem_operand_date" tools:ignore="TypographyDashes">Use a date like 2026-10-05.</string>
     <string name="os_feature_rules_impl_problem_operand_number">Use a number, such as 1000 or 12.50.</string>
     <string name="os_feature_rules_impl_problem_before_after_date">Before and after only compare dates. Use the date field for them.</string>
     <string name="os_feature_rules_impl_problem_tag">Choose a tag.</string>

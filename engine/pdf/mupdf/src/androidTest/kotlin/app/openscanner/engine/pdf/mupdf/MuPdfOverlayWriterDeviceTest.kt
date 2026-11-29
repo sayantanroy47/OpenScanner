@@ -3,6 +3,7 @@ package app.openscanner.engine.pdf.mupdf
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.core.graphics.createBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.openscanner.core.common.DefaultAppDispatchers
@@ -43,7 +44,7 @@ class MuPdfOverlayWriterDeviceTest {
 
     /** A translucent black square as a PNG: the alpha is what must survive the write. */
     private fun translucentPng(): ByteArray {
-        val bitmap = Bitmap.createBitmap(40, 20, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(40, 20, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.argb(128, 0, 0, 0))
         val output = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)

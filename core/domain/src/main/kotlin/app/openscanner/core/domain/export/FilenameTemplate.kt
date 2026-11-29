@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.export
 
 import app.openscanner.core.model.Document
+import app.openscanner.core.model.replaceEach
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -46,7 +47,7 @@ object FilenameTemplate {
         now: java.time.LocalDateTime = java.time.LocalDateTime.now(ZoneId.systemDefault()),
     ): String {
         val base = if (template.isBlank()) DEFAULT else template
-        return TOKEN.replace(base) { match ->
+        return TOKEN.replaceEach(base) { match ->
             val body = match.groupValues[1]
             when {
                 body.equals("title", true) -> {

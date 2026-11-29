@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A release, from a tag (docs/release/publishing-checklist.md, "GitHub Releases").
+#
+# Pushing `vX.Y.Z` runs the whole CI gate on the tag, builds the foss release APKs **unsigned**, and puts them on a **draft**
+# GitHub release with the R8 mapping, the SBOM, the licence list and their SHA-256 sums. The signing key never enters CI (the
+# checklist's rule): the owner signs on their own machine with `tools/release/sign-release.ps1`, which downloads the unsigned
+# APKs, signs and checks them, replaces them on the draft with the signed ones and their sums, and publishes it.
+#
+# Run by hand (Actions > Release > Run workflow) it builds the same files on any branch and keeps them as a workflow artifact,
+# without making a release: a rehearsal.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI on the release commit
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    name: Release files
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+
+      - name: Read the version
+        id: version
+        run: |
+          version=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' build-logic/src/main/kotlin/openscanner.android.application.gradle.kts)
+          test -n "$version" || { echo "::error::no versionName in the application convention plugin"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::the tag $GITHUB_REF_NAME does not match the app's versionName $version"
+            exit 1
+          fi
+
+      - name: Build the foss release and the SBOM
+        run: ./gradlew :app:assembleFossRelease :app:sbom
+
+      - name: Gather the release files
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          out=release-files
+          mkdir -p "$out"
+          for apk in app/build/outputs/apk/foss/release/*.apk; do
+            # CI has no keystore, so AGP names the files `-release-unsigned`; a local build with one drops the suffix.
+            abi=$(basename "$apk" | sed -En 's/^app-foss-(.*)-release(-unsigned)?\.apk$/\1/p')
+            test -n "$abi" || { echo "::error::unexpected APK name $(basename "$apk")"; exit 1; }
+            cp "$apk" "$out/OpenScanner-$VERSION-$abi-unsigned.apk"
+          done
+          test "$(ls "$out"/*.apk | wc -l)" -ge 4 || { echo "::error::expected four APKs (three ABIs and universal)"; exit 1; }
+          gzip -9 -c app/build/outputs/mapping/fossRelease/mapping.txt > "$out/mapping.txt.gz"
+          cp app/build/reports/sbom/openscanner-foss-release.cdx.json "$out/"
+          cp app/src/main/assets/licenses.json "$out/"
+          (cd "$out" && sha256sum * > SHA256SUMS.txt)
+          ls -l "$out"
+
+      - name: Keep the files of a rehearsal
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v5
+        with:
+          name: release-${{ steps.version.outputs.version }}
+          path: release-files/
+          retention-days: 14
+
+      - name: Draft the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          notes="docs/release/v$VERSION.md"
+          if [ -f "$notes" ]; then set -- --notes-file "$notes"; else set -- --notes "OpenScanner $VERSION"; fi
+          gh release create "$GITHUB_REF_NAME" release-files/* --draft --verify-tag --title "OpenScanner $VERSION" "$@"

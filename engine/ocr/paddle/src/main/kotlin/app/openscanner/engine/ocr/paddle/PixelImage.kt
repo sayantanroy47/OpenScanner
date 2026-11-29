@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.ocr.paddle
 
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -26,22 +29,35 @@ internal class PixelImage(val width: Int, val height: Int, val argb: IntArray) {
      * PaddleOCR's own pipeline feeds its models, because it reads pictures with OpenCV - each value `(v / 255 - mean) / std`.
      *
      * Shrinking averages the source pixels each output pixel covers, so a thin stroke does not vanish or alias; enlarging
-     * is bilinear. Returned as one array of `3 * newWidth * newHeight` (channel-first).
+     * is bilinear.
+     *
+     * Only the rows [rowStart] to [rowEnd] (exclusive) of the resized picture are made, so a detector run in bands holds one band at
+     * a time. They are returned channel-first, `3 * newWidth * (rowEnd - rowStart)` values, in a direct buffer in the platform's
+     * byte order, which ONNX Runtime takes as it is rather than copying it into one of its own.
      */
-    fun toPlanes(newWidth: Int, newHeight: Int, mean: FloatArray, std: FloatArray): FloatArray {
-        val out = FloatArray(CHANNELS * newWidth * newHeight)
-        val plane = newWidth * newHeight
+    fun toPlanes(
+        newWidth: Int,
+        newHeight: Int,
+        mean: FloatArray,
+        std: FloatArray,
+        rowStart: Int = 0,
+        rowEnd: Int = newHeight,
+    ): FloatBuffer {
+        require(rowStart in 0 until rowEnd && rowEnd <= newHeight) { "Rows $rowStart to $rowEnd are not in a picture $newHeight high" }
+        val rows = rowEnd - rowStart
+        val plane = newWidth * rows
+        val out = ByteBuffer.allocateDirect(CHANNELS * plane * Float.SIZE_BYTES).order(ByteOrder.nativeOrder()).asFloatBuffer()
         val scaleX = width.toFloat() / newWidth
         val scaleY = height.toFloat() / newHeight
         val colour = FloatArray(CHANNELS)
-        for (oy in 0 until newHeight) {
+        for (oy in rowStart until rowEnd) {
             for (ox in 0 until newWidth) {
                 sample(ox, oy, scaleX, scaleY, colour)
-                val index = oy * newWidth + ox
+                val index = (oy - rowStart) * newWidth + ox
                 // colour holds R, G, B; the model wants B, G, R.
-                out[index] = (colour[2] / MAX - mean[0]) / std[0]
-                out[plane + index] = (colour[1] / MAX - mean[1]) / std[1]
-                out[2 * plane + index] = (colour[0] / MAX - mean[2]) / std[2]
+                out.put(index, (colour[2] / MAX - mean[0]) / std[0])
+                out.put(plane + index, (colour[1] / MAX - mean[1]) / std[1])
+                out.put(2 * plane + index, (colour[0] / MAX - mean[2]) / std[2])
             }
         }
         return out

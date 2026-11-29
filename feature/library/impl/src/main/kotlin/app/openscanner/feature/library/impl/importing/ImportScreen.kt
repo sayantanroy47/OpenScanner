@@ -127,10 +127,10 @@ internal fun ImportContent(
     onPickFiles: () -> Unit,
     onBack: () -> Unit,
     onOpenDocument: (DocumentId) -> Unit,
+    modifier: Modifier = Modifier,
     onPdfMode: (PdfImportMode) -> Unit = {},
     onImportAnyway: () -> Unit = {},
     onSkipDuplicates: () -> Unit = {},
-    modifier: Modifier = Modifier,
     /** The crop check's actions ([ImportAction.CheckQuad] and the rest); only the [ImportPhase.CHECK] phase sends them. */
     onCheckAction: (ImportAction) -> Unit = {},
 ) {

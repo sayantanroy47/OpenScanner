@@ -214,7 +214,6 @@ class ViewerToolsViewModel(
         val closing = document
         document = null
         if (closing != null) viewModelScope.launch(NonCancellable) { closing.close() }
-        super.onCleared()
     }
 
     /**

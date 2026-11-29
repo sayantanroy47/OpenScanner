@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.content.RestrictionsManager
 import android.content.SharedPreferences
 import android.os.Build
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,15 +78,17 @@ class ManagedConfigSource(private val context: Context) {
     private fun keep(config: ManagedConfig) {
         runCatching {
             val prefs = kept ?: return
-            val editor = prefs.edit().clear().putBoolean(KEPT_MARK, true)
-            config.toStored().forEach { (key, value) ->
-                when (value) {
-                    is Boolean -> editor.putBoolean(key, value)
-                    is String -> editor.putString(key, value)
-                    is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+            prefs.edit {
+                clear()
+                putBoolean(KEPT_MARK, true)
+                config.toStored().forEach { (key, value) ->
+                    when (value) {
+                        is Boolean -> putBoolean(key, value)
+                        is String -> putString(key, value)
+                        is Set<*> -> putStringSet(key, value.filterIsInstance<String>().toSet())
+                    }
                 }
             }
-            editor.apply()
         }
     }
 

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
 import app.openscanner.core.model.Document
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.testing.TestDispatchers
@@ -68,7 +69,7 @@ class PngExporterTest {
         assertThat(decoded.width).isEqualTo(40)
         assertThat(decoded.height).isEqualTo(60)
         // JPEG loses a few levels, so the red is near 200, not exact.
-        val red = decoded.getPixel(20, 30) shr 16 and 0xFF
+        val red = decoded[20, 30] shr 16 and 0xFF
         assertThat(red in 190..210).isTrue()
     }
 

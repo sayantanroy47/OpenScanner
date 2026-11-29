@@ -4,6 +4,7 @@ package app.openscanner.core.domain.pii
 import app.openscanner.core.domain.extract.DateParser
 import app.openscanner.core.domain.extract.MrzFinder
 import app.openscanner.core.domain.proactive.EntityFinder
+import app.openscanner.core.model.findAllIn
 import app.openscanner.engine.imaging.RedactRegion
 import app.openscanner.engine.ocr.OcrPageResult
 import app.openscanner.engine.ocr.OcrWord
@@ -254,7 +255,7 @@ object PiiDetector {
             if (streetNear) add(TOWN_POSTCODE)
         }
         return patterns.flatMap { pattern ->
-            pattern.findAll(line.text).map { match ->
+            pattern.findAllIn(line.text).map { match ->
                 val shown = match.value.trimEnd()
                 Span(PiiKind.POSTAL_ADDRESS, match.range.first, match.range.first + shown.length, last4 = "")
             }.toList()
@@ -289,14 +290,14 @@ object PiiDetector {
         return region.takeIf { it.isValid }
     }
 
-    private fun emailSpans(line: LineText): List<Span> = EMAIL.findAll(line.text)
+    private fun emailSpans(line: LineText): List<Span> = EMAIL.findAllIn(line.text)
         .filter { PiiValidators.email(it.value) }
         .map { Span(PiiKind.EMAIL, it.range.first, it.range.last + 1, last4 = "") }
         .toList()
 
     private fun phoneSpans(line: LineText): List<Span> {
         val keyword = PHONE_WORD.containsMatchIn(line.text)
-        return PHONE.findAll(line.text).mapNotNull { match ->
+        return PHONE.findAllIn(line.text).mapNotNull { match ->
             // A number that runs into a street address stops before the house number, which the address masks as its own finding. The
             // match is otherwise kept whole: masking a little more than the number is safe, masking less of it is not.
             val end = EntityFinder.cutBeforeStreet(line.text, match.range.first, match.range.last + 1)
@@ -319,7 +320,7 @@ object PiiDetector {
         return value.startsWith('+') || keywordOnLine || GROUPED_PHONE.matches(value)
     }
 
-    private fun ssnSpans(line: LineText): List<Span> = SSN.findAll(line.text)
+    private fun ssnSpans(line: LineText): List<Span> = SSN.findAllIn(line.text)
         .filter { match ->
             val v = match.value
             PiiValidators.ussSsn(v.substring(0, 3), v.substring(4, 6), v.substring(7, 11))
@@ -327,7 +328,7 @@ object PiiDetector {
         .map { Span(PiiKind.US_SSN, it.range.first, it.range.last + 1, last4 = it.value.takeLast(4)) }
         .toList()
 
-    private fun panSpans(line: LineText): List<Span> = PAN.findAll(line.text)
+    private fun panSpans(line: LineText): List<Span> = PAN.findAllIn(line.text)
         .filter { PiiValidators.indianPan(it.value) }
         .map { Span(PiiKind.INDIAN_PAN, it.range.first, it.range.last + 1, last4 = it.value.takeLast(4)) }
         .toList()
@@ -456,7 +457,7 @@ object PiiDetector {
     private fun birthDateSpans(line: LineText, today: LocalDate, labelNear: Boolean): List<Span> {
         if (!labelNear) return emptyList()
         val spans = ArrayList<Span>()
-        DMY_OR_MDY.findAll(line.text).forEach { m ->
+        DMY_OR_MDY.findAllIn(line.text).forEach { m ->
             val a = m.groupValues[1].toInt()
             val b = m.groupValues[3].toInt()
             val year = m.groupValues[4].toInt()
@@ -466,19 +467,19 @@ object PiiDetector {
                 spans += dateSpan(m)
             }
         }
-        YMD.findAll(line.text).forEach { m ->
+        YMD.findAllIn(line.text).forEach { m ->
             val year = m.groupValues[1].toInt()
             val month = m.groupValues[3].toInt()
             val day = m.groupValues[4].toInt()
             if (PiiValidators.plausibleBirthDate(year, month, day, today)) spans += dateSpan(m)
         }
-        DAY_MONTH_YEAR.findAll(line.text).forEach { m ->
+        DAY_MONTH_YEAR.findAllIn(line.text).forEach { m ->
             val day = m.groupValues[1].toInt()
             val month = monthOf(m.groupValues[2])
             val year = m.groupValues[3].toInt()
             if (month > 0 && PiiValidators.plausibleBirthDate(year, month, day, today)) spans += dateSpan(m)
         }
-        MONTH_DAY_YEAR.findAll(line.text).forEach { m ->
+        MONTH_DAY_YEAR.findAllIn(line.text).forEach { m ->
             val month = monthOf(m.groupValues[1])
             val day = m.groupValues[2].toInt()
             val year = m.groupValues[3].toInt()

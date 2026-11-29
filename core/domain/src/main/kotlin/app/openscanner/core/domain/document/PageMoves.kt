@@ -24,6 +24,7 @@ import app.openscanner.engine.ocr.OcrPageResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 
 /**
  * What a move, a split, a merge or a stitch did, and how to take it back (M1 1.18-02, 1.18-03).
@@ -346,7 +347,9 @@ class PageMoves(
         // purge, and Undo puts them back from there. Without a Trash the rows go and the files stay, and undo puts rows back.
         val title = repository.document(documentId)?.title.orEmpty()
         val gone = ids.mapNotNull { repository.page(it) }
-        val trashed = trash?.addPages(gone) { page -> String.format(pieceTitleTemplate, title, page.index + 1) }?.map { it.id }
+        val trashed = trash?.addPages(gone) { page ->
+            String.format(Locale.getDefault(), pieceTitleTemplate, title, page.index + 1)
+        }?.map { it.id }
         val deleted = repository.deletePages(ids)
         val removed = deleted.getOrNull()
         if (removed == null) {

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
 import app.openscanner.core.domain.export.PageRange
 import app.openscanner.core.testing.TestDispatchers
 import app.openscanner.engine.pdf.DocumentRasterizer
@@ -178,7 +179,7 @@ class PdfToImagesTest {
             for (y in 0 until PIXEL_HEIGHT) {
                 for (x in 0 until PIXEL_WIDTH) {
                     val at = (y * PIXEL_WIDTH + x) * RgbPage.CHANNELS
-                    val pixel = decoded.getPixel(x, y)
+                    val pixel = decoded[x, y]
                     assertThat(Color.red(pixel)).isEqualTo(expected[at].toInt() and 0xFF)
                     assertThat(Color.green(pixel)).isEqualTo(expected[at + 1].toInt() and 0xFF)
                     assertThat(Color.blue(pixel)).isEqualTo(expected[at + 2].toInt() and 0xFF)

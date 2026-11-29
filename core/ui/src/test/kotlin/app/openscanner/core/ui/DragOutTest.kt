@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.ui
 
-import android.net.Uri
 import android.view.View
+import androidx.core.net.toUri
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,7 +15,7 @@ import org.robolectric.annotation.Config
 class DragOutTest {
     @Test
     fun `a dragged document is one URI offered as a PDF`() {
-        val uri = Uri.parse("content://app.test.dragout/doc/d1/token")
+        val uri = "content://app.test.dragout/doc/d1/token".toUri()
 
         val clip = dragOutClip(listOf(uri), DRAG_OUT_DOCUMENT_MIME, "Receipts")
 
@@ -28,9 +28,9 @@ class DragOutTest {
     @Test
     fun `a dragged selection is one clip with a URI for each document, in the order chosen`() {
         val uris = listOf(
-            Uri.parse("content://app.test.dragout/doc/d1/t1"),
-            Uri.parse("content://app.test.dragout/doc/d2/t2"),
-            Uri.parse("content://app.test.dragout/doc/d3/t3"),
+            "content://app.test.dragout/doc/d1/t1".toUri(),
+            "content://app.test.dragout/doc/d2/t2".toUri(),
+            "content://app.test.dragout/doc/d3/t3".toUri(),
         )
 
         val clip = dragOutClip(uris, DRAG_OUT_DOCUMENT_MIME, "3 documents")
@@ -41,7 +41,7 @@ class DragOutTest {
 
     @Test
     fun `a dragged page is offered as the picture it is`() {
-        val clip = dragOutClip(listOf(Uri.parse("content://app.test.dragout/page/d1/p2/t")), DRAG_OUT_PAGE_MIME, "Page 2")
+        val clip = dragOutClip(listOf("content://app.test.dragout/page/d1/p2/t".toUri()), DRAG_OUT_PAGE_MIME, "Page 2")
 
         assertThat(clip.description.getMimeType(0)).isEqualTo("image/jpeg")
     }

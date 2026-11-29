@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -168,7 +169,7 @@ internal fun ProactiveSection(
     val undoLabel = stringResource(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
     val unlinkedMessage = stringResource(R.string.os_feature_document_impl_proactive_notice_unlinked)
     // The Undo of an unlink is offered once per unlink: the serial is kept across a turn of the phone.
-    var offeredUnlink by rememberSaveable { mutableStateOf(0L) }
+    var offeredUnlink by rememberSaveable { mutableLongStateOf(0L) }
     LaunchedEffect(state.unlinked?.serial) {
         val unlink = state.unlinked ?: return@LaunchedEffect
         if (unlink.serial != offeredUnlink) {
@@ -240,10 +241,11 @@ private fun rememberNotificationRequest(): () -> Unit {
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     return {
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !granted) {
-            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        // Before Android 13 notifications need no runtime permission, and the permission's name does not exist there.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+            if (!granted) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 }

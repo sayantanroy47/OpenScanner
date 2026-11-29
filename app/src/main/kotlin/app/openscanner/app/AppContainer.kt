@@ -633,6 +633,7 @@ class AppContainer(
                     installed = ::installedRecognitionModels,
                     maxEdgePx = tierPolicy.recognitionMaxEdgePx,
                     detectorLongSide = tierPolicy.textDetectionLongSide,
+                    detectorRunPixels = tierPolicy.textDetectionRunPixels,
                     recognitionBatch = tierPolicy.recognitionBatchSize,
                 ),
             ),

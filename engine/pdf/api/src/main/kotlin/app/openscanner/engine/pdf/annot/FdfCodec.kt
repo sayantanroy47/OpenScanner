@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.pdf.annot
 
+import app.openscanner.core.model.findAllIn
 import app.openscanner.engine.pdf.viewer.PdfRect
 import java.io.ByteArrayOutputStream
 import java.util.Locale
@@ -292,7 +293,7 @@ private val OBJECT_HEADER = Regex("(?<![0-9])([0-9]+)\\s+([0-9]+)\\s+obj")
  */
 private fun objectHeaders(text: String): Map<Pair<Int, Int>, Int> {
     val out = HashMap<Pair<Int, Int>, Int>()
-    for (match in OBJECT_HEADER.findAll(text)) {
+    for (match in OBJECT_HEADER.findAllIn(text)) {
         val number = match.groupValues[1].toIntOrNull() ?: continue
         val generation = match.groupValues[2].toIntOrNull() ?: continue
         out.putIfAbsent(number to generation, match.range.last + 1)

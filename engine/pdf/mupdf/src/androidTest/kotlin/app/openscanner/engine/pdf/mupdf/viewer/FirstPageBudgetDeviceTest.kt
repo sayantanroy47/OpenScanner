@@ -11,6 +11,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Locale
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -81,7 +82,7 @@ class FirstPageBudgetDeviceTest {
             }
             val xref = out.size()
             val table = StringBuilder("xref\n0 ${objects.size + 1}\n0000000000 65535 f \n")
-            offsets.forEach { table.append(String.format("%010d 00000 n \n", it)) }
+            offsets.forEach { table.append(String.format(Locale.ROOT, "%010d 00000 n \n", it)) }
             table.append("trailer\n<< /Size ${objects.size + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n")
             out.write(table.toString().toByteArray(Charsets.US_ASCII))
             return out.toByteArray()

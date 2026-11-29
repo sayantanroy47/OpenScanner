@@ -62,9 +62,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -72,8 +74,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.createBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.datastore.sendto.RecentShareTarget
+import app.openscanner.core.designsystem.component.NamedFieldDecoration
 import app.openscanner.core.designsystem.component.OsBottomSheet
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
@@ -134,6 +138,7 @@ fun ShareScreen(
     pageId: String? = null,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val shareKey = (listOf(documentId) + moreDocumentIds).joinToString(",") { it.value } + pageId.orEmpty()
     val viewModel = osAssistedViewModel<ShareViewModel>(
         key = "share-$shareKey",
@@ -146,14 +151,14 @@ fun ShareScreen(
     // A saved place's send is queued at once: the sheet closes, and the snackbar offers Undo for as long as no worker has started it.
     val sendToPlace = rememberPlaceSender(documentId) { place, queued ->
         undoHost?.offerUndo(
-            message = context.getString(
+            message = resources.getString(
                 if (queued.waits) R.string.os_feature_sendto_impl_waits_in_sending_for else R.string.os_feature_sendto_impl_queued_for,
                 place.name,
             ),
-            undoLabel = context.getString(R.string.os_feature_sendto_impl_undo),
+            undoLabel = resources.getString(R.string.os_feature_sendto_impl_undo),
             onUndo = {
                 if (!sendTargets.undoQueued(queued.jobId)) {
-                    undoHost?.show(context.getString(R.string.os_feature_sendto_impl_undo_started))
+                    undoHost?.show(resources.getString(R.string.os_feature_sendto_impl_undo_started))
                 }
             },
         )
@@ -989,7 +994,7 @@ private fun OneOffPasswordSection(state: ShareUiState, onAction: (ShareAction) -
     Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val passwordLabel = stringResource(R.string.os_feature_sendto_impl_protect_password)
         val confirmLabel = stringResource(R.string.os_feature_sendto_impl_protect_confirm)
-        SheetLabel(passwordLabel)
+        SheetLabel(passwordLabel, Modifier.clearAndSetSemantics { })
         SharePasswordField(
             value = state.oneOffPassword,
             onValueChange = { onAction(ShareAction.SetOneOffPassword(it)) },
@@ -1002,7 +1007,7 @@ private fun OneOffPasswordSection(state: ShareUiState, onAction: (ShareAction) -
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        SheetLabel(confirmLabel)
+        SheetLabel(confirmLabel, Modifier.clearAndSetSemantics { })
         SharePasswordField(
             value = state.oneOffConfirm,
             onValueChange = { onAction(ShareAction.SetOneOffConfirm(it)) },
@@ -1037,9 +1042,9 @@ private fun SharePasswordField(value: String, onValueChange: (String) -> Unit, l
         cursorBrush = SolidColor(OsTheme.colors.accent),
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        decorationBox = { innerTextField -> NamedFieldDecoration(label, innerTextField) },
         modifier = Modifier
             .fillMaxWidth()
-            .semantics { contentDescription = label }
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(OsTheme.shape.chip))
             .background(OsTheme.colors.field)
@@ -1084,7 +1089,7 @@ private data class RecentApp(val component: ComponentName, val label: String, va
 
 /** An app icon, drawn [px] square: the icon is a bitmap so it can sit in a Compose row. */
 private fun iconOf(drawable: Drawable, px: Int): ImageBitmap {
-    val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(px, px, Bitmap.Config.ARGB_8888)
     drawable.setBounds(0, 0, px, px)
     drawable.draw(Canvas(bitmap))
     return bitmap.asImageBitmap()

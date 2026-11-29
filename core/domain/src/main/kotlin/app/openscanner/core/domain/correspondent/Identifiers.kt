@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.correspondent
 
+import app.openscanner.core.model.findAllIn
 import java.text.Normalizer
 import java.util.Locale
 
@@ -40,7 +41,7 @@ object Iban {
      */
     fun find(text: String): List<FoundIban> {
         val upper = text.uppercase(Locale.ROOT)
-        return CANDIDATE.findAll(upper)
+        return CANDIDATE.findAllIn(upper)
             .mapNotNull { match ->
                 val compact = normalise(match.value)
                 (compact.length downTo MIN_LENGTH).asSequence()
@@ -77,7 +78,7 @@ object TaxIds {
 
     fun find(text: String): List<FoundTaxId> {
         val found = LinkedHashSet<FoundTaxId>()
-        LABELLED.findAll(text).forEach { match ->
+        LABELLED.findAllIn(text).forEach { match ->
             val label = match.value.substringBefore(match.groupValues[1]).lowercase(Locale.ROOT)
             // A tax ID is written in capitals and digits, and may be grouped in spaces. The value stops at the first word with a
             // lower-case letter, which is where the sentence after it starts. Of the groupings that have a published format, the longest wins.

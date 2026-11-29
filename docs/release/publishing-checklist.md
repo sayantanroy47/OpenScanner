@@ -17,11 +17,27 @@
       is `1000000` plus the ABI offset. Tag `v1.0.0`.
 - [x] **Run the gate on the tag:** `./gradlew verifyAll`, then the emulator lane (`tools/emulator/README.md`) and the Lite lane.
       For 1.0.0 every part of the gate was run and passes except Android lint beyond the release build's own fatal checks, and
-      the Lite lane was not run.
+      the Lite lane was not run. Since 2026-11-29 full lint passes (`:app:lintFossDebug` checks every module), every screenshot is
+      also an accessibility check (DEFERRALS 1.26-05), and the Lite lane passes again after a memory fix, its export included (DEFERRALS 1.24-02).
 - [ ] **Read `docs/DEFERRALS.md` section 8 end to end** and decide, row by row, that it is acceptable to ship with it, or fix it.
       The release notes say what v1.0 does not do, in the same words.
 
 ## GitHub Releases (first)
+
+Since 2026-11-29 a release is made from a tag by CI (`.github/workflows/release.yml`), and signed on the owner's machine:
+
+1. Set the version in `build-logic/src/main/kotlin/openscanner.android.application.gradle.kts` (`BASE_VERSION_CODE`, `versionName`;
+   the SBOM reads `versionName`), write `docs/release/vX.Y.Z.md`, commit, and push the tag `vX.Y.Z`.
+2. The Release workflow runs the whole CI gate on the tag, checks the tag matches `versionName`, builds the foss APKs **unsigned**,
+   and drafts the release with them, `mapping.txt.gz`, the SBOM, `licenses.json` and `SHA256SUMS.txt`. Run by hand (Actions >
+   Release > Run workflow) it builds the same files on any branch as a workflow artifact, with no release: a rehearsal.
+3. On the owner's machine: `tools
+elease\sign-release.ps1 -Tag vX.Y.Z` downloads the draft's files, checks them against CI's sums,
+   signs each APK with the key in `keystore.properties`, verifies it and prints the certificate's SHA-256 (it must be the one
+   every earlier release has), and writes the sums again. Nothing on GitHub changes until it is run again with `-Publish`, which
+   puts the signed APKs and sums on the draft, takes the unsigned ones off, and publishes it as the latest release.
+
+The device lanes (the emulator suite and the Lite lane) are not in CI: run them by hand on the tag before step 3.
 
 - [x] Build the signed per-ABI APKs from the tag (`assembleFossRelease`), sign with `apksigner`, publish the four APKs, the
       `mapping.txt` of the build (so a crash report can be read back), the SBOM (`./gradlew sbom`) and the SHA-256 of each file.

@@ -37,12 +37,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import app.openscanner.core.designsystem.component.ChipTone
+import app.openscanner.core.designsystem.component.NamedFieldDecoration
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsPrimaryButton
@@ -200,7 +201,7 @@ internal fun MoreOptions(
             )
         }
 
-        SheetLabel(stringResource(R.string.os_feature_sendto_impl_name_label))
+        SheetLabel(stringResource(R.string.os_feature_sendto_impl_name_label), Modifier.clearAndSetSemantics { })
         // The typed text is the source of truth while the person types. A blank field is a stored null, so keying the text on the
         // stored template would refill the default into the field the moment it was cleared.
         var template by remember(state.defaultTemplate) {
@@ -220,10 +221,10 @@ internal fun MoreOptions(
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = OsTheme.colors.ink),
             cursorBrush = SolidColor(OsTheme.colors.ink),
+            // The name is the line above the field (SheetLabel), read once here as the field's own name.
+            decorationBox = { innerTextField -> NamedFieldDecoration(nameLabel, innerTextField) },
             modifier = Modifier
                 .fillMaxWidth()
-                // The field has no label of its own, so it names itself for TalkBack here.
-                .semantics { contentDescription = nameLabel }
                 .clip(RoundedCornerShape(14.dp))
                 .background(OsTheme.colors.field)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -410,12 +411,12 @@ internal fun piiKindLabel(kind: PiiKind): Int = when (kind) {
 
 /** A group's label inside the sheet: the board's 13px, 600, faint ink, sentence case. */
 @Composable
-internal fun SheetLabel(text: String) {
+internal fun SheetLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         color = OsTheme.colors.inkFaint,
         style = app.openscanner.core.designsystem.theme.AppType.sectionHeader,
-        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
+        modifier = modifier.padding(top = 16.dp, bottom = 8.dp),
     )
 }
 

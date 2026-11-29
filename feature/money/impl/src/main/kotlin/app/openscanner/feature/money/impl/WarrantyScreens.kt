@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -60,7 +61,6 @@ import app.openscanner.core.model.WarrantyId
 import app.openscanner.core.ui.OsWorkbenchListFrame
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.util.Locale
 
 /** The words a warranty problem is shown with. */
 internal fun warrantyProblemRes(problem: WarrantyProblem): Int = when (problem) {
@@ -162,12 +162,13 @@ private fun WarrantyRow(
     onOpen: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val locale = LocalConfiguration.current.locales[0]
     val status = statusText(WarrantyStatuses.of(warranty, today))
     OsListRow(
         title = warranty.product,
         subtitle = stringResource(
             R.string.os_feature_money_impl_warranty_expires,
-            MoneyFormat.dateText(warranty.expiresOn, Locale.getDefault()),
+            MoneyFormat.dateText(warranty.expiresOn, locale),
         ) + " · " + status,
         onClick = onOpen,
         modifier = Modifier.padding(horizontal = OsSpacing.md),
@@ -192,6 +193,7 @@ fun WarrantyEditorScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
     val labels = reportLabels()
     val hostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -276,7 +278,7 @@ fun WarrantyEditorScreen(
                         Text(
                             text = stringResource(
                                 R.string.os_feature_money_impl_warranty_expires,
-                                MoneyFormat.dateText(saved.expiresOn, Locale.getDefault()),
+                                MoneyFormat.dateText(saved.expiresOn, locale),
                             ) +
                                 " · " + statusText(WarrantyStatuses.of(saved, state.today)),
                             style = MaterialTheme.typography.titleSmall,

@@ -2,6 +2,7 @@
 package app.openscanner.feature.applock.impl
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.openscanner.core.datastore.SettingsStoreFactory
@@ -66,7 +67,7 @@ class PlaintextStorageDeviceTest {
         secrets.put("cloud.oauth.token", TOKEN.encodeToByteArray())
 
         val legacy = context.getSharedPreferences(LEGACY_FILE, Context.MODE_PRIVATE)
-        legacy.edit().putString(LEGACY_KEY, LEGACY_PASSWORD).commit()
+        legacy.edit { putString(LEGACY_KEY, LEGACY_PASSWORD) }
         assertEquals(1, PlaintextMigration(secrets, listOf(SharedPreferencesSecretSource(legacy, setOf(LEGACY_KEY)))).runOnce())
 
         // Through the app's own paths, the secrets still open with the Keystore key.

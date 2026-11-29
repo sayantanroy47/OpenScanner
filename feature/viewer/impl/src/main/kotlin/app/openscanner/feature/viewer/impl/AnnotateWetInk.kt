@@ -36,8 +36,13 @@ internal data class WetSegment(
 internal class WetInkLayer {
     private var renderer: CanvasFrontBufferedRenderer<WetSegment>? = null
 
-    /** True when the front buffer is ready to take a stroke. Otherwise the overlay draws the stroke instead. */
-    val active: Boolean get() = renderer?.isValid() == true
+    /**
+     * True when the front buffer is ready to take a stroke. Otherwise the overlay draws the stroke instead.
+     *
+     * Every call on the renderer checks the version again, though [attach] makes one only on Android 10: lint cannot see that a
+     * renderer that is not null was made there.
+     */
+    val active: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && renderer?.isValid() == true
 
     /** Takes the surface for the front buffer. False when the device gives none; the layer then stays inactive. */
     fun attach(surface: SurfaceView): Boolean {
@@ -61,17 +66,17 @@ internal class WetInkLayer {
     /** Adds one piece of the stroke to the front buffer. Nothing happens while the layer is inactive. */
     fun draw(segment: WetSegment) {
         val current = renderer ?: return
-        if (current.isValid()) current.renderFrontBufferedLayer(segment)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && current.isValid()) current.renderFrontBufferedLayer(segment)
     }
 
     /** Removes the wet stroke from the front buffer, once the stroke has been committed or cancelled. */
     fun clear() {
-        renderer?.clear()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) renderer?.clear()
     }
 
     /** Gives the surface back. The layer is inactive afterwards, and can be attached again. */
     fun release() {
-        renderer?.release(true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) renderer?.release(true)
         renderer = null
     }
 

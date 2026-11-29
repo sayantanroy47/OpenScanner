@@ -3,8 +3,8 @@ package app.openscanner.destinations.microsoft
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.core.net.toUri
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.security.EgressHttp
 import app.openscanner.core.security.SecretVault
@@ -57,7 +57,7 @@ class OneDriveDestination internal constructor(
     /** The sign-in page, for the browser. Starting a new sign-in replaces any unfinished one. */
     override fun connectIntent(context: Context): Intent? {
         if (!isOffered()) return null
-        return Intent(Intent.ACTION_VIEW, Uri.parse(account.auth.authorizationUrl()))
+        return Intent(Intent.ACTION_VIEW, account.auth.authorizationUrl().toUri())
             .addCategory(Intent.CATEGORY_BROWSABLE)
     }
 

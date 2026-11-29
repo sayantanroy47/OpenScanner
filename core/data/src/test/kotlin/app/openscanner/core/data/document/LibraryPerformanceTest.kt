@@ -11,6 +11,7 @@ import app.openscanner.core.model.TagId
 import app.openscanner.core.testing.FakeDocumentStore
 import app.openscanner.core.testing.TemporaryFileStoreRule
 import app.openscanner.core.testing.TestDispatchers
+import app.openscanner.core.testing.TimeBudget
 import app.openscanner.core.testing.doc
 import app.openscanner.core.testing.folder
 import app.openscanner.core.testing.seed
@@ -48,7 +49,7 @@ class LibraryPerformanceTest {
     private val topLevelUnpinned = 330
 
     /** The budget for one query, in milliseconds. Generous for a host run of an in-memory table; the device lane holds the tight one. */
-    private val queryBudgetMs = 250L
+    private val queryBudgetMs = TimeBudget.millis(250L)
 
     private suspend fun seedThousand() {
         val folders = (0 until 20).map { folder("f$it", name = "Folder $it") }

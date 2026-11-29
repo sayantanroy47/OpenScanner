@@ -14,8 +14,6 @@
     <string name="os_feature_convert_impl_tool_pdf_to_office_title">PDF to document</string>
     <string name="os_feature_convert_impl_tool_pdf_to_office_subtitle">Word, slides, web page, Markdown, JSON or EPUB, with the layout kept</string>
 
-    <string name="os_feature_convert_impl_cd_back">Back</string>
-
     <!-- Shared failure sentences, one per ConversionFailure. -->
     <string name="os_feature_convert_impl_failure_no_images">Add at least one picture first.</string>
     <string name="os_feature_convert_impl_failure_no_readable">None of these pictures could be read.</string>
@@ -34,7 +32,6 @@
 
     <!-- Images to PDF -->
     <string name="os_feature_convert_impl_images_title">Images to PDF</string>
-    <string name="os_feature_convert_impl_images_subtitle">Pictures become pages, in the order shown</string>
     <string name="os_feature_convert_impl_images_add">Add from photos</string>
     <string name="os_feature_convert_impl_images_add_files">Add from files</string>
     <string name="os_feature_convert_impl_images_empty">No pictures yet. Add some to begin.</string>
@@ -63,16 +60,13 @@
     <string name="os_feature_convert_impl_quality_sharper">Sharpest</string>
     <string name="os_feature_convert_impl_images_create">Make PDF</string>
     <string name="os_feature_convert_impl_images_working">Making your PDF</string>
-    <string name="os_feature_convert_impl_images_queued">Added to your library. It appears there once it is ready.</string>
     <plurals name="os_feature_convert_impl_images_skipped">
         <item quantity="one">%d picture could not be read and was left out.</item>
         <item quantity="other">%d pictures could not be read and were left out.</item>
     </plurals>
-    <string name="os_feature_convert_impl_done">Done</string>
 
     <!-- PDF to pictures -->
     <string name="os_feature_convert_impl_pdf_title">PDF to pictures</string>
-    <string name="os_feature_convert_impl_source_pdf">The PDF</string>
     <string name="os_feature_convert_impl_pdf_subtitle">Each page becomes one picture</string>
     <string name="os_feature_convert_impl_pdf_choose">Choose a PDF</string>
     <string name="os_feature_convert_impl_pdf_change">Choose another PDF</string>
@@ -88,13 +82,12 @@
     <string name="os_feature_convert_impl_pdf_dpi_value">%d DPI</string>
     <string name="os_feature_convert_impl_pdf_section_quality">Quality</string>
     <string name="os_feature_convert_impl_pdf_pages_label">Pages</string>
-    <string name="os_feature_convert_impl_pdf_pages_hint">All, or a range such as 2-5</string>
-    <string name="os_feature_convert_impl_pdf_pages_error">Enter All or a range of pages in this PDF, such as 2-5.</string>
+    <string name="os_feature_convert_impl_pdf_pages_hint">All, or a range such as 2–5</string>
+    <string name="os_feature_convert_impl_pdf_pages_error">Enter All or a range of pages in this PDF, such as 2–5.</string>
     <string name="os_feature_convert_impl_pdf_section_output">Output</string>
     <string name="os_feature_convert_impl_pdf_output_per_page">One file per page</string>
     <string name="os_feature_convert_impl_pdf_output_zip">One ZIP</string>
     <string name="os_feature_convert_impl_pdf_save">Save pictures</string>
-    <string name="os_feature_convert_impl_pdf_saving">Saving page %1$d of %2$d</string>
     <plurals name="os_feature_convert_impl_pdf_saved">
         <item quantity="one">Saved %d picture.</item>
         <item quantity="other">Saved %d pictures.</item>
@@ -112,7 +105,6 @@
     <string name="os_feature_convert_impl_office_format_xlsx">Spreadsheet (XLSX)</string>
     <string name="os_feature_convert_impl_office_format_txt">Plain text (TXT)</string>
     <string name="os_feature_convert_impl_office_note_markdown">A ZIP with the note and its pictures. Unzip it into your vault.</string>
-    <string name="os_feature_convert_impl_office_note_text">Only the text layer of the PDF is read. Pages that are only pictures have no text, so make them searchable first.</string>
     <string name="os_feature_convert_impl_office_save">Save document</string>
     <string name="os_feature_convert_impl_office_saving">Making the document</string>
     <string name="os_feature_convert_impl_office_saved_in">Saved in %1$s.</string>
@@ -207,7 +199,10 @@
     <string name="os_feature_convert_impl_file_open_office_note">Opens the file in an app you choose, such as Word, Excel or PowerPoint.</string>
     <string name="os_feature_convert_impl_images_undo_remove">Put the picture back</string>
     <string name="os_feature_convert_impl_pdf_stopped_title">Stopped</string>
-    <string name="os_feature_convert_impl_pdf_stopped_where">The ZIP has the first %1$d pictures. The rest were not saved.</string>
+    <plurals name="os_feature_convert_impl_pdf_stopped_where">
+        <item quantity="one">The ZIP has the first %1$d picture. The rest were not saved.</item>
+        <item quantity="other">The ZIP has the first %1$d pictures. The rest were not saved.</item>
+    </plurals>
     <plurals name="os_feature_convert_impl_pdf_stopped_folder">
         <item quantity="one">The first %d picture was saved to the folder. The rest were not saved.</item>
         <item quantity="other">The first %d pictures were saved to the folder. The rest were not saved.</item>

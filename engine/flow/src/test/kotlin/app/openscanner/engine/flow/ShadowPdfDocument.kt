@@ -4,6 +4,7 @@ package app.openscanner.engine.flow
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.pdf.PdfDocument
+import androidx.core.graphics.createBitmap
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import java.io.OutputStream
@@ -51,6 +52,6 @@ class ShadowPdfDocument {
     private fun newPage(pageInfo: PdfDocument.PageInfo): PdfDocument.Page {
         val constructor = PdfDocument.Page::class.java.getDeclaredConstructor(Canvas::class.java, PdfDocument.PageInfo::class.java)
         constructor.isAccessible = true
-        return constructor.newInstance(Canvas(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)), pageInfo)
+        return constructor.newInstance(Canvas(createBitmap(1, 1, Bitmap.Config.ARGB_8888)), pageInfo)
     }
 }

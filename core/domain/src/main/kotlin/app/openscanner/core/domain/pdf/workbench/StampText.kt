@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.pdf.workbench
 
+import app.openscanner.core.model.findAllIn
+import app.openscanner.core.model.replaceEach
+
 /**
  * The text of a header, footer or stamp (FR-PDF-006). A template holds tokens in braces: `{page}` (the page's number in the result),
  * `{pages}` (how many pages the result has), `{date}`, `{title}` and `{bates}` / `{exhibit}` where those stamps are on. For example
@@ -17,14 +20,14 @@ object StampTokens {
 
     /** [template] with each known token replaced by its value in [values]; a known token with no value is left as written. */
     fun expand(template: String, values: Map<String, String>): String =
-        token.replace(template) { match ->
+        token.replaceEach(template) { match ->
             val name = match.groupValues[1]
             if (name in KNOWN) values[name] ?: match.value else match.value
         }
 
     /** The tokens of [template] that are not known, in the order they first appear, each once. */
     fun unknownTokens(template: String): List<String> =
-        token.findAll(template).map { it.groupValues[1] }.filterNot { it in KNOWN }.distinct().toList()
+        token.findAllIn(template).map { it.groupValues[1] }.filterNot { it in KNOWN }.distinct().toList()
 }
 
 /**

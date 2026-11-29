@@ -31,10 +31,13 @@ dependencies {
     testImplementation(libs.datastore)
     // The settings file is written as JSON by the tests' DataStore, the same serialisation the app uses.
     testImplementation(libs.kotlinx.serialization.json)
+    // `SharedPreferences.edit { }` in the plain-text storage test seeds a legacy preference file.
+    testImplementation(libs.androidx.core)
 
     // The device lane: `PlaintextStorageDeviceTest` runs on the owner's phone and is not run in the host build.
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.core)
 
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)

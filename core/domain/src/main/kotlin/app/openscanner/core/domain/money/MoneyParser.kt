@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.money
 
+import app.openscanner.core.model.findAllIn
+import app.openscanner.core.model.replaceEach
+
 /**
  * Reads money amounts as receipts and invoices print them (FR-AI-008).
  *
@@ -27,7 +30,7 @@ object MoneyParser {
     /** Every amount in [line], in order, that is not part of a date, a percentage, a code or a word. */
     fun find(line: String, digits: Int): List<Found> {
         val out = ArrayList<Found>()
-        AMOUNT.findAll(line).forEach { match ->
+        AMOUNT.findAllIn(line).forEach { match ->
             val literal = match.value
             if (match.range.last + 1 < line.length && line[match.range.last + 1] == '%') return@forEach
             val decoded = decode(match, digits) ?: return@forEach
@@ -100,7 +103,7 @@ object MoneyParser {
      * known ISO code. Any other three-letter word stays, so "Tax 12,50" is not read as the amount 12,50.
      */
     private fun stripCurrency(text: String): String =
-        CURRENCY_CODE.replace(text.replace(CURRENCY_SYMBOL, "")) { match ->
+        CURRENCY_CODE.replaceEach(text.replace(CURRENCY_SYMBOL, "")) { match ->
             if (Currencies.isKnown(match.value)) "" else match.value
         }
 

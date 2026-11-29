@@ -5,7 +5,6 @@
 <resources>
     <string name="os_feature_viewer_impl_pro_open_tools">Reading mode and more tools</string>
     <string name="os_feature_viewer_impl_pro_close_tools">Close tools</string>
-    <string name="os_feature_viewer_impl_pro_tools_title">Tools</string>
     <string name="os_feature_viewer_impl_pro_tool_reflow">Reading mode</string>
     <string name="os_feature_viewer_impl_pro_tool_tables">Tables</string>
     <string name="os_feature_viewer_impl_pro_tool_layers">Layers</string>
@@ -16,10 +15,6 @@
 
     <string name="os_feature_viewer_impl_pro_reflow_loading">Reading the pages…</string>
     <string name="os_feature_viewer_impl_pro_reflow_empty">This document has no text to read in reading mode.</string>
-    <string name="os_feature_viewer_impl_pro_reflow_size">Text size</string>
-    <string name="os_feature_viewer_impl_pro_reflow_spacing">Line spacing</string>
-    <string name="os_feature_viewer_impl_pro_reflow_headings">Outline</string>
-    <string name="os_feature_viewer_impl_pro_reflow_description">Reading mode text, with the word being read aloud highlighted.</string>
     <string name="os_feature_viewer_impl_pro_reflow_larger">Larger text</string>
     <string name="os_feature_viewer_impl_pro_reflow_smaller">Smaller text</string>
     <string name="os_feature_viewer_impl_pro_reflow_more_space">More space</string>
@@ -30,18 +25,24 @@
     <string name="os_feature_viewer_impl_pro_read_pause">Pause</string>
     <string name="os_feature_viewer_impl_pro_read_resume">Resume</string>
     <string name="os_feature_viewer_impl_pro_read_stop">Stop</string>
-    <string name="os_feature_viewer_impl_pro_read_speed">Speed</string>
     <string name="os_feature_viewer_impl_pro_read_speed_value">%1$s×</string>
-    <string name="os_feature_viewer_impl_pro_read_voice">Voice</string>
     <string name="os_feature_viewer_impl_pro_read_default_voice">Default voice</string>
     <string name="os_feature_viewer_impl_pro_read_unavailable">Read aloud is not available: the device\'s speech engine did not start.</string>
-    <string name="os_feature_viewer_impl_pro_read_starting">Starting the speech engine…</string>
 
     <string name="os_feature_viewer_impl_pro_tables_hint">Press and hold on a table, then drag a rectangle over it. A plain drag still scrolls the pages. Its rows and columns are read from the text on the page.</string>
     <string name="os_feature_viewer_impl_pro_tables_reading">Reading the table…</string>
     <string name="os_feature_viewer_impl_pro_tables_empty">No text was found in the selection.</string>
     <string name="os_feature_viewer_impl_pro_tables_failed">The table could not be read from this selection. The document is as it was.</string>
-    <string name="os_feature_viewer_impl_pro_tables_size">%1$d rows, %2$d columns</string>
+    <!-- The table's size: the rows, then the columns, each counted on its own. -->
+    <string name="os_feature_viewer_impl_pro_tables_size">%1$s, %2$s</string>
+    <plurals name="os_feature_viewer_impl_pro_tables_rows">
+        <item quantity="one">%d row</item>
+        <item quantity="other">%d rows</item>
+    </plurals>
+    <plurals name="os_feature_viewer_impl_pro_tables_columns">
+        <item quantity="one">%d column</item>
+        <item quantity="other">%d columns</item>
+    </plurals>
     <string name="os_feature_viewer_impl_pro_tables_csv">Save as CSV</string>
     <string name="os_feature_viewer_impl_pro_tables_xlsx">Save as XLSX</string>
     <string name="os_feature_viewer_impl_pro_tables_clear">Clear selection</string>
@@ -54,7 +55,6 @@
     <string name="os_feature_viewer_impl_pro_attachments_save">Save</string>
     <string name="os_feature_viewer_impl_pro_attachments_unknown_size">Size not stated</string>
     <string name="os_feature_viewer_impl_pro_attachments_executable">Program or script: do not open it unless you trust it.</string>
-    <string name="os_feature_viewer_impl_pro_attachments_saved">Saved %1$s.</string>
     <string name="os_feature_viewer_impl_pro_attachments_failed">The attachment could not be read.</string>
     <string name="os_feature_viewer_impl_pro_attachments_editing">Saving the change…</string>
     <string name="os_feature_viewer_impl_pro_attachments_failed_edit">The change could not be saved. The document is as it was.</string>
@@ -62,7 +62,10 @@
     <string name="os_feature_viewer_impl_pro_attachments_add">Add a file</string>
     <string name="os_feature_viewer_impl_pro_attachments_remove">Remove</string>
     <string name="os_feature_viewer_impl_pro_inspector_per_page">Per page</string>
-    <string name="os_feature_viewer_impl_pro_inspector_page_row">Page %1$d: %2$d images</string>
+    <plurals name="os_feature_viewer_impl_pro_inspector_page_row">
+        <item quantity="one">Page %1$d: %2$d image</item>
+        <item quantity="other">Page %1$d: %2$d images</item>
+    </plurals>
     <string name="os_feature_viewer_impl_pro_inspector_page_fonts">Fonts: %1$s</string>
     <string name="os_feature_viewer_impl_pro_trim_switch">Trim margins</string>
 
@@ -96,7 +99,6 @@
     <string name="os_feature_viewer_impl_pro_inspector_permission_annotate">Annotate</string>
     <string name="os_feature_viewer_impl_pro_inspector_permission_forms">Fill forms</string>
     <string name="os_feature_viewer_impl_pro_inspector_permission_assemble">Assemble</string>
-    <string name="os_feature_viewer_impl_pro_inspector_saved">The inspector report was saved.</string>
 
     <string name="os_feature_viewer_impl_pro_search_hint">Regular expression</string>
     <string name="os_feature_viewer_impl_pro_search_case">Match case</string>
@@ -109,7 +111,6 @@
     <string name="os_feature_viewer_impl_pro_search_hit">Page %1$d</string>
 
     <string name="os_feature_viewer_impl_pro_trim_hint">Shows each page cropped to its content. The file itself is not changed.</string>
-    <string name="os_feature_viewer_impl_pro_trim_blank">This page is blank, so it is shown whole.</string>
 
     <string name="os_feature_viewer_impl_pro_banner_title">This file contains active content</string>
     <string name="os_feature_viewer_impl_pro_banner_body">Found: %1$s. The app runs none of it.</string>
@@ -122,8 +123,6 @@
     <string name="os_feature_viewer_impl_pro_banner_actions">additional actions</string>
     <string name="os_feature_viewer_impl_pro_banner_safe_on">Safe mode is on</string>
     <string name="os_feature_viewer_impl_pro_banner_safe_off">Turn on safe mode</string>
-    <string name="os_feature_viewer_impl_pro_safe_mode">Safe mode</string>
-    <string name="os_feature_viewer_impl_pro_safe_mode_hint">Links in the pages are not followed while it is on.</string>
 
     <string name="os_feature_viewer_impl_pro_layers_visible">Shown</string>
     <string name="os_feature_viewer_impl_pro_layers_hidden">Hidden</string>
@@ -132,5 +131,4 @@
     <string name="os_feature_viewer_impl_pro_workspace_single">One document</string>
     <string name="os_feature_viewer_impl_pro_workspace_close_tab">Close tab</string>
     <string name="os_feature_viewer_impl_pro_workspace_tabs">Open documents</string>
-    <string name="os_feature_viewer_impl_pro_workspace_pane">Document %1$d of %2$d</string>
 </resources>

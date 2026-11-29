@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="os_feature_document_impl_rename_title">Rename</string>
     <string name="os_feature_document_impl_rename_hint">Document name</string>
     <!-- Move to folder, from the overflow (Milestone R, R.fix1): the Library's own folder move, with Undo. -->
@@ -18,11 +18,6 @@
         <item quantity="one">%1$d document</item>
         <item quantity="other">%1$d documents</item>
     </plurals>
-    <string name="os_feature_document_impl_details_title">Details</string>
-    <string name="os_feature_document_impl_details_pages">Pages</string>
-    <string name="os_feature_document_impl_details_size">Size</string>
-    <string name="os_feature_document_impl_details_source">Source</string>
-    <string name="os_feature_document_impl_details_type">Type</string>
     <!-- The labels the details rows and the judgements show, in place of raw ids and scores (SourceMode, DocumentType). -->
     <string name="os_feature_document_impl_type_unknown">Unsorted</string>
     <string name="os_feature_document_impl_type_document">Document</string>
@@ -75,7 +70,10 @@
     <string name="os_feature_document_impl_language_unsupported">Not supported in this build</string>
     <string name="os_feature_document_impl_language_remove">Remove</string>
     <string name="os_feature_document_impl_languages_add">Add a language</string>
-    <string name="os_feature_document_impl_languages_full">Up to %1$d languages can be read at once. Remove one to add another.</string>
+    <plurals name="os_feature_document_impl_languages_full">
+        <item quantity="one">Up to %1$d language can be read at once. Remove one to add another.</item>
+        <item quantity="other">Up to %1$d languages can be read at once. Remove one to add another.</item>
+    </plurals>
     <string name="os_feature_document_impl_languages_none_left">Every language the packs read is already chosen.</string>
     <string name="os_feature_document_impl_script_latin">Latin</string>
     <string name="os_feature_document_impl_script_cyrillic">Cyrillic</string>
@@ -94,8 +92,6 @@
     <string name="os_feature_document_impl_meta_saved">saved %1$s</string>
     <string name="os_feature_document_impl_action_share">Share</string>
     <string name="os_feature_document_impl_action_edit">Edit</string>
-    <string name="os_feature_document_impl_cd_tools">Tools for this document</string>
-    <string name="os_feature_document_impl_action_copy_text">Copy text</string>
     <string name="os_feature_document_impl_copy_no_text">This page has no recognised text yet.</string>
     <string name="os_feature_document_impl_copy_done">Text copied.</string>
     <string name="os_feature_document_impl_viewer_title">Page %1$d of %2$d</string>
@@ -187,7 +183,6 @@
     <string name="os_feature_document_impl_stitch_pages">Stitch</string>
     <string name="os_feature_document_impl_stitching">Stitching…</string>
     <string name="os_feature_document_impl_splitting">Splitting…</string>
-    <string name="os_feature_document_impl_merge_into">Merge into another document</string>
     <string name="os_feature_document_impl_move_title">Move to</string>
     <string name="os_feature_document_impl_merge_title">Merge into</string>
     <string name="os_feature_document_impl_move_new_document">New document</string>
@@ -286,10 +281,8 @@
     <string name="os_feature_document_impl_notice_glare_fused">Shots combined: %1$d%% of the glare is gone</string>
     <string name="os_feature_document_impl_glare_no_match">These shots do not look like one picture, so nothing was combined. Take each from the same spot, tilting the print a little between shots.</string>
     <string name="os_feature_document_impl_glare_failed">The shots could not be combined.</string>
-    <string name="os_feature_document_impl_details">Details</string>
     <string name="os_feature_document_impl_cd_back">Back</string>
     <string name="os_feature_document_impl_searchable">Searchable text</string>
-    <string name="os_feature_document_impl_add">Add</string>
     <string name="os_feature_document_impl_text_on_page">Text on page %1$d</string>
     <string name="os_feature_document_impl_copy_all">Copy all</string>
     <string name="os_feature_document_impl_text_reading">Reading the text…</string>
@@ -420,10 +413,13 @@
     <string name="os_feature_document_impl_proactive_action_map">Show on map</string>
     <string name="os_feature_document_impl_proactive_action_copy">Copy</string>
     <string name="os_feature_document_impl_proactive_pages_title">Check the pages</string>
-    <string name="os_feature_document_impl_proactive_page_missing">Page %1$d of %2$d seems to be missing.</string>
-    <string name="os_feature_document_impl_proactive_page_missing_unknown">Page %1$d seems to be missing.</string>
+    <!-- The %1$d here is a page number, not a count of pages, so no plural applies. -->
+    <string name="os_feature_document_impl_proactive_page_missing" tools:ignore="PluralsCandidate">Page %1$d of %2$d seems to be missing.</string>
+    <!-- The %1$d here is a page number, not a count of pages, so no plural applies. -->
+    <string name="os_feature_document_impl_proactive_page_missing_unknown" tools:ignore="PluralsCandidate">Page %1$d seems to be missing.</string>
     <string name="os_feature_document_impl_proactive_page_repeated">Page %1$d is in the document more than once.</string>
-    <string name="os_feature_document_impl_proactive_page_blank">Page %1$d looks blank.</string>
+    <!-- The %1$d here is a page number, not a count of pages, so no plural applies. -->
+    <string name="os_feature_document_impl_proactive_page_blank" tools:ignore="PluralsCandidate">Page %1$d looks blank.</string>
     <string name="os_feature_document_impl_proactive_duplicates_title">Possible duplicate</string>
     <string name="os_feature_document_impl_proactive_duplicate_subtitle">This may be a copy of the same document.</string>
     <string name="os_feature_document_impl_proactive_related_title">See also</string>

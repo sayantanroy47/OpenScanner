@@ -3,8 +3,8 @@ package app.openscanner.destinations.obsidian
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.core.net.toUri
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.security.SecretVault
 import app.openscanner.feature.sendto.api.DestinationConnection
@@ -28,7 +28,7 @@ internal object ObsidianVaultNames {
 internal fun releaseFolderGrant(context: Context, uri: String) {
     runCatching {
         context.contentResolver.releasePersistableUriPermission(
-            Uri.parse(uri),
+            uri.toUri(),
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
         )
     }
@@ -55,7 +55,7 @@ class ObsidianDestination internal constructor(
         vault = vault,
         documents = documents,
         releaseGrant = { uri -> releaseFolderGrant(context, uri) },
-        storeFor = { uri -> SafObsidianStore(context.contentResolver, Uri.parse(uri)) },
+        storeFor = { uri -> SafObsidianStore(context.contentResolver, uri.toUri()) },
     )
 
     override val id: String = DestinationIds.OBSIDIAN

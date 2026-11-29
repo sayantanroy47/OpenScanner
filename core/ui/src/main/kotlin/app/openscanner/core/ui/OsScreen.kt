@@ -108,8 +108,8 @@ internal fun PushedHeader(
     subtitle: String?,
     subtitleStyle: TextStyle,
     trailing: (@Composable () -> Unit)?,
-    trailingRow: (@Composable RowScope.() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    trailingRow: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(
         modifier

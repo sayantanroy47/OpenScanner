@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.core.graphics.createBitmap
 import app.openscanner.core.designsystem.theme.OsTheme
 import app.openscanner.core.model.PdfViewMode
 import app.openscanner.core.testing.OsScreenshotRule
@@ -81,7 +82,7 @@ class PdfViewerFillSignScreenshotTest(
         val scale = RenderLevels.scaleOf(level)
         val width = (letter.width * scale).toInt()
         val height = (letter.height * scale).toInt()
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = AndroidCanvas(bitmap)
         canvas.drawColor(AndroidColor.WHITE)
         val ink = Paint().apply { color = AndroidColor.rgb(40, 36, 30) }
@@ -204,7 +205,7 @@ class PdfViewerFillSignScreenshotTest(
 
     /** The region a loupe shows: a few lines of dark text on white paper, drawn at the loupe's magnification. */
     private fun loupeImage(): Bitmap {
-        val bitmap = Bitmap.createBitmap(LOUPE_PIXELS, LOUPE_PIXELS, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(LOUPE_PIXELS, LOUPE_PIXELS, Bitmap.Config.ARGB_8888)
         val canvas = AndroidCanvas(bitmap)
         canvas.drawColor(AndroidColor.WHITE)
         val ink = Paint().apply { color = AndroidColor.rgb(40, 36, 30) }

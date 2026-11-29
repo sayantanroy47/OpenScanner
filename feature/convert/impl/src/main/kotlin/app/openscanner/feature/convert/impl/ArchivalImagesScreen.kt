@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,8 +44,8 @@ import app.openscanner.core.ui.rememberWorkbenchSheetState
 @Composable
 fun ArchivalImagesScreen(
     onBack: () -> Unit,
-    pickedUri: String? = null,
     modifier: Modifier = Modifier,
+    pickedUri: String? = null,
 ) {
     val viewModel = osViewModel<ArchivalImagesViewModel>()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -68,6 +69,7 @@ fun ArchivalImagesContent(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val resolver = context.contentResolver
     val undoHost = LocalUndoHost.current
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -86,7 +88,7 @@ fun ArchivalImagesContent(
             val stream = tiffDestination.open(uri)
             if (stream == null) {
                 // The provider would not open the file the dialog made: the person is told, rather than the tap doing nothing.
-                undoHost?.show(context.getString(R.string.os_feature_convert_impl_failure_write))
+                undoHost?.show(resources.getString(R.string.os_feature_convert_impl_failure_write))
             } else {
                 savedTiffName = SavedFile.of(resolver, uri)?.name
                 onAction(ArchivalImagesAction.SaveTiff(stream))

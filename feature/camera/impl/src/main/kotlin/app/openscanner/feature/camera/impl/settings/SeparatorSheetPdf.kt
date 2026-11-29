@@ -11,6 +11,7 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import androidx.core.content.FileProvider
+import androidx.core.graphics.createBitmap
 import app.openscanner.core.domain.stack.SeparatorSheet
 import app.openscanner.feature.camera.impl.R
 import java.io.File
@@ -62,7 +63,7 @@ internal object SeparatorSheetPdf {
     private fun draw(canvas: Canvas, context: Context): Bitmap {
         val gray = SeparatorSheet.render(RASTER_WIDTH, RASTER_HEIGHT)
         // Filled a row at a time: a whole-page IntArray beside the bitmap was nine megabytes more for nothing.
-        val raster = Bitmap.createBitmap(RASTER_WIDTH, RASTER_HEIGHT, Bitmap.Config.ARGB_8888)
+        val raster = createBitmap(RASTER_WIDTH, RASTER_HEIGHT, Bitmap.Config.ARGB_8888)
         val row = IntArray(RASTER_WIDTH)
         for (y in 0 until RASTER_HEIGHT) {
             val offset = y * RASTER_WIDTH

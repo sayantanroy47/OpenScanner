@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.convert
 
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import app.openscanner.engine.pdf.RgbPage
 import app.openscanner.engine.pdf.RgbPageRenderer
 import java.io.ByteArrayOutputStream
@@ -17,7 +18,7 @@ internal fun RgbPage.pngBytes(): ByteArray = encodedBytes(Bitmap.CompressFormat.
  * a JPEG that was drawn and decoded first, so the page loses one generation of compression rather than two. [quality] is ignored by PNG.
  */
 internal fun RgbPage.encodedBytes(format: Bitmap.CompressFormat, quality: Int): ByteArray {
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
     try {
         // A row at a time: each row is converted into one reusable buffer and written into the bitmap, so no second full-size
         // array of colours is held beside the bitmap, which is what a page of 6000 pixels a side would otherwise double.

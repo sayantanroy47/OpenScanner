@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.transfer.impl
 
+import android.annotation.SuppressLint
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -90,6 +91,8 @@ sealed interface TransferAction {
 @ViewModelKey
 @Inject
 @ContributesIntoMap(AppScope::class, binding<ViewModel>())
+// Its Context is the Application (AppGraph.applicationContext), which outlives every view model: nothing leaks.
+@SuppressLint("StaticFieldLeak")
 class TransferViewModel(
     private val context: Context,
     repository: DocumentRepository,
@@ -279,7 +282,6 @@ class TransferViewModel(
         controller.stop()
         work.stopSession = null
         work.publish(failure ?: TransferPhase.Idle)
-        super.onCleared()
     }
 
     private companion object {

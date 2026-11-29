@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.proactive
 
+import app.openscanner.core.model.findAllIn
 import java.util.Locale
 
 /**
@@ -15,7 +16,7 @@ object TextSimilarity {
 
     /** The words of [text], lower case, as a set. */
     fun tokens(text: String): Set<String> =
-        WORD.findAll(text.lowercase(Locale.ROOT)).mapTo(HashSet()) { it.value }
+        WORD.findAllIn(text.lowercase(Locale.ROOT)).mapTo(HashSet()) { it.value }
 
     /** The share of words two sets have in common, from 0 to 1. Empty texts are not alike to anything. */
     fun jaccard(a: Set<String>, b: Set<String>): Float {
@@ -30,7 +31,7 @@ object TextSimilarity {
      * English, German, French or Spanish filler. Ties go to the alphabetically first, so the same text always gives the same words.
      */
     fun distinctive(text: String, count: Int): List<String> {
-        val frequency = WORD.findAll(text.lowercase(Locale.ROOT))
+        val frequency = WORD.findAllIn(text.lowercase(Locale.ROOT))
             .map { it.value }
             .filter { it.length >= MIN_DISTINCTIVE_LENGTH && it.all { c -> c.isLetter() } && it !in FILLER }
             .groupingBy { it }

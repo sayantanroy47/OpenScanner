@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.data.pdf
 
+import android.annotation.SuppressLint
 import app.openscanner.core.database.ExternalPdfDao
 import app.openscanner.core.database.ExternalPdfEntity
 import app.openscanner.core.testing.TestDispatchers
@@ -46,6 +47,8 @@ class ExternalPdfRepositoryTest {
         assertThat(repository.find("content://mail/attachment/1")).isEqualTo(opened)
     }
 
+    // The /sdcard/ path is a made-up address for the name rule; nothing reads the storage it names.
+    @SuppressLint("SdCardPath")
     @Test
     fun a_blank_name_is_kept_as_the_address() = runTest {
         val opened = repository.opened("file:///sdcard/Download/x.pdf", "   ", readPersisted = false)

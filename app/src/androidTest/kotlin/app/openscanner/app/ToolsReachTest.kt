@@ -3,7 +3,6 @@ package app.openscanner.app
 
 import android.content.Context
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -54,7 +53,6 @@ class ToolsReachTest {
     @Test
     fun imagesToPdfIsTwoTapsFromHome() {
         val toolsAction = context.getString(LibraryR.string.os_feature_library_impl_tools_action)
-        val searchHint = context.getString(ToolsR.string.os_feature_tools_impl_search_placeholder)
         val imagesTool = context.getString(ConvertR.string.os_feature_convert_impl_tool_images_to_pdf_title)
         val addPictures = context.getString(ConvertR.string.os_feature_convert_impl_images_add)
 
@@ -62,7 +60,8 @@ class ToolsReachTest {
             // Home is the library: its Tools action is the first tap.
             compose.waitUntilAtLeastOneExists(hasText(toolsAction), TIMEOUT)
             compose.onNodeWithText(toolsAction).performClick()
-            compose.waitUntilAtLeastOneExists(hasContentDescription(searchHint), TIMEOUT)
+            // The Tools hub is open once its tools are listed.
+            compose.waitUntilAtLeastOneExists(hasText(imagesTool), TIMEOUT)
 
             // The tool itself is the second tap.
             compose.onNodeWithText(imagesTool).performClick()
@@ -74,14 +73,13 @@ class ToolsReachTest {
     @Test
     fun documentScanIsTwoTapsFromHome() {
         val toolsAction = context.getString(LibraryR.string.os_feature_library_impl_tools_action)
-        val searchHint = context.getString(ToolsR.string.os_feature_tools_impl_search_placeholder)
         val scanTool = context.getString(ToolsR.string.os_feature_tools_impl_tool_scan_document_title)
         val capture = context.getString(app.openscanner.feature.camera.impl.R.string.os_feature_camera_impl_capture)
 
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.waitUntilAtLeastOneExists(hasText(toolsAction), TIMEOUT)
             compose.onNodeWithText(toolsAction).performClick()
-            compose.waitUntilAtLeastOneExists(hasContentDescription(searchHint), TIMEOUT)
+            compose.waitUntilAtLeastOneExists(hasText(scanTool), TIMEOUT)
 
             compose.onNodeWithText(scanTool).performClick()
             compose.waitUntilAtLeastOneExists(hasContentDescription(capture), TIMEOUT)

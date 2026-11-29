@@ -2,6 +2,7 @@
 package app.openscanner.feature.signature.impl
 
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.engine.pdf.viewer.PdfEngine
 import app.openscanner.engine.pdf.viewer.PdfSource
@@ -56,7 +57,7 @@ class AndroidPdfCoverRenderer(
             val tile = document.renderTile(
                 TileRequest(page = 0, scale = scale, left = 0, top = 0, width = width, height = height),
             ) ?: return@withContext null
-            val bitmap = Bitmap.createBitmap(tile.width, tile.height, Bitmap.Config.ARGB_8888)
+            val bitmap = createBitmap(tile.width, tile.height, Bitmap.Config.ARGB_8888)
             try {
                 bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(tile.rgba))
                 val output = ByteArrayOutputStream()

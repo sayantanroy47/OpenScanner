@@ -73,9 +73,9 @@ internal object TransferLifecycle {
 @Composable
 fun TransferScreen(
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
     /** A document the screen opens with chosen, from its Do more sheet ("Send to a computer"); chosen once. */
     documentId: String? = null,
-    modifier: Modifier = Modifier,
 ) {
     val viewModel = osViewModel<TransferViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()

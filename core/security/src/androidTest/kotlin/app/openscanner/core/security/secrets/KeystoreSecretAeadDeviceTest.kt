@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.security.secrets
 
+import androidx.core.content.edit
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
@@ -30,12 +31,12 @@ class KeystoreSecretAeadDeviceTest {
 
     @Before
     fun clean() {
-        context.getSharedPreferences(KeystoreSecretAead.KEYSET_PREFS, android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences(KeystoreSecretAead.KEYSET_PREFS, android.content.Context.MODE_PRIVATE).edit(commit = true) { clear() }
     }
 
     @After
     fun tidy() {
-        context.getSharedPreferences(KeystoreSecretAead.KEYSET_PREFS, android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences(KeystoreSecretAead.KEYSET_PREFS, android.content.Context.MODE_PRIVATE).edit(commit = true) { clear() }
     }
 
     @Test
@@ -59,7 +60,7 @@ class KeystoreSecretAeadDeviceTest {
         file.delete()
         val store = SecretStore(KeystoreSecretAead.create(context), file)
         store.put("k", plaintext)
-        context.getSharedPreferences(KeystoreSecretAead.KEYSET_PREFS, android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences(KeystoreSecretAead.KEYSET_PREFS, android.content.Context.MODE_PRIVATE).edit(commit = true) { clear() }
         assertThrows(SecretTamperedException::class.java) {
             runBlocking { SecretStore(KeystoreSecretAead.create(context), file).get("k") }
         }

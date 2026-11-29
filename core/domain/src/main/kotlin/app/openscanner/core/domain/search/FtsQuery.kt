@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.search
 
+import app.openscanner.core.model.findAllIn
+
 /**
  * A user's query turned into an FTS MATCH expression (FR-SRCH-001).
  *
@@ -78,7 +80,7 @@ object FtsQuery {
      * user typing "total:" means the word "total", not a column filter, and "£1,234.56" is one value
      * rather than three.
      */
-    fun termsOf(input: String): List<String> = TOKEN.findAll(input.trim())
+    fun termsOf(input: String): List<String> = TOKEN.findAllIn(input.trim())
         .mapNotNull { match ->
             val phrase = match.groups[1]
             if (phrase != null) phraseTerm(phrase.value) else wordTerm(match.value)

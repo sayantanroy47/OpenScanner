@@ -13,6 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Locale
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -229,7 +230,7 @@ class PdfToolsDeviceTest {
             val xref = out.size()
             write("xref\n0 $size\n0000000000 65535 f \n")
             for (num in 1 until size) {
-                write(String.format("%010d 00000 n \n", offsets[num] ?: 0))
+                write(String.format(Locale.ROOT, "%010d 00000 n \n", offsets[num] ?: 0))
             }
             write("trailer\n<< /Size $size /Root $root 0 R >>\nstartxref\n$xref\n%%EOF\n")
             return out.toByteArray()

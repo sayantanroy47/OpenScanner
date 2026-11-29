@@ -79,6 +79,19 @@ class LiteTierDeviceTest {
         }
     }
 
+    /**
+     * Waits until every page of [id] has text, or [READ_TIMEOUT_MILLIS] has passed. A document can be idle between its pages being
+     * kept and their being read, so the document's state alone does not say that the batch has been read.
+     */
+    private suspend fun awaitRead(id: DocumentId) {
+        val deadline = System.nanoTime() + READ_TIMEOUT_MILLIS * 1_000_000L
+        while (System.nanoTime() < deadline) {
+            val pages = container.documentRepository.pages(id)
+            if (pages.isNotEmpty() && pages.all { container.ocrJob.textOf(it).isNotBlank() }) return
+            delay(1_000)
+        }
+    }
+
     private fun areasNow(): Map<String, Long> {
         val info = Debug.MemoryInfo()
         Debug.getMemoryInfo(info)
@@ -142,7 +155,7 @@ class LiteTierDeviceTest {
     private fun dumpWhoIsWorking(info: Debug.MemoryInfo) {
         println("LITE spike pss=${info.totalPss / 1024} native=${info.nativePss / 1024}")
         Thread.getAllStackTraces().forEach { (thread, frames) ->
-            val top = frames.take(14).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}" }
+            val top = frames.take(24).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}" }
             if (frames.any { it.className.startsWith("app.openscanner") || it.className.contains("onnx") }) {
                 println("LITE   ${thread.name}: $top")
             }
@@ -160,8 +173,10 @@ class LiteTierDeviceTest {
             // A line every ten seconds, so the shape of the curve - a plateau or a climb - can be read afterwards.
             if (ticks++ % TIMELINE_EVERY == 0) {
                 val mb = { kb: Int -> kb / 1024 }
+                // The native heap's live allocations beside its PSS: a gap between them is memory the allocator holds after it was freed.
                 println(
-                    "LITE timeline pss=${mb(info.totalPss)} native=${mb(info.nativePss)} java=${mb(info.dalvikPss)}",
+                    "LITE timeline pss=${mb(info.totalPss)} native=${mb(info.nativePss)} java=${mb(info.dalvikPss)} " +
+                        "nativeLive=${Debug.getNativeHeapAllocatedSize() / MB}",
                 )
             }
             try {
@@ -197,6 +212,7 @@ class LiteTierDeviceTest {
         val started = System.nanoTime()
         val id = container.importJob.run(ImportRequest(files)).documents.single()
         awaitIdle(id)
+        awaitRead(id)
         val seconds = (System.nanoTime() - started) / 1_000_000_000
         sampler.interrupt()
         repeat(3) {
@@ -204,10 +220,10 @@ class LiteTierDeviceTest {
             delay(300)
         }
         val after = pssMb()
-        println("LITE after ${areasNow()}")
+        println("LITE after ${areasNow()} nativeLive=${Debug.getNativeHeapAllocatedSize() / MB}")
         val trend = peak.everySecond.toList()
         val pages = container.documentRepository.pages(id)
-        val withText = pages.count { container.ocrJob.textOf(it) != null }
+        val withText = pages.count { container.ocrJob.textOf(it).isNotBlank() }
         println(
             "LITE processed pages=${pages.size} withText=$withText seconds=$seconds " +
                 "before=$before MB after=$after MB peak=$peak",
@@ -224,8 +240,16 @@ class LiteTierDeviceTest {
         val late = trend.takeLast(third).average()
         assertTrue("memory climbed over the batch: first third $early MB, last third $late MB", late < early + CLIMB_MB)
 
+        // An optional pause first (`-e settleSeconds N`), so the export can be measured with the stages that follow the reading done.
+        val settle = InstrumentationRegistry.getArguments().getString("settleSeconds")?.toLongOrNull() ?: 0L
+        if (settle > 0) {
+            delay(settle * 1000L)
+            println("LITE settled ${settle}s ${areasNow()} nativeLive=${Debug.getNativeHeapAllocatedSize() / MB}")
+        }
         // Saving the batch out as one PDF, watched on its own: it is a different job from reading the pages.
         val exportPeak = Peak()
+        // The export's own spikes are shown as well: the batch's may have used up the few that are printed.
+        spikes = 0
         val exportSampler = startSampler(exportPeak)
         val exported = container.exportDocument
             .export(container.documentRepository.document(id)!!, ExportSpec(ExportFormat.PDF))
@@ -233,6 +257,17 @@ class LiteTierDeviceTest {
         exportSampler.interrupt()
         println("LITE exported bytes=${exported?.sizeBytes} peak=$exportPeak dumpsys=${dumpsysPssMb()} MB")
         assertTrue("the export failed", exported != null && exported.sizeBytes > 0)
+        // The export is held to the same ceiling: it peaked at 588 MB while the stages after reading still ran their regex scans
+        // (DEFERRALS 1.24-02), and at 367 MB once those scans copied the text once.
+        assertTrue("the export's peak ${exportPeak.total} MB is over $CEILING_MB MB: $exportPeak", exportPeak.total < CEILING_MB)
+
+        // What the engines' sessions still hold: the same figures once every one of them is let go, as a memory trim does.
+        app.openscanner.core.common.EngineMemory.onTrimMemory(app.openscanner.core.common.EngineMemory.TRIM_CRITICAL)
+        repeat(3) {
+            System.gc()
+            delay(300)
+        }
+        println("LITE released ${areasNow()} nativeLive=${Debug.getNativeHeapAllocatedSize() / MB}")
     }
 
     private companion object {
@@ -248,5 +283,7 @@ class LiteTierDeviceTest {
         const val TIMELINE_EVERY = 50
         const val PER_SECOND = 5
         const val SPIKE_MB = 430
+        const val MB = 1024L * 1024L
+        const val READ_TIMEOUT_MILLIS = 30L * 60L * 1000L
     }
 }

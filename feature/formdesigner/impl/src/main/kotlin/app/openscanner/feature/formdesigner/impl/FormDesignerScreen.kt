@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.formdesigner.impl
 
-import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,6 +48,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -61,11 +61,13 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.A4_ASPECT
 import app.openscanner.core.designsystem.component.ConfirmSheet
+import app.openscanner.core.designsystem.component.NamedFieldDecoration
 import app.openscanner.core.designsystem.component.OsBottomSheet
 import app.openscanner.core.designsystem.component.OsFailure
 import app.openscanner.core.designsystem.component.OsListRow
@@ -395,7 +397,11 @@ private fun FormWorkbench(
                 // A radio group is made from its boxes: the group is named and added only when the person finishes it.
                 if (state.tool == DesignTool.RADIO && state.pendingOptions.size >= 2) {
                     OsSecondaryButton(
-                        text = stringResource(R.string.os_feature_formdesigner_impl_finish_group, state.pendingOptions.size),
+                        text = pluralStringResource(
+                            R.plurals.os_feature_formdesigner_impl_finish_group,
+                            state.pendingOptions.size,
+                            state.pendingOptions.size,
+                        ),
                         onClick = { onAction(FormDesignerAction.FinishRadioGroup) },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -708,12 +714,12 @@ private fun PasswordGate(wrong: Boolean, onOpen: (String) -> Unit, modifier: Mod
             cursorBrush = SolidColor(OsTheme.colors.ink),
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            decorationBox = { innerTextField -> NamedFieldDecoration(passwordLabel, innerTextField) },
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(OsTheme.colors.field)
-                .padding(horizontal = 14.dp, vertical = 12.dp)
-                .semantics { contentDescription = passwordLabel },
+                .padding(horizontal = 14.dp, vertical = 12.dp),
         )
         if (wrong) {
             Spacer(Modifier.height(OsSpacing.xs))
@@ -735,7 +741,7 @@ private fun PasswordGate(wrong: Boolean, onOpen: (String) -> Unit, modifier: Mod
 
 /** The page's picture as the bitmap the screen draws. The tile's pixels are RGBA, as the renderer writes them. */
 internal fun RenderedTile.toImageBitmap(): ImageBitmap {
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(width, height)
     bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(rgba))
     return bitmap.asImageBitmap()
 }
@@ -749,17 +755,23 @@ private fun noticeText(notice: DesignNotice): String = when (notice) {
 
     DesignNotice.Deleted -> stringResource(R.string.os_feature_formdesigner_impl_notice_deleted)
 
-    is DesignNotice.Added -> if (notice.skipped == 0) {
-        stringResource(R.string.os_feature_formdesigner_impl_notice_added, notice.count)
-    } else {
-        stringResource(R.string.os_feature_formdesigner_impl_notice_added_skipped, notice.count, notice.skipped)
-    }
+    // Each count has its own sentence, so each is said in the right number ("1 name is", "2 names are").
+    is DesignNotice.Added -> listOfNotNull(
+        stringResource(R.string.os_feature_formdesigner_impl_notice_added, notice.count),
+        notice.skipped.takeIf { it > 0 }?.let {
+            pluralStringResource(R.plurals.os_feature_formdesigner_impl_notice_skipped, it, it)
+        },
+    ).joinToString(" ")
 
-    is DesignNotice.Imported -> if (notice.skipped > 0) {
-        stringResource(R.string.os_feature_formdesigner_impl_notice_imported_skipped, notice.applied, notice.unmatched, notice.skipped)
-    } else {
-        stringResource(R.string.os_feature_formdesigner_impl_notice_imported, notice.applied, notice.unmatched)
-    }
+    is DesignNotice.Imported -> listOfNotNull(
+        pluralStringResource(R.plurals.os_feature_formdesigner_impl_notice_imported, notice.applied, notice.applied),
+        notice.unmatched.takeIf { it > 0 }?.let {
+            pluralStringResource(R.plurals.os_feature_formdesigner_impl_notice_unmatched, it, it)
+        },
+        notice.skipped.takeIf { it > 0 }?.let {
+            pluralStringResource(R.plurals.os_feature_formdesigner_impl_notice_left_out, it, it)
+        },
+    ).joinToString(" ")
 
     DesignNotice.ImportInvalid -> stringResource(R.string.os_feature_formdesigner_impl_notice_import_invalid)
 

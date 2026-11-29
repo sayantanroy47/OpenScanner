@@ -157,12 +157,36 @@ class LayeringTest {
         )
     }
 
+    @Test
+    fun `no regex scan makes a matcher per match`() {
+        // DEFERRALS 1.24-02: Kotlin's `Regex.findAll`, and the lambda form of `Regex.replace`, make a new matcher for every match, and
+        // on Android each one copies the whole input into native memory until the collector runs. Over a document's text that took a
+        // Lite phone's native memory up by about 90 MB. `findAllIn` and `replaceEach` in `core:model` use one matcher.
+        val offenders = ProjectShape.productionFiles()
+            .filterNot { file -> file.path.replace('\\', '/').endsWith("core/model/RegexScan.kt") }
+            .flatMap { file ->
+                file.text.lineSequence().withIndex()
+                    .filter { (_, line) -> PER_MATCH_SCAN.containsMatchIn(line) }
+                    .map { (index, line) -> "${file.path}:${index + 1}: ${line.trim()}" }
+                    .toList()
+            }
+
+        assertTrue(
+            offenders.isEmpty(),
+            "Scan with `findAllIn` or `replaceEach` (core:model RegexScan.kt), not `findAll` or `replace(input) { }`, which copy " +
+                "the input into native memory once per match on Android. Found:\n${offenders.joinToString("\n")}",
+        )
+    }
+
     private companion object {
         /**
          * `Color(0xFF…)` — how a hard-coded colour is actually written. `Color(0x` matches the hex
          * literal form and not `Color(red, green, blue)`, which a converted token would not use.
          */
         val COLOR_LITERAL = Regex("""\bColor\(0x""")
+
+        /** `.findAll(`, or `.replace(` with one argument and a trailing lambda: the scans that make a matcher per match. */
+        val PER_MATCH_SCAN = Regex("""\.findAll\(|\.replace\([^(),]*(?:\([^()]*\))?[^(),]*\)\s*\{""")
 
         /** `FontFamily(` — a named family, as opposed to a `TypeTokens` style. */
         val FONT_FAMILY = Regex("""\bFontFamily\s*\(""")

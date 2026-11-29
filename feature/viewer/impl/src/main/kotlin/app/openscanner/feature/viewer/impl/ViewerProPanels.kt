@@ -50,6 +50,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -178,12 +179,15 @@ internal fun ViewerProHost(
         val tool = open
         if (tool == null) {
             // Not the book of the bar's Reading settings: two book buttons on one screen did different things (D3-009).
-            OsIconButton(
-                icon = OsIcons.Text,
-                contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_pro_open_tools),
-                onClick = { onAction(PdfViewerAction.OpenProTool(ViewerProTool.REFLOW)) },
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = TOOLS_TOP, end = GUTTER),
-            )
+            // Not while the search bar is open: its second row of options reaches down to this button, which sat on "Ignore accents".
+            if (!state.search.open) {
+                OsIconButton(
+                    icon = OsIcons.Text,
+                    contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_pro_open_tools),
+                    onClick = { onAction(PdfViewerAction.OpenProTool(ViewerProTool.REFLOW)) },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = TOOLS_TOP, end = GUTTER),
+                )
+            }
         } else {
             ToolSheet(
                 tool = tool,
@@ -645,7 +649,11 @@ private fun TableSummary(table: PdfTable, page: Int, onCsv: () -> Unit, onXlsx: 
         color = OsTheme.colors.inkMuted,
     )
     Text(
-        text = stringResource(ViewerR.string.os_feature_viewer_impl_pro_tables_size, table.rows.size, table.columnCount),
+        text = stringResource(
+            ViewerR.string.os_feature_viewer_impl_pro_tables_size,
+            pluralStringResource(ViewerR.plurals.os_feature_viewer_impl_pro_tables_rows, table.rows.size, table.rows.size),
+            pluralStringResource(ViewerR.plurals.os_feature_viewer_impl_pro_tables_columns, table.columnCount, table.columnCount),
+        ),
         style = BODY_STYLE,
         color = OsTheme.colors.ink,
     )
@@ -1010,7 +1018,12 @@ private fun PageUsageList(usage: List<PdfPageUsage>, none: String) {
     for (page in usage) {
         val fonts = page.fonts.joinToString(", ") { it.name }.ifBlank { none }
         FactRow(
-            label = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_page_row, page.page + 1, page.images),
+            label = pluralStringResource(
+                ViewerR.plurals.os_feature_viewer_impl_pro_inspector_page_row,
+                page.images,
+                page.page + 1,
+                page.images,
+            ),
             value = stringResource(ViewerR.string.os_feature_viewer_impl_pro_inspector_page_fonts, fonts),
         )
     }

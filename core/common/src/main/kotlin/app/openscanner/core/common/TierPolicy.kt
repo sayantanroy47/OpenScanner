@@ -24,6 +24,14 @@ data class TierPolicy(
      * trailing `<` of a passport's machine-readable line and every word of a small test page, so it is not used.
      */
     val textDetectionLongSide: Int,
+    /**
+     * The most pixels the text detector runs through its network at once; a larger picture is run in overlapping bands. The
+     * network's working memory grows with the area it is shown, and at 1600 one run held about 170 MB more than a Lite phone
+     * has room for (DEFERRALS 1.24-02), so the Lite tier runs a page in three bands of under half its area each (a letter page at
+     * 1600 is 1248 x 1600; two bands left the 100-page lane's peak at the ceiling) and keeps the 1600 reading. On the rendered
+     * fixtures the bands read every page as the whole does. The other tiers run a page whole.
+     */
+    val textDetectionRunPixels: Long = Long.MAX_VALUE,
     /** The longest side, in pixels, a page is decoded to for text; the recogniser's strips are cut from this picture. */
     val recognitionMaxEdgePx: Int,
     /** The most pixels a straightened page may have; a larger outline is drawn smaller, in the same shape. */
@@ -38,8 +46,10 @@ data class TierPolicy(
     /** How many lines of text the recogniser reads in one run; a wide line costs hundreds of MB of working memory per run (M1 1.24). */
     val recognitionBatchSize: Int,
     /**
-     * Whether the model runtime keeps the memory it allocated for a model that is shown a different shape every time. The
-     * arena makes the next page faster and, measured, holds on to several hundred MB between pages on a phone that has few.
+     * Whether the model runtime keeps the memory a model's runs allocated (its arena) while the model is open. The arena makes the
+     * next run faster and, measured, holds on to several hundred MB between pages on a phone that has few: a model fed a new shape
+     * for every page grows it with the pages, and a fixed-shape page model keeps its largest run (137 MB for the shadow model,
+     * DEFERRALS 1.24-02). On the Lite tier no model keeps one.
      */
     val modelArena: Boolean,
     /** Whether the glass is held at its cheapest tier whatever the phone's Android version could draw. */
@@ -58,6 +68,7 @@ data class TierPolicy(
                 analysisIntervalMillis = 150,
                 workerParallelism = 1,
                 textDetectionLongSide = 1600,
+                textDetectionRunPixels = 950_000L,
                 recognitionMaxEdgePx = 2000,
                 recognitionBatchSize = 2,
                 maxRenderPixels = 9_000_000L,

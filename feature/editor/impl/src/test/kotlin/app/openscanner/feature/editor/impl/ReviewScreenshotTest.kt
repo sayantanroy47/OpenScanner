@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.editor.impl
 
+import androidx.core.graphics.createBitmap
 import androidx.lifecycle.SavedStateHandle
 import app.openscanner.core.common.OsResult
 import app.openscanner.core.data.document.DocumentRepository
@@ -247,7 +248,7 @@ class ReviewScreenshotTest(
          * one-pixel picture would draw as a dot and collapse the crop corners onto it.
          */
         private val PAGE_PNG: ByteArray by lazy {
-            val bitmap = android.graphics.Bitmap.createBitmap(
+            val bitmap = createBitmap(
                 RENDER_WIDTH / 10,
                 RENDER_HEIGHT / 10,
                 android.graphics.Bitmap.Config.ARGB_8888,

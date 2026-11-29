@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -200,6 +201,7 @@ internal fun NotesContent(
     recording: Boolean,
     micDenied: Boolean,
     playingId: NoteId?,
+    modifier: Modifier = Modifier,
     /** True when the last Record tap could not open the microphone, so it is said beside the Record button. */
     recordFailed: Boolean = false,
     /** True when a recording could not be finished and kept, so the person is told to record it again. */
@@ -212,7 +214,6 @@ internal fun NotesContent(
     onUnlink: (DocumentId) -> Unit,
     onLink: (DocumentId) -> Unit,
     onOpenDocument: (DocumentId) -> Unit,
-    modifier: Modifier = Modifier,
     onDismissError: (() -> Unit)? = null,
     /** Throws the recording in progress away. Only this discards a recording: leaving the screen keeps it (R09c-008). */
     onCancelRecording: () -> Unit = {},
@@ -351,7 +352,7 @@ internal fun NotesContent(
         items(state.linked, key = { it.id.value }) { linked ->
             OsListRow(
                 title = linked.title,
-                subtitle = stringResource(R.string.os_feature_shelves_impl_notes_linked_row, linked.pageCount),
+                subtitle = pluralStringResource(R.plurals.os_feature_shelves_impl_notes_linked_row, linked.pageCount, linked.pageCount),
                 leading = OsIcons.Page,
                 trailing = {
                     OsIconButton(

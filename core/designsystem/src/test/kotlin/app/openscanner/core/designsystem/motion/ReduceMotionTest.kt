@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -177,7 +178,7 @@ class ReduceMotionTest {
         // the caller there is nothing to draw, and the shutter still fires — `autoCaptureMillis` remains the
         // authority on when. A ring frozen at 100 % would say "about to fire" for ever, which is worse than
         // no ring.
-        var progress: State<Float>? = mutableStateOf(1f)
+        var progress: State<Float>? = mutableFloatStateOf(1f)
         compose.setContent {
             OpenScannerTheme(
                 themeMode = ThemeMode.LIGHT,

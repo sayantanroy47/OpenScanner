@@ -124,6 +124,7 @@ fun LibraryScreen(
     onResumeDraft: (DocumentId) -> Unit,
     onSearch: () -> Unit,
     onOpenOutside: (String) -> Unit,
+    modifier: Modifier = Modifier,
     /** Runs a recipe on the selected documents (FR-WFL-003). Null leaves the action out of the selection menu. */
     onRunRecipe: ((List<DocumentId>) -> Unit)? = null,
     /**
@@ -133,7 +134,6 @@ fun LibraryScreen(
     onShareDocuments: (List<DocumentId>) -> Unit = {},
     /** Opens the merge screen with the chosen documents, in the order chosen, when the selection holds a PDF (DF1-014). */
     onMergePdfs: (List<DocumentId>) -> Unit = {},
-    modifier: Modifier = Modifier,
     undoHost: UndoHost? = null,
     onImport: () -> Unit = {},
     /** Opens the IDs and cards shelf from its Home tile (M2 6.6, FR-UX-013). */

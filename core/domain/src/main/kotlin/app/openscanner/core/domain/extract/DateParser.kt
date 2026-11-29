@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.extract
 
+import app.openscanner.core.model.findAllIn
 import java.time.DateTimeException
 import java.time.LocalDate
 import java.util.Locale
@@ -58,13 +59,13 @@ object DateParser {
     fun find(text: String, locale: Locale, today: LocalDate): List<Found> {
         val order = orderFor(locale)
         val found = ArrayList<Found>()
-        NUMERIC.findAll(text).forEach { match ->
+        NUMERIC.findAllIn(text).forEach { match ->
             numeric(match, order, today)?.let { found += it }
         }
-        DAY_FIRST_WRITTEN.findAll(text).forEach { match ->
+        DAY_FIRST_WRITTEN.findAllIn(text).forEach { match ->
             written(match, dayGroup = 1, monthGroup = 2, yearGroup = 3, today = today)?.let { found += it }
         }
-        MONTH_FIRST_WRITTEN.findAll(text).forEach { match ->
+        MONTH_FIRST_WRITTEN.findAllIn(text).forEach { match ->
             written(match, dayGroup = 2, monthGroup = 1, yearGroup = 3, today = today)?.let { found += it }
         }
         return found.sortedBy { it.start }.fold(ArrayList<Found>()) { kept, next ->

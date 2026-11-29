@@ -4,7 +4,7 @@
   Strings for "Run on…" and a run's progress (FR-WFL-003, phase 5.5; Milestone R, R.7). Since R.7 a recipe is an automation with the
   trigger "I tap Run"; its list and its editor are Automations, in the rules feature.
 -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="os_feature_recipes_impl_missing_message">This automation is no longer saved.</string>
 
     <string name="os_feature_recipes_impl_setup_title">Run on…</string>
@@ -37,8 +37,12 @@
     </plurals>
 
     <string name="os_feature_recipes_impl_run_title">Making copies</string>
-    <string name="os_feature_recipes_impl_run_progress">%1$d of %2$d documents handled</string>
-    <string name="os_feature_recipes_impl_run_result">%1$d succeeded, %2$d failed</string>
+    <plurals name="os_feature_recipes_impl_run_progress">
+        <item quantity="one">%1$d of %2$d document handled</item>
+        <item quantity="other">%1$d of %2$d documents handled</item>
+    </plurals>
+    <!-- succeeded is a verb and the two numbers are results, not a count of one noun. -->
+    <string name="os_feature_recipes_impl_run_result" tools:ignore="PluralsCandidate">%1$d succeeded, %2$d failed</string>
     <string name="os_feature_recipes_impl_run_missing_title">Run not found</string>
     <string name="os_feature_recipes_impl_run_missing_message">This run is no longer recorded.</string>
     <string name="os_feature_recipes_impl_item_waiting">Waiting</string>

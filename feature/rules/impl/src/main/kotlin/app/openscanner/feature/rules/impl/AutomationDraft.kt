@@ -21,6 +21,7 @@ import app.openscanner.core.model.StepKind
 import app.openscanner.core.model.TagId
 import app.openscanner.core.model.TextMatcher
 import app.openscanner.core.model.TextSubject
+import app.openscanner.core.model.findAllIn
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
@@ -411,7 +412,7 @@ object TemplateParts {
     fun parts(template: String): List<Part> {
         val out = mutableListOf<Part>()
         var last = 0
-        for (match in TOKEN.findAll(template)) {
+        for (match in TOKEN.findAllIn(template)) {
             if (match.range.first > last) out += Part.Text(template.substring(last, match.range.first))
             out += Part.Token(match.groupValues[1].lowercase())
             last = match.range.last + 1

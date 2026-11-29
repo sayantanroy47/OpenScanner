@@ -63,7 +63,7 @@ fun LibraryExportContent(
             title = stringResource(R.string.os_feature_migration_impl_running_title),
             fraction = if (state.total > 0) (state.done.toFloat() / state.total).coerceIn(0f, 1f) else 0f,
             count = if (state.total > 0) {
-                stringResource(R.string.os_feature_migration_impl_export_progress, state.done, state.total)
+                pluralStringResource(R.plurals.os_feature_migration_impl_export_progress, state.total, state.done, state.total)
             } else {
                 null
             },

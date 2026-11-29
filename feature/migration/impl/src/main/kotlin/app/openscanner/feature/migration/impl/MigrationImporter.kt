@@ -2,7 +2,7 @@
 package app.openscanner.feature.migration.impl
 
 import android.content.Context
-import android.net.Uri
+import androidx.core.net.toUri
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsLog
 import app.openscanner.core.data.document.DocumentRepository
@@ -356,7 +356,7 @@ class MigrationImporter(
         val target = File(dir, UUID.randomUUID().toString() + "-" + safeName(file.name))
         try {
             if (file.locator.startsWith("content:")) {
-                val input = context.contentResolver.openInputStream(Uri.parse(file.locator)) ?: error("no stream")
+                val input = context.contentResolver.openInputStream(file.locator.toUri()) ?: error("no stream")
                 input.use { source -> target.outputStream().use { source.copyTo(it) } }
             } else {
                 File(file.locator).copyTo(target, overwrite = true)

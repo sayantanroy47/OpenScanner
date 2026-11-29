@@ -19,6 +19,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -193,8 +194,14 @@ internal fun SignatureBar(
             Text(
                 text = when {
                     state.writing -> stringResource(SignatureR.string.os_feature_signature_impl_busy)
+
                     state.placements.isEmpty() -> stringResource(SignatureR.string.os_feature_signature_impl_nothing_placed)
-                    else -> stringResource(SignatureR.string.os_feature_signature_impl_placed_count, state.placements.size)
+
+                    else -> pluralStringResource(
+                        SignatureR.plurals.os_feature_signature_impl_placed_count,
+                        state.placements.size,
+                        state.placements.size,
+                    )
                 },
                 style = AppType.metadata,
                 color = if (state.writing) OsTheme.colors.ink else OsTheme.colors.inkMuted,

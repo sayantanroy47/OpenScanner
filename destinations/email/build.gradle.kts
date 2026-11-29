@@ -11,4 +11,6 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:datastore"))
     implementation(project(":core:designsystem"))
+    // The KTX toUri (the form of Uri.parse) is used by the test fixtures only.
+    testImplementation(libs.androidx.core)
 }

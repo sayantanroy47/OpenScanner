@@ -28,8 +28,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
@@ -145,6 +147,7 @@ internal fun OtherAppsContent(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val undoHost = LocalUndoHost.current
     val copyFailed = stringResource(R.string.os_feature_automation_impl_key_copy_failed)
@@ -218,7 +221,7 @@ internal fun OtherAppsContent(
                                     val copied = key != null &&
                                         copyKey(
                                             context,
-                                            label = context.getString(R.string.os_feature_automation_impl_key_title),
+                                            label = resources.getString(R.string.os_feature_automation_impl_key_title),
                                             key = key,
                                         )
                                     if (copied) keyCopied = true else undoHost?.show(copyFailed)
@@ -364,7 +367,7 @@ private fun releaseFolderGrant(context: Context, folder: String?) {
     if (folder == null) return
     runCatching {
         context.contentResolver.releasePersistableUriPermission(
-            Uri.parse(folder),
+            folder.toUri(),
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
         )
     }

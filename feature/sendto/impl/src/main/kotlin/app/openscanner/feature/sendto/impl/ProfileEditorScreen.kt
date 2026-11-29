@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.openscanner.core.designsystem.component.NamedFieldDecoration
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsPrimaryButton
 import app.openscanner.core.designsystem.component.OsTextButton
@@ -147,7 +149,7 @@ fun ProfileEditorScreen(profileId: Long?, onBack: () -> Unit, modifier: Modifier
                 onValueChange = viewModel::setName,
                 label = stringResource(R.string.os_feature_sendto_impl_profile_name),
             )
-            problemText(state.problems, ProfileProblem.NAME, R.string.os_feature_sendto_impl_profile_error_name)
+            ProblemText(state.problems, ProfileProblem.NAME, R.string.os_feature_sendto_impl_profile_error_name)
 
             FieldLabel(stringResource(R.string.os_feature_sendto_impl_profile_destination))
             if (state.destinations.isEmpty()) {
@@ -166,7 +168,7 @@ fun ProfileEditorScreen(profileId: Long?, onBack: () -> Unit, modifier: Modifier
                     }
                 }
             }
-            problemText(state.problems, ProfileProblem.DESTINATION, R.string.os_feature_sendto_impl_profile_error_destination)
+            ProblemText(state.problems, ProfileProblem.DESTINATION, R.string.os_feature_sendto_impl_profile_error_destination)
             // The folder destination has one root for every send; the profile only names a folder inside it, so say where that is.
             if (draft.destinationId == DestinationIds.FOLDER) {
                 HintText(stringResource(R.string.os_feature_sendto_impl_profile_folder_hint))
@@ -178,7 +180,7 @@ fun ProfileEditorScreen(profileId: Long?, onBack: () -> Unit, modifier: Modifier
                 label = stringResource(R.string.os_feature_sendto_impl_profile_subfolder),
             )
             HintText(stringResource(R.string.os_feature_sendto_impl_profile_subfolder_hint))
-            problemText(state.problems, ProfileProblem.SUBFOLDER, R.string.os_feature_sendto_impl_profile_error_subfolder)
+            ProblemText(state.problems, ProfileProblem.SUBFOLDER, R.string.os_feature_sendto_impl_profile_error_subfolder)
 
             FieldLabel(stringResource(R.string.os_feature_sendto_impl_profile_format))
             FlowRow(
@@ -200,7 +202,7 @@ fun ProfileEditorScreen(profileId: Long?, onBack: () -> Unit, modifier: Modifier
                 label = stringResource(R.string.os_feature_sendto_impl_profile_naming),
             )
             HintText(stringResource(R.string.os_feature_sendto_impl_profile_naming_hint))
-            problemText(state.problems, ProfileProblem.TEMPLATE, R.string.os_feature_sendto_impl_profile_error_template)
+            ProblemText(state.problems, ProfileProblem.TEMPLATE, R.string.os_feature_sendto_impl_profile_error_template)
 
             if (presets.isNotEmpty()) {
                 FieldLabel(stringResource(R.string.os_feature_sendto_impl_profile_compression))
@@ -224,7 +226,7 @@ fun ProfileEditorScreen(profileId: Long?, onBack: () -> Unit, modifier: Modifier
             }
 
             if (format == ExportFormat.PDF) {
-                FieldLabel(stringResource(R.string.os_feature_sendto_impl_profile_password))
+                FieldLabel(stringResource(R.string.os_feature_sendto_impl_profile_password), Modifier.clearAndSetSemantics { })
                 ProfilePasswordField(
                     value = draft.password,
                     onValueChange = viewModel::setPassword,
@@ -254,7 +256,7 @@ fun ProfileEditorScreen(profileId: Long?, onBack: () -> Unit, modifier: Modifier
                         onClick = viewModel::removePassword,
                     )
                 }
-                problemText(state.problems, ProfileProblem.PASSWORD, R.string.os_feature_sendto_impl_profile_error_password)
+                ProblemText(state.problems, ProfileProblem.PASSWORD, R.string.os_feature_sendto_impl_profile_error_password)
             } else if (draft.hasPassword && !draft.clearPassword) {
                 // A10b-101: the saved password stays, unused, so switching back to PDF protects the files again.
                 HintText(stringResource(R.string.os_feature_sendto_impl_profile_password_kept))
@@ -321,12 +323,12 @@ private fun presetLabel(presetId: String): Int = when (presetId) {
 }
 
 @Composable
-private fun FieldLabel(text: String) {
+private fun FieldLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelMedium,
         color = OsTheme.colors.inkMuted,
-        modifier = Modifier.padding(top = OsSpacing.xxs),
+        modifier = modifier.padding(top = OsSpacing.xxs),
     )
 }
 
@@ -341,7 +343,7 @@ private fun HintText(text: String) {
 
 /** The line under a field when [problem] is one of [problems]. Nothing is shown before the person has tried to save. */
 @Composable
-private fun problemText(problems: Set<ProfileProblem>, problem: ProfileProblem, messageRes: Int) {
+private fun ProblemText(problems: Set<ProfileProblem>, problem: ProfileProblem, messageRes: Int) {
     if (problem !in problems) return
     Text(
         text = stringResource(messageRes),
@@ -372,12 +374,12 @@ private fun ProfilePasswordField(value: String, onValueChange: (String) -> Unit,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier
                 .weight(1f)
-                // The field's label is a line of text above it, so the field names itself for TalkBack.
-                .semantics { contentDescription = label }
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(OsTheme.shape.chip))
                 .background(OsTheme.colors.field)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
+            // The field's label is the line of text above it; the field carries that name here, and the line above is not read again.
+            decorationBox = { innerTextField -> NamedFieldDecoration(label, innerTextField) },
         )
         val toggleDescription = stringResource(
             if (revealed) {

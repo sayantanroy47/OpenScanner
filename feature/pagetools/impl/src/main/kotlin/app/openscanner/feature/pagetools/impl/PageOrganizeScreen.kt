@@ -597,7 +597,7 @@ private fun ColumnScope.OrganizeAdvanced(state: PageOrganizeUiState, at: Int, on
     )
     if (state.selected.isNotEmpty()) {
         OsSecondaryButton(
-            text = stringResource(R.string.os_feature_pagetools_impl_organize_extract, state.selected.size),
+            text = pluralStringResource(R.plurals.os_feature_pagetools_impl_organize_extract, state.selected.size, state.selected.size),
             onClick = { onAction(PageOrganizeAction.ExtractSelected) },
             modifier = Modifier.fillMaxWidth(),
         )

@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.common.OsLog
 import app.openscanner.core.common.launchSafely
@@ -305,7 +306,7 @@ class AutomationService(
             return
         }
         val folder = current.outputFolder
-        val saved = folder?.let { delivery.saveToFolder(Uri.parse(it), File(artifact.path), artifact.displayName, artifact.mimeType) }
+        val saved = folder?.let { delivery.saveToFolder(it.toUri(), File(artifact.path), artifact.displayName, artifact.mimeType) }
         val shared = request.replyPackage?.let { delivery.shareWithReply(File(artifact.path), artifact.displayName, it) }
         val uri = shared ?: saved
         if (uri == null) {

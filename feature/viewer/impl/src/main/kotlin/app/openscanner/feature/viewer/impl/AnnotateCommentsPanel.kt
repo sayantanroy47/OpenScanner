@@ -381,7 +381,7 @@ private fun shareSummary(context: Context, title: String, threads: List<CommentT
 private fun repliesText(context: Context, count: Int): String = when (count) {
     0 -> context.getString(ViewerR.string.os_feature_viewer_impl_annotate_replies_none)
     1 -> context.getString(ViewerR.string.os_feature_viewer_impl_annotate_replies_one)
-    else -> context.getString(ViewerR.string.os_feature_viewer_impl_annotate_replies_many, count)
+    else -> context.resources.getQuantityString(ViewerR.plurals.os_feature_viewer_impl_annotate_replies_many, count, count)
 }
 
 /** Whether [annotation] is the root of this thread or one of its replies: the thread then holds the selection. */

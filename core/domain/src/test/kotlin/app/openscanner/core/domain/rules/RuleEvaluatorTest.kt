@@ -12,6 +12,7 @@ import app.openscanner.core.model.RuleTrigger
 import app.openscanner.core.model.SourceMode
 import app.openscanner.core.model.TextMatcher
 import app.openscanner.core.model.TextSubject
+import app.openscanner.core.testing.TimeBudget
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import java.math.BigDecimal
@@ -128,7 +129,7 @@ class RuleEvaluatorTest {
         val condition = RuleCondition.TextContains(matcher = TextMatcher.REGEX, terms = "(a+)+$")
         val started = System.nanoTime()
         assertThat(RuleEvaluator.evaluate(condition, text)).isEqualTo(Verdict.NO_MATCH)
-        assertThat(System.nanoTime() - started).isLessThan(5_000_000_000L)
+        assertThat(System.nanoTime() - started).isLessThan(TimeBudget.nanos(5_000_000_000L))
     }
 
     @Test

@@ -75,6 +75,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -84,8 +85,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.designsystem.component.ConfirmSheet
+import app.openscanner.core.designsystem.component.NamedFieldDecoration
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsIconButton
 import app.openscanner.core.designsystem.component.OsListRow
@@ -95,6 +98,7 @@ import app.openscanner.core.designsystem.component.OsTextButton
 import app.openscanner.core.designsystem.component.OsTextField
 import app.openscanner.core.designsystem.icon.OsIcons
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.designsystem.theme.monaSansFontBytes
 import app.openscanner.core.model.DocumentId
 import app.openscanner.core.ui.OsScreen
 import app.openscanner.core.ui.osAssistedViewModel
@@ -105,7 +109,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import kotlin.math.roundToInt
-import app.openscanner.core.designsystem.R as DesignSystemR
 
 /** The font sizes the text tool offers, in points. */
 private val TEXT_SIZE_CHOICES: List<Float> = listOf(9f, 12f, 18f, 24f)
@@ -133,7 +136,7 @@ fun ContentEditScreen(
     val scope = rememberCoroutineScope()
     val fontBytes by produceState<ByteArray?>(initialValue = null) {
         value = withContext(Dispatchers.IO) {
-            context.resources.openRawResource(DesignSystemR.font.mona_sans_variable).use { it.readBytes() }
+            monaSansFontBytes(context)
         }
     }
     // The photo picker: the system's own picker, so the app never reads the library. A cancelled pick changes nothing.
@@ -957,10 +960,12 @@ private fun ContentPasswordGate(status: ContentEditStatus, onOpen: (String) -> U
         password = ""
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+        // The title is the field's name below, so TalkBack reads it once, on the field.
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
             color = OsTheme.colors.ink,
+            modifier = Modifier.clearAndSetSemantics { },
         )
         if (status == ContentEditStatus.WRONG_PASSWORD) {
             Text(
@@ -980,10 +985,10 @@ private fun ContentPasswordGate(status: ContentEditStatus, onOpen: (String) -> U
             // The field has no label of its own, so TalkBack is given the title as its name; the keyboard's Done opens the file as the button does.
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { if (password.isNotEmpty()) open() }),
+            decorationBox = { innerTextField -> NamedFieldDecoration(title, innerTextField) },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp)
-                .semantics { contentDescription = title }
                 .clip(RoundedCornerShape(14.dp))
                 .background(OsTheme.colors.field)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -1056,6 +1061,6 @@ internal fun contentEditErrorRes(reasonKey: String): Int = when (reasonKey) {
 
 /** The page's pixels as a bitmap the screen draws. The tile is over white paper, four bytes a pixel, rows from the top. */
 private fun RenderedTile.toImageBitmap(): ImageBitmap =
-    Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+    createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
         it.copyPixelsFromBuffer(ByteBuffer.wrap(rgba))
     }.asImageBitmap()

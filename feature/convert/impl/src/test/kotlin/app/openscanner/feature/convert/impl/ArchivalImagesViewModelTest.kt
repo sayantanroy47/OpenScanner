@@ -2,6 +2,7 @@
 package app.openscanner.feature.convert.impl
 
 import android.net.Uri
+import androidx.core.net.toUri
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.domain.convert.ArchivalFormat
 import app.openscanner.core.domain.convert.ArchivalImages
@@ -107,7 +108,7 @@ class ArchivalImagesViewModelTest {
         )
 
     private fun choose(vm: ArchivalImagesViewModel) {
-        vm.onAction(ArchivalImagesAction.Picked(Uri.parse("content://test/report")))
+        vm.onAction(ArchivalImagesAction.Picked("content://test/report".toUri()))
     }
 
     @Test

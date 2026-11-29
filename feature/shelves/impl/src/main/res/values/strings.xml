@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Shared -->
     <string name="os_feature_shelves_impl_cancel">Cancel</string>
     <string name="os_feature_shelves_impl_error_generic">That did not save. Nothing else was changed.</string>
@@ -92,7 +92,8 @@
     <string name="os_feature_shelves_impl_kit_cap_none">No limit</string>
     <string name="os_feature_shelves_impl_kit_create">Create kit</string>
     <string name="os_feature_shelves_impl_kit_title">Application kit</string>
-    <string name="os_feature_shelves_impl_kit_progress">%1$d of %2$d filled</string>
+    <!-- filled is a participle after the count, not a noun that changes with it. -->
+    <string name="os_feature_shelves_impl_kit_progress" tools:ignore="PluralsCandidate">%1$d of %2$d filled</string>
     <string name="os_feature_shelves_impl_kit_checklist">Checklist</string>
     <string name="os_feature_shelves_impl_kit_format_heading">Format</string>
     <string name="os_feature_shelves_impl_kit_format_pdf">One PDF</string>
@@ -154,7 +155,10 @@
     <string name="os_feature_shelves_impl_notes_stop_playing">Stop playing</string>
     <string name="os_feature_shelves_impl_notes_delete">Delete note</string>
     <string name="os_feature_shelves_impl_notes_linked">Linked documents</string>
-    <string name="os_feature_shelves_impl_notes_linked_row">%1$d pages</string>
+    <plurals name="os_feature_shelves_impl_notes_linked_row">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
     <string name="os_feature_shelves_impl_notes_unlink">Unlink</string>
     <string name="os_feature_shelves_impl_notes_link_more">Link another document</string>
     <string name="os_feature_shelves_impl_notes_edit">Edit note</string>

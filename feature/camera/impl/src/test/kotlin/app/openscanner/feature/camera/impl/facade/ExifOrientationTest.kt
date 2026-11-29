@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Build
+import androidx.core.graphics.createBitmap
 import com.google.common.truth.Truth.assertThat
 import org.junit.Rule
 import org.junit.Test
@@ -26,7 +27,7 @@ class ExifOrientationTest {
 
     /** A landscape picture, 40 wide and 20 high, as a JPEG with no orientation tag: the way the sensor wrote it. */
     private fun rawJpeg(): ByteArray {
-        val bitmap = Bitmap.createBitmap(40, 20, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(40, 20, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.WHITE)
         val out = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)

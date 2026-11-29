@@ -6,7 +6,6 @@
     <string name="os_feature_transfer_impl_tool_subtitle">Download your documents in a browser on the same Wi-Fi</string>
 
     <!-- The screen -->
-    <string name="os_feature_transfer_impl_back">Back</string>
     <string name="os_feature_transfer_impl_off_title">Turned off</string>
     <string name="os_feature_transfer_impl_off_message">Your organisation or this version of the app has turned off sending to a computer.</string>
     <string name="os_feature_transfer_impl_search_label">Find a document</string>

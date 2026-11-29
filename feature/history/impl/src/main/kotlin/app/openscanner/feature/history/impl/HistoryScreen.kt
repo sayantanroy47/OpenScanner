@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -226,7 +227,7 @@ private fun SelectedVersion(
         is HistoryPreview.Page -> PagePreview(page = preview)
 
         is HistoryPreview.Pages -> Text(
-            text = stringResource(R.string.os_feature_history_impl_preview_pages, preview.count),
+            text = pluralStringResource(R.plurals.os_feature_history_impl_preview_pages, preview.count, preview.count),
             color = OsTheme.colors.ink,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(top = 4.dp),

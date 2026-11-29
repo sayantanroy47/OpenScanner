@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openscanner.core.common.OsDates
 import app.openscanner.core.designsystem.component.EmptyScene
+import app.openscanner.core.designsystem.component.NamedFieldDecoration
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.component.OsEmptyState
 import app.openscanner.core.designsystem.component.OsIconButton
@@ -95,6 +96,7 @@ import app.openscanner.core.model.Folder
 import app.openscanner.core.model.FolderId
 import app.openscanner.core.model.Tag
 import app.openscanner.core.model.TagId
+import app.openscanner.core.model.findAllIn
 import app.openscanner.core.ui.OsContextItem
 import app.openscanner.core.ui.OsContextMenu
 import app.openscanner.core.ui.PageThumbnail
@@ -270,7 +272,8 @@ fun SearchScreen(
                             onSearch = { keyboard?.hide() },
                         ),
                         // Named for a screen reader; the placeholder is drawn beside the field and is not part of it (A9d).
-                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).semantics { contentDescription = searchLabel },
+                        decorationBox = { innerTextField -> NamedFieldDecoration(searchLabel, innerTextField) },
+                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                     )
                 }
                 if (state.query.isNotEmpty()) {
@@ -763,7 +766,7 @@ private fun ResultRowFrame(
 private fun SearchHit.titleHighlights(): List<IntRange> {
     val words = highlights.map { snippet.substring(it.first, it.last + 1) }.filter { it.isNotBlank() }.toSet()
     return words.flatMap { word ->
-        Regex(Regex.escape(word), RegexOption.IGNORE_CASE).findAll(title).map { it.range }.toList()
+        Regex(Regex.escape(word), RegexOption.IGNORE_CASE).findAllIn(title).map { it.range }.toList()
     }
 }
 

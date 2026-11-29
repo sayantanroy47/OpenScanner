@@ -102,7 +102,6 @@
     <string name="os_feature_inbox_impl_fields_choices">Options, one per line</string>
     <string name="os_feature_inbox_impl_fields_add">Add field</string>
     <string name="os_feature_inbox_impl_fields_remove">Remove</string>
-    <string name="os_feature_inbox_impl_fields_invalid">Enter a name that is not already used for this type, and at least two options for a choice.</string>
     <string name="os_feature_inbox_impl_kind_text">Text</string>
     <string name="os_feature_inbox_impl_kind_number">Number</string>
     <string name="os_feature_inbox_impl_kind_date_field">Date</string>
@@ -111,6 +110,9 @@
 
     <string name="os_feature_inbox_impl_settings_title">Suggestions</string>
     <string name="os_feature_inbox_impl_settings_subtitle">Suggestions the app is not sure of, the changes it made, the people it found, and your custom fields.</string>
-    <string name="os_feature_inbox_impl_settings_waiting">%1$d waiting for you</string>
+    <plurals name="os_feature_inbox_impl_settings_waiting">
+        <item quantity="one">%1$d waiting for you</item>
+        <item quantity="other">%1$d waiting for you</item>
+    </plurals>
     <string name="os_feature_inbox_impl_settings_open">Open Suggestions</string>
 </resources>

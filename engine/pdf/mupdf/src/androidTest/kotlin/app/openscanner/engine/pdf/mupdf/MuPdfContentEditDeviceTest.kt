@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.pdf.mupdf
 
+import android.annotation.SuppressLint
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.set
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -34,6 +37,8 @@ class MuPdfContentEditDeviceTest {
     private lateinit var font: ByteArray
     private lateinit var picture: ByteArray
 
+    // mona_sans_variable is a resource of core:designsystem, which this engine test does not depend on, so it is looked up by name.
+    @SuppressLint("DiscouragedApi")
     @Before
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -189,13 +194,13 @@ class MuPdfContentEditDeviceTest {
         // DT6-A5a: on a scanned page the word is in the picture too. A box over the lower half of a word left the upper half
         // readable, and the picture, a JPEG, was stored again as raw pixels: the file grew to more than twice its size.
         // A picture with texture, as a scan has: its JPEG is far smaller than its raw pixels, deflated or not.
-        val textured = android.graphics.Bitmap.createBitmap(600, 150, android.graphics.Bitmap.Config.ARGB_8888)
+        val textured = createBitmap(600, 150, android.graphics.Bitmap.Config.ARGB_8888)
         var seed = 12345
         for (y in 0 until 150) {
             for (x in 0 until 600) {
                 seed = seed * 1103515245 + 12345
                 val v = 150 + ((seed ushr 16) and 0x3F)
-                textured.setPixel(x, y, android.graphics.Color.rgb(v, v - 10, v - 20))
+                textured[x, y] = android.graphics.Color.rgb(v, v - 10, v - 20)
             }
         }
         val scan = java.io.ByteArrayOutputStream()

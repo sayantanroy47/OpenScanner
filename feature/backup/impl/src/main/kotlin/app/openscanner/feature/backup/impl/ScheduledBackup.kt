@@ -2,7 +2,7 @@
 package app.openscanner.feature.backup.impl
 
 import android.content.Context
-import android.net.Uri
+import androidx.core.net.toUri
 import app.openscanner.core.common.sha256Hex
 import app.openscanner.feature.sendto.api.ConflictPolicy
 import app.openscanner.feature.sendto.api.DestinationConnection
@@ -64,7 +64,7 @@ class ScheduledBackup(
         return try {
             if (destinationId == null) {
                 val folder = current.folderUri ?: return fail(BackupReasons.NO_TARGET)
-                toFolder(SafBackupFolder(context.contentResolver, Uri.parse(folder)), passphrase, progress)
+                toFolder(SafBackupFolder(context.contentResolver, folder.toUri()), passphrase, progress)
             } else {
                 toDestination(destinationId, passphrase, passphraseId, current, attempt, progress)
             }

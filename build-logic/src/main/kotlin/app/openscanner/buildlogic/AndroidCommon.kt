@@ -177,13 +177,17 @@ internal fun LibraryExtension.applyCommonPolicy() {
 /**
  * The lint policy itself, applied by [applyCommonPolicy].
  *
- * The three disabled checks are version-pinning decisions rather than tolerated warnings, which is why
- * they are turned off here with a reason instead of at each site that reports them:
+ * The disabled checks are decisions rather than tolerated warnings, which is why they are turned off here with a reason
+ * instead of at each site that reports them:
  *
  * - `AndroidGradlePluginVersion` and `NewerVersionAvailable` fire on the mere existence of a newer
  *   release. `gradle/libs.versions.toml` is the one place a version lives and every re-pin is reviewed
  *   (ARD §17.1), so a new release on Google Maven is not by itself a reason to move; Renovate proposes
  *   the update and a person decides.
+ * - `GradleDependency` is the same notice as `NewerVersionAvailable` for the catalog's androidx entries, and gets the same answer.
+ * - `UsableSpace` asks for `StorageManager.getAllocatableBytes`, which counts cache the system could clear. Every site here is a
+ *   cheap check before a write that reports a full disk itself, and several measure a folder (a backup's staging, a pack's store)
+ *   that `getAllocatableBytes` cannot name: it takes a volume UUID, not a path. A check that is a little too strict is the safe side.
  * - `OldTargetApi` is the deliberate gap between [AndroidConfig.COMPILE_SDK], which is the newest
  *   platform an app may compile against, and [AndroidConfig.TARGET_SDK], which stays on the newest
  *   *stable* platform: targeting a preview changes runtime behaviour the app has not been tested on.
@@ -201,6 +205,8 @@ private fun Lint.applyCommonLintPolicy() {
     disable += "AndroidGradlePluginVersion"
     disable += "NewerVersionAvailable"
     disable += "OldTargetApi"
+    disable += "GradleDependency"
+    disable += "UsableSpace"
 }
 
 /**

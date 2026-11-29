@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
 import app.openscanner.core.common.AppDispatchers
 import app.openscanner.core.domain.convert.ConversionFailure
 import app.openscanner.core.domain.convert.PdfToImages
@@ -108,7 +109,7 @@ class PdfToImagesViewModelTest {
         )
 
     private fun choose(vm: PdfToImagesViewModel) {
-        vm.onAction(PdfToImagesAction.Picked(Uri.parse("content://test/report")))
+        vm.onAction(PdfToImagesAction.Picked("content://test/report".toUri()))
     }
 
     @Test

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="os_feature_sendto_impl_title">Share</string>
     <string name="os_feature_sendto_impl_format_title">Format</string>
     <string name="os_feature_sendto_impl_format_pdf">PDF</string>
@@ -154,7 +154,8 @@
     <string name="os_feature_sendto_impl_email_subject">Subject</string>
     <string name="os_feature_sendto_impl_email_body">Body</string>
     <string name="os_feature_sendto_impl_sending_open">Open the Sending list</string>
-    <string name="os_feature_sendto_impl_sending_count">%1$d waiting, sending or needing you</string>
+    <!-- The words are verb forms and the count is of pending items, so the sentence reads the same for any count. -->
+    <string name="os_feature_sendto_impl_sending_count" tools:ignore="PluralsCandidate">%1$d waiting, sending or needing you</string>
     <string name="os_feature_sendto_impl_summary_nothing_waiting">Nothing waiting to be sent</string>
 
     <!-- Notifications for sends (phase 2.4, FR-SND-007). Calm wording, and the progress channel makes no sound. -->
@@ -203,7 +204,6 @@
     <string name="os_feature_sendto_impl_share_safe_kind_phone">Phone number</string>
     <string name="os_feature_sendto_impl_share_safe_kind_birth">Date of birth</string>
     <string name="os_feature_sendto_impl_share_safe_kind_address">Postal address</string>
-    <string name="os_feature_sendto_impl_share_safe_kind_other">Personal detail</string>
     <string name="os_feature_sendto_impl_share_safe_scope">Looks for card, bank, ID and phone numbers, email addresses, dates of birth and postal addresses. Names are not looked for.</string>
 
     <!-- Destination profiles (M7 phase 7.1, FR-SND-008) -->
@@ -367,7 +367,8 @@
     <string name="os_feature_sendto_impl_combine_title">Documents</string>
     <string name="os_feature_sendto_impl_combine_one">One PDF</string>
     <string name="os_feature_sendto_impl_combine_separate">Separate files</string>
-    <string name="os_feature_sendto_impl_more_words">" and %d more"</string>
+    <!-- more does not change with the count. -->
+    <string name="os_feature_sendto_impl_more_words" tools:ignore="PluralsCandidate">" and %d more"</string>
     <string name="os_feature_sendto_impl_choose_first">Choose masked or original first.</string>
     <string name="os_feature_sendto_impl_save_to_phone">Save to phone</string>
     <string name="os_feature_sendto_impl_save_copy_failed">The file could not be saved. Try again from Share.</string>

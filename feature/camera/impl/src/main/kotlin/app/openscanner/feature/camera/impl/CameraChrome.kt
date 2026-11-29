@@ -436,7 +436,9 @@ private fun ModeStop(
     }
 }
 
-private const val MODE_DIM_ALPHA = 0.5f
+// The modes not chosen are dimmed, and still readable: at 0.5 they measured 3.9 to 4.4 to 1 over the chrome, under the 4.5 WCAG
+// asks of text this size; at 0.62 they are about 5 to 1 on the lightest chrome measured.
+private const val MODE_DIM_ALPHA = 0.62f
 private const val MORE_STOP_KEY = "more_modes"
 private const val BOOK_MODE = "book"
 private const val BOOK_RTL_MODE = "book_rtl"

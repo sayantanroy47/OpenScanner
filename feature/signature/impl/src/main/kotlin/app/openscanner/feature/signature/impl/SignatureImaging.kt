@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.core.graphics.createBitmap
 import app.openscanner.engine.signature.SignatureBitmap
 import java.io.ByteArrayOutputStream
 
@@ -85,7 +86,7 @@ object SignatureImaging {
         val pad = sizePx * TYPED_PADDING
         val width = (paint.measureText(trimmed) + 2 * pad).toInt().coerceAtLeast(1)
         val height = (sizePx + 2 * pad).toInt().coerceAtLeast(1)
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(bitmap)
             // The baseline sits where the letters' ink starts, leaving the padding above and below.

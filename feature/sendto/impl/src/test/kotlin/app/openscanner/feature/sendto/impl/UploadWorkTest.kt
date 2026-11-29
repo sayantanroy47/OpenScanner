@@ -79,7 +79,7 @@ class UploadWorkTest {
     @Test
     fun `a worker with no job is a failure, since there is nothing to send`() {
         val queue = sendQueue(ScriptedDestination(id = DestinationIds.FOLDER))
-        assertTrue(resultOf(worker(null, queue)) is ListenableWorker.Result.Failure)
+        assertEquals(ListenableWorker.Result.failure(), resultOf(worker(null, queue)))
     }
 
     @Test
@@ -89,7 +89,7 @@ class UploadWorkTest {
         queue.request(docId, DestinationIds.FOLDER)
         val id = dao.all().single().id
 
-        assertTrue(resultOf(worker(id, queue)) is ListenableWorker.Result.Success)
+        assertEquals(ListenableWorker.Result.success(), resultOf(worker(id, queue)))
     }
 
     @Test
@@ -99,7 +99,7 @@ class UploadWorkTest {
         queue.request(docId, DestinationIds.FOLDER)
         val id = dao.all().single().id
 
-        assertTrue(resultOf(worker(id, queue)) is ListenableWorker.Result.Retry)
+        assertEquals(ListenableWorker.Result.retry(), resultOf(worker(id, queue)))
     }
 
     @Test
@@ -116,7 +116,7 @@ class UploadWorkTest {
         queue.request(docId, DestinationIds.FOLDER)
         val id = dao.all().single().id
 
-        assertTrue(resultOf(worker(id, queue)) is ListenableWorker.Result.Retry)
+        assertEquals(ListenableWorker.Result.retry(), resultOf(worker(id, queue)))
     }
 
     @Test
@@ -127,7 +127,7 @@ class UploadWorkTest {
         val id = dao.all().single().id
         queue.cancel(id)
 
-        assertTrue(resultOf(worker(id, queue)) is ListenableWorker.Result.Success)
+        assertEquals(ListenableWorker.Result.success(), resultOf(worker(id, queue)))
         assertTrue(folder.requests.isEmpty())
     }
 

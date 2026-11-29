@@ -292,7 +292,6 @@ class AppLockSettingsViewModel(
 
     override fun onCleared() {
         countdown.cancel()
-        super.onCleared()
     }
 
     private companion object {

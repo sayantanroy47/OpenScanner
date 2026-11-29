@@ -3,7 +3,7 @@ package app.openscanner.app
 
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
+import androidx.core.net.toUri
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,7 +26,7 @@ class PdfViewIntentResolutionTest {
             .toSet()
 
     private fun view(address: String, mime: String = LaunchRoutes.PDF_MIME): Intent =
-        Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(address), mime)
+        Intent(Intent.ACTION_VIEW).setDataAndType(address.toUri(), mime)
 
     private val main = MainActivity::class.java.name
 

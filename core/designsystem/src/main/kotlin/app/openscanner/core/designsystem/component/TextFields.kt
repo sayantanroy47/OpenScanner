@@ -3,6 +3,7 @@ package app.openscanner.core.designsystem.component
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -65,8 +66,8 @@ fun OsTextField(
         onDispose { hold.set(false) }
     }
     Column(modifier.fillMaxWidth()) {
-        // The label is drawn for sighted people only: the field carries it as its name below, so TalkBack reads it once,
-        // on the edit box, rather than as a separate line the person has to walk past.
+        // The label is drawn for sighted people only: the field carries it as its name below (in its decoration), so TalkBack
+        // reads it once, on the edit box, rather than as a separate line the person has to walk past.
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
@@ -84,10 +85,13 @@ fun OsTextField(
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
             visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+            // The name goes on a child inside the field, as Material's own fields carry their label. On the field itself it would
+            // be lost: the edit box merges its children, and Compose gives a merging node with children no content description
+            // of its own, so TalkBack said only "Edit box" (found by the accessibility checks, 2026-11-29).
+            decorationBox = { innerTextField -> NamedFieldDecoration(label, innerTextField) },
             modifier = Modifier
                 .fillMaxWidth()
                 .semantics {
-                    contentDescription = label
                     if (isError && supportingText != null) error(supportingText)
                 }
                 .heightIn(min = 48.dp)
@@ -111,6 +115,24 @@ fun OsTextField(
                 modifier = Modifier.padding(top = 6.dp),
             )
         }
+    }
+}
+
+/**
+ * A text field's decoration that gives the field its [name] for TalkBack: pass it as a `BasicTextField`'s `decorationBox`, or call
+ * it from one, around the field's own drawing.
+ *
+ * The name cannot go on the field's own modifier. The edit box merges its children, and Compose gives a merging node that has
+ * children no content description of its own, so TalkBack said only "Edit box". A child inside the field that carries the name is
+ * read with it, as Material's fields read their label (found by the accessibility checks, 2026-11-29).
+ */
+@Composable
+fun NamedFieldDecoration(name: String, innerTextField: @Composable () -> Unit) {
+    // The field's own size reaches its text as before: a Box that wrapped it would shrink it to its text, which moved a
+    // right-to-left field's text to the other side.
+    Box(propagateMinConstraints = true) {
+        Box(Modifier.matchParentSize().semantics { contentDescription = name })
+        innerTextField()
     }
 }
 

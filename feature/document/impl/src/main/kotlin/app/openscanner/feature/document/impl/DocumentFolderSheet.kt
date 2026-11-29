@@ -15,7 +15,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -141,9 +141,9 @@ internal fun MoveToFolderHost(
     onDone: () -> Unit,
 ) {
     val folders by documentFolders.observeFolders().collectAsStateWithLifecycle(initialValue = emptyList())
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    val undoLabel = context.getString(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
+    val undoLabel = resources.getString(app.openscanner.core.ui.R.string.os_core_ui_action_undo)
 
     // Closes the picker, then says where the document went, or that it did not move.
     fun settle(undo: OrganizeUndo?, where: String?, madeFolder: Boolean = false) {
@@ -155,12 +155,12 @@ internal fun MoveToFolderHost(
             } else {
                 R.string.os_feature_document_impl_move_folder_failed
             }
-            undoHost?.show(context.getString(failed))
+            undoHost?.show(resources.getString(failed))
         } else {
             val message = if (where == null) {
-                context.getString(R.string.os_feature_document_impl_moved_to_top)
+                resources.getString(R.string.os_feature_document_impl_moved_to_top)
             } else {
-                context.getString(R.string.os_feature_document_impl_moved_to, where)
+                resources.getString(R.string.os_feature_document_impl_moved_to, where)
             }
             undoHost?.showUndo(message, undoLabel) { undo.undo() }
         }

@@ -4,6 +4,7 @@ package app.openscanner.feature.inbox.impl
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Rect
+import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -392,7 +393,13 @@ private fun SourceCrop(evidence: Evidence, pageImage: suspend (String) -> PageIm
 private suspend fun cropPage(page: PageImage, box: PageBox): ImageBitmap? = withContext(Dispatchers.IO) {
     if (page.width <= 0 || page.height <= 0) return@withContext null
     runCatching {
-        val decoder = BitmapRegionDecoder.newInstance(page.path) ?: return@runCatching null
+        // The one-argument form is API 31; before it, the two-argument form (its second argument is ignored) is the only one.
+        val decoder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            BitmapRegionDecoder.newInstance(page.path)
+        } else {
+            @Suppress("DEPRECATION")
+            BitmapRegionDecoder.newInstance(page.path, false)
+        } ?: return@runCatching null
         try {
             val left = (box.left * page.width).toInt().coerceIn(0, page.width - 1)
             val top = (box.top * page.height).toInt().coerceIn(0, page.height - 1)

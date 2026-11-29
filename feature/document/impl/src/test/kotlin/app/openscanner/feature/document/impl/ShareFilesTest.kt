@@ -3,6 +3,7 @@ package app.openscanner.feature.document.impl
 
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import app.openscanner.core.domain.proactive.DueKind
 import app.openscanner.core.domain.proactive.DueRecord
 import app.openscanner.core.domain.proactive.DueState
@@ -23,7 +24,7 @@ import java.time.LocalDate
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [android.os.Build.VERSION_CODES.O])
 class ShareFilesTest {
-    private val uri: Uri = Uri.parse("content://app.openscanner.test.fileprovider/export/Priya%20Raman.vcf")
+    private val uri: Uri = "content://app.openscanner.test.fileprovider/export/Priya%20Raman.vcf".toUri()
 
     @Test
     fun `a vCard is sent as one stream of its type, with a read grant for that file only`() {
