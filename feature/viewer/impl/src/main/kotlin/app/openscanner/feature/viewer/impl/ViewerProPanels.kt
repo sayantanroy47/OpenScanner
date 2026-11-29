@@ -179,12 +179,15 @@ internal fun ViewerProHost(
         val tool = open
         if (tool == null) {
             // Not the book of the bar's Reading settings: two book buttons on one screen did different things (D3-009).
-            OsIconButton(
-                icon = OsIcons.Text,
-                contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_pro_open_tools),
-                onClick = { onAction(PdfViewerAction.OpenProTool(ViewerProTool.REFLOW)) },
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = TOOLS_TOP, end = GUTTER),
-            )
+            // Not while the search bar is open: its second row of options reaches down to this button, which sat on "Ignore accents".
+            if (!state.search.open) {
+                OsIconButton(
+                    icon = OsIcons.Text,
+                    contentDescription = stringResource(ViewerR.string.os_feature_viewer_impl_pro_open_tools),
+                    onClick = { onAction(PdfViewerAction.OpenProTool(ViewerProTool.REFLOW)) },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = TOOLS_TOP, end = GUTTER),
+                )
+            }
         } else {
             ToolSheet(
                 tool = tool,

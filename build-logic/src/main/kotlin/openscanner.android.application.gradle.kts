@@ -13,8 +13,8 @@ plugins {
     id("openscanner.quality")
 }
 
-// 1.0.1: major*1_000_000 + minor*10_000 + patch*100.
-val BASE_VERSION_CODE = 1_000_100
+// 1.0.2: major*1_000_000 + minor*10_000 + patch*100.
+val BASE_VERSION_CODE = 1_000_200
 
 // The JDK launcher and the Robolectric opens live in `prepareUnitTests()`, which the app module
 // calls after it has declared its own `testOptions`, so the module keeps the last word.
@@ -60,7 +60,7 @@ extensions.configure<ApplicationExtension> {
         minSdk = AndroidConfig.MIN_SDK
         targetSdk = AndroidConfig.TARGET_SDK
         versionCode = BASE_VERSION_CODE
-        versionName = "1.0.1"
+        versionName = "1.0.2"
         vectorDrawables.useSupportLibrary = true
     }
 
