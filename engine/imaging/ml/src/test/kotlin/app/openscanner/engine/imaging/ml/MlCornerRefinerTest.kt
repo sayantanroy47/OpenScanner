@@ -19,8 +19,8 @@ import kotlin.math.hypot
  * The second-stage corner model against the shipped file, on the host (A2-D02, S1).
  *
  * The fixtures are photographs the model never trained on (SmartDoc's *005 documents and the Mendeley hold-out, see
- * `audit/S1-work/cnn_data.py`), shrunk to the 640-pixel still the camera hands the model. Each row carries the detector's
- * corners and the corners the Python reference (`audit/S1-work/cnnref.py`, `refine_k`) gave for them, so the Kotlin patch
+ * `tools/train/corner_refiner/cnn_data.py`), shrunk to the 640-pixel still the camera hands the model. Each row carries the detector's
+ * corners and the corners the Python reference (`tools/train/corner_refiner/cnnref.py`, `refine_k`) gave for them, so the Kotlin patch
  * reading is held to the measured pipeline, not only to "better than before".
  */
 class MlCornerRefinerTest {

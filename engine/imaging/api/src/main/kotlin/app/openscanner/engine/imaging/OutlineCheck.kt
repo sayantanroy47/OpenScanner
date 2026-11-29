@@ -11,7 +11,7 @@ import kotlin.math.min
  * Whether an outline found in a still is probably not the page (S1-D02): a wrong object, a second document, or a page half
  * missed. Such an outline should not be taken without a look; the crop check opens on it with the corners to fix.
  *
- * Three things the app already has say it, combined as the mean of their z-scores (`audit/S1-work/gate.py`):
+ * Three things the app already has say it, combined as the mean of their z-scores (`tools/train/corner_refiner/gate.py`):
  * - how far the corner model had to move the corners the detector found (on the crop, `StillOutline` in core/domain):
  *   a detector that was sure is rarely moved far;
  * - how much of the outline's perimeter shows a step in brightness (a page edge) within three pixels;

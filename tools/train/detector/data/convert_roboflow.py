@@ -2,7 +2,7 @@
 """Roboflow Universe exports (COCO, downloaded through the Universe page) -> training sets.
 
 Inputs: raw/roboflow/zips/<workspace>__<project>__v<N>.zip, as downloaded on 2026-10-15 (licences read on each
-project's page: CC BY 4.0, Public Domain or MIT only; see docs/research/research_notes/detector-training-data.md),
+project's page: CC BY 4.0, Public Domain or MIT only; see tools/train/detector/DATA.md),
 and the DocCornerDataset test parquet files, which are only used to recognise and drop photos that are also in
 the scoreboard.
 

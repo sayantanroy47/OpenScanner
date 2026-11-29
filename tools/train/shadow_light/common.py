@@ -19,4 +19,4 @@ sys.path.insert(0, S6)
 DLL_CUR = os.path.join(AUDIT, 'B13b-work', 'new', 'filters_new.dll')   # = worktree filters.cpp today
 DATA = 'D:/OpenScannerData/sh1'
 TEACHER = DATA + '/dl/docshadow_sd7k.onnx'
-SSD = 'C:/Users/Sayantan/AppData/Local/Temp/claude/897d52be0e7c8109/6ca13265-d071-4bcc-a1ff-ae5da11b6b49/scratchpad/sh1data'
+SSD = os.environ.get('OPENSCANNER_SH1_SSD', DATA + '/ssd')   # a fast disk: see to_ssd.py

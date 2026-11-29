@@ -1,6 +1,6 @@
 # Held-out frames: SmartDoc ch1 (Burie, Chazalon, Coustaty et al., ICDAR 2015, CC BY 4.0) and the Mendeley corner set
 # (S. Dizaj, Mendeley Data v3, doi:10.17632/x3nm4cxr83.3, CC BY 4.0), shrunk to 640 px grey. Columns: file, detector quad
-# (TL TR BR BL x,y fractions), the Python refiner's quad (audit/S1-work/cnnref.py refine_k), the labelled quad.
+# (TL TR BR BL x,y fractions), the Python refiner's quad (tools/train/corner_refiner/cnnref.py refine_k), the labelled quad.
 file,in0,in1,in2,in3,in4,in5,in6,in7,py0,py1,py2,py3,py4,py5,py6,py7,gt0,gt1,gt2,gt3,gt4,gt5,gt6,gt7
 still_0.png,0.4206997,0.2621483,0.6091150,0.3537999,0.5143484,0.7856723,0.3033746,0.6533983,0.4299778,0.2566537,0.6124146,0.3490575,0.5132714,0.7887293,0.3023304,0.6506124,0.4309070,0.2560210,0.6125570,0.3497590,0.5139200,0.7897290,0.3020860,0.6520720
 still_1.png,0.4228492,0.3201376,0.5941961,0.2599016,0.6962888,0.6169564,0.5070042,0.7005923,0.4288231,0.3163060,0.5939677,0.2567604,0.6983802,0.6118680,0.5090696,0.6970955,0.4294830,0.3167310,0.5956300,0.2578770,0.6991610,0.6106360,0.5087390,0.6993300

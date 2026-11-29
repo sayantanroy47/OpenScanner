@@ -81,7 +81,7 @@ Each extension point is an interface. Contributions are collected with Metro mul
 
 **State on 2026-10-07.** Metro (ADR-0008) is not in use yet: the MVP registers contributions by hand in
 `app/…/AppContainer.kt` and `app/…/shell/ShellContributions.kt`, because Metro was blocked on AGP 9's built-in
-Kotlin. Task 1.1-19 of the [M1 plan](../implementation/M1-scanning.md) either moves them to Metro multibindings or
+Kotlin. Task 1.1-19 of the [M1 plan](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md) either moves them to Metro multibindings or
 amends this ADR and ADR-0008 to make `ShellContributions` the single registration point. These exist as real seams
 with real contributions: `EntryInstaller`,
 `SettingsSection`, `FeatureFlag`, `CaptureMode`, `Exporter`, `PipelineStep`, `RecipeOp`, `DocumentDetector`,

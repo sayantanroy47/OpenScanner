@@ -2,7 +2,7 @@
 
 Goal: real photographs and no-page photos for retraining `page_corners_v1` (task 1.3-13), with a licence that
 allows shipping the trained weights in the `foss` and `play` builds. Licences below were read from each
-publisher's own page or licence file unless marked otherwise. See [`docs/models.md`](../../models.md) for why
+publisher's own page or licence file unless marked otherwise. See [`docs/models.md`](../../../docs/models.md) for why
 DocQuadNet256 was measured and excluded instead.
 
 ## `DocCornerDataset` (mapo80, Hugging Face): a bundle, so it is decided part by part
@@ -64,7 +64,7 @@ licence does not answer. CC BY 4.0 needs attribution per project, so the attribu
 
 ## Fetched (2026-10-14)
 
-Scripts in [`tools/train/detector/data/`](../../../tools/train/detector/data/); data under `D:/OpenScannerData/detector`
+Scripts in [`tools/train/detector/data/`](data/); data under `D:/OpenScannerData/detector`
 (or `$OPENSCANNER_DETECTOR_DATA`), never in git. Each `sets/<source>/labels.jsonl` row carries the image's SHA-256,
 its corners in `synth.py`'s order, its licence and its attribution. Every set was checked by eye with `contact_sheet.py`.
 

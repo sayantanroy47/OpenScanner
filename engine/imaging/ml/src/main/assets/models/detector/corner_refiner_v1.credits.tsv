@@ -1,4 +1,4 @@
-# Photographs used to train corner_refiner_v1 (audit/S1-work/cnn_train.py, 2026-10-29). One line per set.
+# Photographs used to train corner_refiner_v1 (tools/train/corner_refiner/cnn_train.py, 2026-10-29). One line per set.
 # Columns: set, licence, count, attribution, link.
 mendeley_corners	CC-BY-4.0	769	S. Dizaj, A New Image Dataset for Document Corner Localization, Mendeley Data v3, doi:10.17632/x3nm4cxr83.3	https://doi.org/10.17632/x3nm4cxr83.3
 smartdoc15_ch1	CC-BY-4.0	855	Burie, Chazalon, Coustaty et al., ICDAR2015 Competition on Smartphone Document Capture and OCR (SmartDoc), Challenge 1, CC BY 4.0	https://github.com/jchazalon/smartdoc15-ch1-dataset

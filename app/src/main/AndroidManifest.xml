@@ -245,7 +245,7 @@
           process name, so a malformed or hostile PDF that crashes the parser ends this process and nothing else. Not exported: only
           this app binds it, with a read-only descriptor. The process name is `:pdfparse`; OpenScannerApplication keys off that suffix
           (PdfParseProcess.NAME_SUFFIX) to skip the startup only the app needs. The worker reads the descriptor it is handed and never a
-          path; whether an isolated process can read it is confirmed on the device (see docs/implementation/phases/4.5.md).
+          path; whether an isolated process can read it is confirmed on the device (see docs/implementation/phases/4.5.md at tag v1.0.2).
         -->
         <service
             android:name=".pdf.PdfParseService"

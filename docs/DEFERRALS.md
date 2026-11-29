@@ -112,7 +112,7 @@ Cannot be run here at all. The plan's own gates, listed so they are not mistaken
 A read-through of the code on 2026-10-07 found pieces that are implemented and unit-tested but not wired into the
 running app, and a few defects. The statement at the top of this file ("everything … is built") was too strong.
 These items were not deferred on purpose; each one is now a task in
-[implementation/M1-scanning.md](implementation/M1-scanning.md).
+[implementation/M1-scanning.md](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M1-scanning.md).
 
 | Area | Finding |
 |---|---|
@@ -314,7 +314,7 @@ scene with no page in it. The owner chose to keep the model for now (2026-10-12)
 ## 9. Milestone 7: Connected (2026-10-19)
 
 What M7 left out, and where each piece goes. The decisions behind them are in
-[M7-connected.md](implementation/M7-connected.md); each phase note under `implementation/phases/7.*` has the detail.
+[M7-connected.md](https://github.com/sayantanroy47/OpenScanner/blob/v1.0.2/docs/implementation/M7-connected.md); each phase note under `implementation/phases/7.*` has the detail.
 
 | Item | Why | Closed in |
 |---|---|---|

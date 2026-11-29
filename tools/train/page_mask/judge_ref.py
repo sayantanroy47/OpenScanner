@@ -91,8 +91,8 @@ class Judge:
 
 
 def main():
-    sys.path.insert(0, os.path.join(r"C:/Users/Sayantan/AppData/Local/Temp/claude/B--Github-Projects-OpenScanner-OpenScanner/5515221f-7c5c-49ef-ac53-66d1267a299c/scratchpad/audit", "S3-work"))
-    from s3lib import s1lib
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "corner_refiner"))
+    import s1lib
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
     S = {s["id"]: s for s in s1lib.samples()}
@@ -101,7 +101,7 @@ def main():
     j = Judge()
     f8 = lambda q: ",".join("" if q is None else "%.6f" % v for v in (q.ravel() if q is not None else [None] * 8))
     rows = ["# Six D2 photographs and four held-out ones (Mendeley corners, S. Dizaj, CC BY 4.0; SmartDoc ch1, CC BY 4.0) at 640 px grey.",
-            "# Golden numbers from audit3/S4-work/judge_ref.py. Columns: file, presence, fit quad (8), head quad (8), regressor quad (8), dice fit, dice head, dice reg, pick",
+            "# Golden numbers from tools/train/page_mask/judge_ref.py. Columns: file, presence, fit quad (8), head quad (8), regressor quad (8), dice fit, dice head, dice reg, pick",
             "file,p,fit,,,,,,,,head,,,,,,,,reg,,,,,,,,dfit,dhead,dreg,pick"]
     for k, i in enumerate(ids):
         st, fw, fh = s1lib.still(S[i])

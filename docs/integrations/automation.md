@@ -4,7 +4,7 @@ OpenScanner can be driven by another app: a scan, an export, an upload to a dest
 It can also tell that app when a scan has finished or its text has been read. This page lists every action, extra and
 event, with an example in Tasker, MacroDroid and `adb`.
 
-Requirement FR-WFL-004. Decision D10 in `docs/implementation/M7-connected.md` sets the rules this page follows.
+Requirement FR-WFL-004. Decision D10 in `docs/implementation/M7-connected.md` (at tag v1.0.2) sets the rules this page follows.
 
 ## Before anything works
 
