@@ -2,6 +2,8 @@
 package app.openscanner.core.domain.naming
 
 import app.openscanner.core.domain.export.FilenameTemplate
+import app.openscanner.core.model.findAllIn
+import app.openscanner.core.model.replaceEach
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -110,7 +112,7 @@ object NamingTemplate {
         if (template.isBlank()) return listOf(Problem.Empty)
         val found = linkedSetOf<Problem>()
         if (TOKEN.replace(template, "").any { it == '{' || it == '}' }) found += Problem.Unbalanced
-        TOKEN.findAll(template).forEach { match ->
+        TOKEN.findAllIn(template).forEach { match ->
             match.groupValues[1].split('|').forEach { alternative ->
                 val (name, argument) = split(alternative)
                 when (name) {
@@ -145,7 +147,7 @@ object NamingTemplate {
         takenTitles: Collection<String> = emptyList(),
     ): String? {
         val source = template.ifBlank { DEFAULT }
-        val usesCounter = TOKEN.findAll(source).any { match ->
+        val usesCounter = TOKEN.findAllIn(source).any { match ->
             match.groupValues[1].split('|').any { split(it).first == "counter" }
         }
         if (!usesCounter) return finish(fill(source, facts, locale, counter = null))
@@ -159,7 +161,7 @@ object NamingTemplate {
 
     /** Replaces every token in [source] with its value, or with nothing where it has none. */
     private fun fill(source: String, facts: NamingFacts, locale: Locale, counter: Int?): String =
-        TOKEN.replace(source) { match -> valueOf(match.groupValues[1], facts, locale, counter).orEmpty() }
+        TOKEN.replaceEach(source) { match -> valueOf(match.groupValues[1], facts, locale, counter).orEmpty() }
 
     /** The first alternative of a token body that has a value. */
     private fun valueOf(body: String, facts: NamingFacts, locale: Locale, counter: Int?): String? {
@@ -221,7 +223,7 @@ object NamingTemplate {
         var text = SPACES.replace(raw, " ")
         // Two separators in a row (from an empty token between two of them) collapse to the first one, until none are left.
         while (true) {
-            val next = DOUBLED_SEPARATOR.replace(text) { it.groupValues[1] }
+            val next = DOUBLED_SEPARATOR.replaceEach(text) { it.groupValues[1] }
             if (next == text) break
             text = next
         }

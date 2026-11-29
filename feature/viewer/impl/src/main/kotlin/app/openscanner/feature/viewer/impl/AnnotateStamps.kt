@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.feature.viewer.impl
 
+import app.openscanner.core.model.replaceEach
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -72,7 +73,7 @@ internal object DynamicStamp {
     private val dateTimeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
     /** [template] with each known token replaced by its value in [context]. */
-    fun expand(template: String, context: StampContext): String = tokenPattern.replace(template) { match ->
+    fun expand(template: String, context: StampContext): String = tokenPattern.replaceEach(template) { match ->
         when (match.groupValues[1]) {
             "date" -> context.date.format(dateFormat)
             "time" -> context.time.format(timeFormat)

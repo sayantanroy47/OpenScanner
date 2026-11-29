@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.destinations.obsidian
 
+import app.openscanner.core.model.replaceEach
 import kotlin.time.Instant
 
 /**
@@ -134,7 +135,7 @@ internal object ObsidianNote {
         val escaped = when {
             fence.length >= 3 -> fence.map { "\\$it" }.joinToString("") + rest.substring(fence.length)
             rest.isNotEmpty() && rest[0] in LEADING_MARKERS -> "\\" + rest
-            ORDERED_MARKER.containsMatchIn(rest) -> ORDERED_MARKER.replace(rest) { m -> m.value.dropLast(1) + "\\" + m.value.last() }
+            ORDERED_MARKER.containsMatchIn(rest) -> ORDERED_MARKER.replaceEach(rest) { m -> m.value.dropLast(1) + "\\" + m.value.last() }
             else -> rest
         }
         return indent + escaped.replace("[[", "\\[\\[")

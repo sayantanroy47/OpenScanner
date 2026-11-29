@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.convert
 
 import app.openscanner.core.common.PublicSuffixes
+import app.openscanner.core.model.findAllIn
 import app.openscanner.engine.flow.TextDecoding
 import java.net.URI
 import java.nio.charset.Charset
@@ -171,7 +172,7 @@ internal class PictureTag(
  * `src`; a `data:` picture is already in the page and is not listed as a candidate. Lazy-loaded pictures are common (A5-013): their `src`
  * is a placeholder, and the real address is in `data-src` or `srcset`.
  */
-internal fun pictureTags(html: String): List<PictureTag> = IMG_TAG.findAll(html).map { match ->
+internal fun pictureTags(html: String): List<PictureTag> = IMG_TAG.findAllIn(html).map { match ->
     val attributes = attributesOf(match.value)
     PictureTag(
         range = match.range,
@@ -183,7 +184,7 @@ internal fun pictureTags(html: String): List<PictureTag> = IMG_TAG.findAll(html)
 
 private fun attributesOf(tag: String): Map<String, String> {
     val attributes = LinkedHashMap<String, String>()
-    for (match in ATTRIBUTE.findAll(tag)) {
+    for (match in ATTRIBUTE.findAllIn(tag)) {
         val name = match.groupValues[1].lowercase()
         // The value is in double quotes, single quotes or none: whichever group matched.
         val value = (match.groups[2] ?: match.groups[3] ?: match.groups[4])?.value.orEmpty()

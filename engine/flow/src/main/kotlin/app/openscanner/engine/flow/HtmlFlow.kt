@@ -5,6 +5,8 @@ import android.text.Html
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ImageSpan
+import app.openscanner.core.model.findAllIn
+import app.openscanner.core.model.replaceEach
 
 /**
  * HTML, turned into styled text by the platform's `Html` reader (FR-CNV-011), with the styling the reader does not give a document
@@ -42,7 +44,7 @@ object HtmlFlow {
      * document has none. This is the title of a chapter that its book does not name in its contents (FR-CNV-011).
      */
     fun firstHeading(html: String): String? {
-        for (match in HEADING.findAll(bodyOf(html))) {
+        for (match in HEADING.findAllIn(bodyOf(html))) {
             val text = Html.fromHtml(match.groupValues[1], Html.FROM_HTML_MODE_LEGACY).toString().replace(WHITESPACE, " ").trim()
             if (text.isNotEmpty()) return text
         }
@@ -57,7 +59,7 @@ object HtmlFlow {
         HIDDEN.fold(html) { text, pattern -> text.replace(pattern, "") }
 
     /** Each `<pre>` block as monospace lines: its line breaks become `<br>` and its spaces stay put. */
-    internal fun preformatted(html: String): String = PRE.replace(html) { match ->
+    internal fun preformatted(html: String): String = PRE.replaceEach(html) { match ->
         val content = match.groupValues[1]
             .replace(TAG, "")
             .replace("\r\n", "\n")

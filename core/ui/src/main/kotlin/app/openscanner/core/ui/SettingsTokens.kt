@@ -21,6 +21,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.openscanner.core.designsystem.component.OsChip
 import app.openscanner.core.designsystem.theme.OsTheme
+import app.openscanner.core.model.findAllIn
 import java.util.Locale
 
 /*
@@ -54,7 +55,7 @@ object TemplateTokens {
         val known = names.mapTo(HashSet()) { it.lowercase(Locale.ROOT) }
         val pieces = ArrayList<Piece>()
         var last = 0
-        for (match in BRACED.findAll(template)) {
+        for (match in BRACED.findAllIn(template)) {
             val name = match.groupValues[1].substringBefore(':').lowercase(Locale.ROOT)
             if (name !in known) continue
             if (match.range.first > last) pieces += Piece.Text(template.substring(last, match.range.first))

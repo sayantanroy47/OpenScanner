@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.learn
 
+import app.openscanner.core.model.findAllIn
 import java.util.Locale
 
 /**
@@ -35,8 +36,8 @@ object Tokenizer {
     /** The tokens of [text], in reading order, with stop words and runs with no letter left out. */
     fun tokens(text: String): List<String> {
         val lower = text.lowercase(Locale.ROOT)
-        val words = WORD.findAll(lower).map { it.range.first to it.value }
-        val pairs = CJK_RUN.findAll(lower)
+        val words = WORD.findAllIn(lower).map { it.range.first to it.value }
+        val pairs = CJK_RUN.findAllIn(lower)
             .filter { it.value.length >= CJK_WORD_MIN }
             .flatMap { run -> (0 until run.value.length - 1).map { at -> (run.range.first + at) to run.value.substring(at, at + 2) } }
         // Read in the order the text has them, so a long document keeps its first words when the limit cuts it.

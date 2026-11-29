@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.office
 
+import app.openscanner.core.model.replaceEach
 import app.openscanner.engine.ocr.layout.BlockKind
 import app.openscanner.engine.ocr.layout.LayoutBlock
 
@@ -114,7 +115,7 @@ object MarkdownWriter {
     private fun paragraph(text: String): String {
         val first = text.firstOrNull()
         val escaped = if (first != null && (first == '#' || first == '>' || first == '+' || first == '-')) "\\$text" else text
-        return ORDERED_START.replace(escaped) { match -> match.groupValues[1] + "\\" + match.groupValues[2] }
+        return ORDERED_START.replaceEach(escaped) { match -> match.groupValues[1] + "\\" + match.groupValues[2] }
     }
 
     /** A number of up to nine digits, then a dot or a bracket, then a space or the end of the line: the start of an ordered list item. */

@@ -74,7 +74,7 @@ class OrtRuntime(
     /** The environment tensors are created in. */
     val env: OrtEnvironment get() = environment
 
-    /** Whether a model fed a new shape each time keeps the memory it allocated (the arena); a Lite phone does not (M1 1.24). */
+    /** Whether a session keeps the memory its runs allocated (the arena) between runs; on a Lite phone none does (M1 1.24-02). */
     val keepsArena: Boolean get() = TierPolicy.of(tier).modelArena
 
     /** The intra-op thread count for [tier]; exposed so a test can assert the policy. */
@@ -121,7 +121,11 @@ class OrtRuntime(
                 // fed a different shape for every page (the text detector, the recogniser) would have a pattern planned and kept
                 // for each of them, which is memory that grows with the pages and is never used twice (M1 1.24).
                 options.setMemoryPatternOptimization(!variableShapes)
-                if (variableShapes && !keepsArena) options.setCPUArenaAllocator(false)
+                // A Lite phone keeps no arena for any model: an arena holds the most a run ever needed for as long as the session
+                // is open, and the page models opened by the pipeline stay open. Measured on the 2.5 GB emulator (DEFERRALS
+                // 1.24-02), the shadow model held 137 MB, the page mask 38 MB and the orientation model 23 MB after a batch, while the
+                // OCR models, already without one, held 17 MB between them.
+                if (!keepsArena) options.setCPUArenaAllocator(false)
                 environment.createSession(bytes, options)
             }
             synchronized(state) { sessions[spec.id] = Cached(hash, session) }

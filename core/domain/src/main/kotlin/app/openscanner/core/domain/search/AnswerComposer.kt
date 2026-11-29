@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.search
 
+import app.openscanner.core.model.findAllIn
 import java.text.Normalizer
 
 /**
@@ -97,7 +98,7 @@ object AnswerComposer {
     private fun wordsOf(folded: String): List<String> = folded.split(NON_WORD).flatMap { run ->
         val words = mutableListOf<String>()
         var last = 0
-        for (cjk in CJK_RUN.findAll(run)) {
+        for (cjk in CJK_RUN.findAllIn(run)) {
             if (cjk.range.first > last) words += run.substring(last, cjk.range.first)
             words += pairsOf(cjk.value)
             last = cjk.range.last + 1

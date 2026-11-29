@@ -4,6 +4,7 @@ package app.openscanner.core.domain.naming
 import app.openscanner.core.domain.extract.ExtractionPage
 import app.openscanner.core.domain.extract.trustedLineText
 import app.openscanner.core.model.TextTrust
+import app.openscanner.core.model.findAllIn
 import java.util.Locale
 
 /**
@@ -94,7 +95,7 @@ object NameQuality {
         if (lower.none { it in LATIN_VOWELS }) return false
         if (longestRun(lower) { it in LATIN_VOWELS } > MAX_VOWEL_RUN) return false
         if (longestRun(lower) { it !in LATIN_VOWELS } > MAX_CONSONANT_RUN) return false
-        return TRIPLE.findAll(lower).all { it.groupValues[1] in TRIPLE_CONSONANTS }
+        return TRIPLE.findAllIn(lower).all { it.groupValues[1] in TRIPLE_CONSONANTS }
     }
 
     /** All capitals, all small, or a capital then small letters, with `Mc` and `Mac` surnames allowed their capital after the prefix. */

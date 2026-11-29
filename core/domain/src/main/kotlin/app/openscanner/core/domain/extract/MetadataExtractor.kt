@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.extract
 
 import app.openscanner.core.model.TextTrust
+import app.openscanner.core.model.findAllIn
 import app.openscanner.engine.ocr.OcrLine
 import app.openscanner.engine.ocr.OcrPageResult
 import java.time.LocalDate
@@ -276,10 +277,10 @@ object MetadataExtractor {
         // own it is a weaker reading. A generic provider's address (a personal mail account) names nobody.
         for (line in firstPage) {
             if (line.top >= TOP_HALF) continue
-            EMAIL.findAll(line.text).forEach { match ->
+            EMAIL.findAllIn(line.text).forEach { match ->
                 domainCandidate(match.groupValues[1], line, match.range.first, match.range.last + 1, collector)
             }
-            URL.findAll(line.text).forEach { match ->
+            URL.findAllIn(line.text).forEach { match ->
                 domainCandidate(match.groupValues[1], line, match.range.first, match.range.last + 1, collector)
             }
         }

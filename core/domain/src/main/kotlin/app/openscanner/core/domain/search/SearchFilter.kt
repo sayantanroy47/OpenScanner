@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.search
 
 import app.openscanner.core.model.DocumentType
+import app.openscanner.core.model.findAllIn
 import java.text.Normalizer
 import java.time.LocalDate
 
@@ -139,7 +140,7 @@ object MoneyText {
      * counted, because a plain integer is as likely to be a date, a code or a page number, and counting those would make
      * "over 500" match every document with a long number in it.
      */
-    fun amountsIn(text: String): List<Double> = AMOUNT_IN_TEXT.findAll(text)
+    fun amountsIn(text: String): List<Double> = AMOUNT_IN_TEXT.findAllIn(text)
         .mapNotNull { parse(it.value.trimEnd('.', ',')) }
         .toList()
 

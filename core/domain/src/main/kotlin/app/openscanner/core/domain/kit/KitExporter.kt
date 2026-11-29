@@ -13,6 +13,7 @@ import app.openscanner.core.domain.export.ExportSpec
 import app.openscanner.core.domain.export.FilenameTemplate
 import app.openscanner.core.model.KitId
 import app.openscanner.core.model.KitItem
+import app.openscanner.core.model.findAllIn
 import app.openscanner.engine.pdf.PdfAssembly
 import app.openscanner.engine.pdf.PdfBookmark
 import app.openscanner.engine.pdf.PdfEditor
@@ -243,7 +244,7 @@ class KitExporter(
          * before "(2 of 10)". A file without a part number goes last, by name.
          */
         private val PART_ORDER: Comparator<File> = compareBy<File>(
-            { PART_NUMBER.findAll(it.name).lastOrNull()?.groupValues?.get(1)?.toIntOrNull() ?: Int.MAX_VALUE },
+            { PART_NUMBER.findAllIn(it.name).lastOrNull()?.groupValues?.get(1)?.toIntOrNull() ?: Int.MAX_VALUE },
             { it.name },
         )
     }

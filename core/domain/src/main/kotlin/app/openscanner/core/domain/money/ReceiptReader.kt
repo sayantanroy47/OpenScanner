@@ -15,6 +15,7 @@ import app.openscanner.core.model.ReadBox
 import app.openscanner.core.model.ReadCheck
 import app.openscanner.core.model.ReadLine
 import app.openscanner.core.model.ReadText
+import app.openscanner.core.model.findAllIn
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.abs
@@ -308,7 +309,7 @@ object ReceiptReader {
      * its amount). The text keeps its length, so every position in it is still the position on the page.
      */
     private fun unglued(text: String): String {
-        val glued = GLUED_TOTAL.findAll(text).toList()
+        val glued = GLUED_TOTAL.findAllIn(text).toList()
         if (glued.isEmpty()) return text
         val chars = text.toCharArray()
         glued.forEach { chars[it.range.last] = ' ' }

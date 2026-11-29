@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.convert
 
+import app.openscanner.core.model.replaceEach
 import java.io.ByteArrayOutputStream
 import java.nio.charset.Charset
 
@@ -142,7 +143,7 @@ class MobiBook private constructor(
             if (code == ENCODING_UTF8) Charsets.UTF_8 else Charset.forName("windows-1252")
 
         /** Every picture tag that names a `recindex` points at [IMAGE_SCHEME]; its other attributes are dropped. */
-        internal fun rewritePictures(html: String): String = IMAGE_TAG.replace(html) { match ->
+        internal fun rewritePictures(html: String): String = IMAGE_TAG.replaceEach(html) { match ->
             val number = RECINDEX.find(match.value)?.let { it.groupValues[1] }
             if (number == null) match.value else "<img src=\"$IMAGE_SCHEME$number\">"
         }

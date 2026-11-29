@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.core.domain.proactive
 
+import app.openscanner.core.model.findAllIn
+
 /**
  * The reference numbers written in a document's text: an invoice number, a policy number, an order or claim number (M6 6.3,
  * FR-AI-015). Two documents that carry the same one are related.
@@ -22,7 +24,7 @@ object ReferenceNumbers {
     /** The normalised reference numbers in [text], as a set. */
     fun find(text: String): Set<String> {
         val found = LinkedHashSet<String>()
-        LABELLED.findAll(text).forEach { match ->
+        LABELLED.findAllIn(text).forEach { match ->
             val value = match.groupValues[1]
             val normalised = value.filter { it.isLetterOrDigit() }.uppercase()
             if (normalised.length >= MIN_LENGTH && normalised.any { it.isDigit() } && isReference(value, normalised)) found += normalised

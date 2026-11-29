@@ -53,6 +53,8 @@ class PaddleRecognizer(
     private val maxEdgePx: Int = MAX_EDGE_PX,
     /** The longest side the text detector is shown; a Lite phone shows it less (M1 1.24-01). */
     private val detectorLongSide: Int = DETECTOR_LONG_SIDE,
+    /** The most pixels the detector runs at once; a larger picture is run in bands (M1 1.24-02). */
+    private val detectorRunPixels: Long = Long.MAX_VALUE,
     /** How many lines the recogniser reads in one run; a Lite phone reads fewer (M1 1.24-01). */
     private val recognitionBatch: Int = RECOGNITION_BATCH,
 ) : TextRecognizer {
@@ -77,7 +79,13 @@ class PaddleRecognizer(
     private fun models(): List<RecModel> = listOf(latin) + installed()
 
     private val detector: DbDetector by lazy {
-        DbDetector(runtime, { readFile(DETECTOR_PATH) }, DETECTOR_SPEC, longSide = detectorLongSide)
+        DbDetector(
+            runtime,
+            { readFile(DETECTOR_PATH) },
+            DETECTOR_SPEC,
+            longSide = detectorLongSide,
+            maxRunPixels = detectorRunPixels,
+        )
     }
 
     private val pipelines = HashMap<String, PaddlePipeline>()

@@ -2,6 +2,7 @@
 package app.openscanner.core.domain.proactive
 
 import app.openscanner.core.domain.extract.DateParser
+import app.openscanner.core.model.findAllIn
 import java.time.LocalDate
 import java.util.Locale
 
@@ -37,34 +38,34 @@ object EntityFinder {
         fun take(hit: Hit) {
             if (hits.none { hit.start < it.end && it.start < hit.end }) hits += hit
         }
-        EMAIL.findAll(text).forEach { match ->
+        EMAIL.findAllIn(text).forEach { match ->
             take(Hit(EntityKind.EMAIL, match.range.first, match.range.last + 1, match.value, match.value.lowercase(Locale.ROOT)))
         }
-        URL.findAll(text).forEach { match ->
+        URL.findAllIn(text).forEach { match ->
             val raw = match.value.trimEnd('.', ')', ']', ':')
             take(Hit(EntityKind.URL, match.range.first, match.range.first + raw.length, raw, webAddress(raw)))
         }
         DateParser.find(text, locale, today).forEach { found ->
             take(Hit(EntityKind.DATE, found.start, found.end, found.literal, found.date.toString()))
         }
-        AMOUNT.findAll(text).forEach { match ->
+        AMOUNT.findAllIn(text).forEach { match ->
             val shown = match.value.trim()
             take(Hit(EntityKind.AMOUNT, match.range.first, match.range.first + shown.length, shown, shown))
         }
         // A total written under its label with no currency sign, as a receipt prints it. It is taken after the sums that carry one,
         // so `EUR 14,56` stays one amount, and only a number the label introduces is read.
-        LABELLED_AMOUNT.findAll(text).forEach { match ->
+        LABELLED_AMOUNT.findAllIn(text).forEach { match ->
             val number = match.groups[1] ?: return@forEach
             take(Hit(EntityKind.AMOUNT, number.range.first, number.range.last + 1, number.value, number.value))
         }
-        PHONE.findAll(text).forEach { match ->
+        PHONE.findAllIn(text).forEach { match ->
             val shown = match.value.trim()
             val digits = shown.count { it.isDigit() }
             if (digits in MIN_PHONE_DIGITS..MAX_PHONE_DIGITS && !isPrices(shown) && looksLikePhone(text, match.range.first, shown)) {
                 take(Hit(EntityKind.PHONE, match.range.first, match.range.first + shown.length, shown, phoneNumber(shown)))
             }
         }
-        STREET.findAll(text).forEach { match ->
+        STREET.findAllIn(text).forEach { match ->
             val shown = match.value.trimEnd()
             take(Hit(EntityKind.ADDRESS, match.range.first, match.range.first + shown.length, shown, shown))
         }
@@ -85,7 +86,7 @@ object EntityFinder {
      * four-digit group of a number before a street name (`020 7946 0958 Baker Street`) is kept.
      */
     internal fun cutBeforeStreet(text: String, start: Int, end: Int): Int {
-        val house = STREET.findAll(text).firstOrNull { match ->
+        val house = STREET.findAllIn(text).firstOrNull { match ->
             match.range.first in (start + 1) until end && match.value.takeWhile { it.isDigit() }.length <= HOUSE_NUMBER_DIGITS
         } ?: return end
         var cut = house.range.first

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.engine.flow
 
+import app.openscanner.core.model.replaceEach
 import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
@@ -352,7 +353,7 @@ private fun XmlPullParser.attributeNamed(local: String): String? {
  * more of them, and a run is decoded together (`%C3%B6` is one letter, not two). A run that is not valid UTF-8 keeps the
  * one-byte-per-char reading.
  */
-private fun unescape(text: String): String = PERCENT_RUN.replace(text) { match ->
+private fun unescape(text: String): String = PERCENT_RUN.replaceEach(text) { match ->
     val bytes = ByteArray(match.value.length / 3) { index ->
         match.value.substring(index * 3 + 1, index * 3 + 3).toInt(16).toByte()
     }

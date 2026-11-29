@@ -2,6 +2,7 @@
 package app.openscanner.feature.viewer.impl
 
 import app.openscanner.core.common.PublicSuffixes
+import app.openscanner.core.model.findAllIn
 import app.openscanner.engine.pdf.annot.PdfTextQuads
 
 /**
@@ -45,7 +46,7 @@ internal object LinkAddress {
     }
 
     /** The web addresses written out in [text], in the order they appear: the plain URLs a page's text is scanned for. */
-    fun findUrls(text: String): List<String> = plainUrl.findAll(text)
+    fun findUrls(text: String): List<String> = plainUrl.findAllIn(text)
         .map { trimmedUrl(it.value) }
         .filter { normalise(it) != null }
         .toList()
@@ -69,7 +70,7 @@ internal object LinkAddress {
                 characterOwner.add(index)
             }
         }
-        return plainUrl.findAll(written).mapNotNull { match ->
+        return plainUrl.findAllIn(written).mapNotNull { match ->
             val start = match.range.first
             var address = trimmedUrl(match.value)
             // The written index of each character of the address, so the link is placed over every character it covers.

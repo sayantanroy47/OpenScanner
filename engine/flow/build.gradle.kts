@@ -12,6 +12,8 @@ plugins {
 }
 
 dependencies {
+    // `findAllIn` and `replaceEach`: regex scans that copy the text once (DEFERRALS 1.24-02).
+    implementation(project(":core:model"))
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.androidx.core)
 }

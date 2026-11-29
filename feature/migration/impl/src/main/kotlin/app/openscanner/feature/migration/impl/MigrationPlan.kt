@@ -2,6 +2,7 @@
 package app.openscanner.feature.migration.impl
 
 import app.openscanner.core.domain.importing.ImportFormat
+import app.openscanner.core.model.findAllIn
 import kotlinx.serialization.Serializable
 import java.time.Instant
 import java.time.ZoneId
@@ -292,7 +293,7 @@ object NaturalOrder : Comparator<String> {
         return left.size.compareTo(right.size)
     }
 
-    private fun chunks(text: String): List<String> = Regex("""\d+|\D+""").findAll(text).map { it.value }.toList()
+    private fun chunks(text: String): List<String> = Regex("""\d+|\D+""").findAllIn(text).map { it.value }.toList()
 
     /** By value first, then by length, so `02` and `2` are different names that sort as the same number. */
     private fun compareNumbers(x: String, y: String): Int {

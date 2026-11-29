@@ -16,6 +16,7 @@ import app.openscanner.core.model.StepKind
 import app.openscanner.core.model.TagId
 import app.openscanner.core.model.TextMatcher
 import app.openscanner.core.model.TextSubject
+import app.openscanner.core.model.findAllIn
 
 /*
  * The automation written as a sentence (Milestone R, R.7, pick A2): "When a receipt is scanned, read its totals, add it to
@@ -137,7 +138,7 @@ object SentenceFormat {
         val out = mutableListOf<Span>()
         var next = 0
         var last = 0
-        for (match in PLACEHOLDER.findAll(template)) {
+        for (match in PLACEHOLDER.findAllIn(template)) {
             if (match.range.first > last) out += Span(template.substring(last, match.range.first))
             if (match.value == "%%") {
                 out += Span("%")

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.openscanner.destinations.notion
 
+import app.openscanner.core.model.findAllIn
+
 /**
  * A Notion page id, from a page link or as typed (FR-SND-014).
  *
@@ -16,8 +18,8 @@ internal object NotionIds {
     /** The page id in [text] as a dashed lower-case UUID, or null when the text carries none. The query and fragment are ignored. */
     fun pageIdOf(text: String): String? {
         val path = text.trim().substringBefore('?').substringBefore('#')
-        DASHED_ID.findAll(path).lastOrNull()?.let { return it.value.lowercase() }
-        val hex = HEX_ID.findAll(path).lastOrNull()?.value?.lowercase() ?: return null
+        DASHED_ID.findAllIn(path).lastOrNull()?.let { return it.value.lowercase() }
+        val hex = HEX_ID.findAllIn(path).lastOrNull()?.value?.lowercase() ?: return null
         return "${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}"
     }
 
