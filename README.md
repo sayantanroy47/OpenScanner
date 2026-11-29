@@ -39,6 +39,14 @@ classpath audit, the module-graph check and the screenshot lane. `./gradlew desi
 builds a report putting each baseline next to its approved artboard; it needs Node and a Chrome or Edge
 install, and **skips with a message naming the missing tool** rather than failing.
 
+## CI and releases
+
+GitHub Actions runs the same gates on every pull request and every push to `main` (`.github/workflows/ci.yml`): the
+static gates, the unit and screenshot tests in five shards (`./gradlew ciTests -Popenscanner.ciShard=N/5`), Android lint,
+and the unsigned R8 release build. Pushing a `vX.Y.Z` tag drafts a release with the unsigned APKs; it is signed on the
+owner's machine with `tools/release/sign-release.ps1`, because the signing key never enters CI
+([publishing checklist](docs/release/publishing-checklist.md)). The emulator and Lite-phone lanes run by hand.
+
 ## License
 
 OpenScanner is free software, licensed under the [GNU Affero General Public License v3.0](LICENSE).

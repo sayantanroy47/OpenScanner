@@ -200,7 +200,9 @@ tasks.register("sbom") {
     val artifacts = layout.buildDirectory.file("reports/licensee/androidFossRelease/artifacts.json")
     val vendored = rootProject.layout.projectDirectory.file("tools/licenses/vendored.json")
     val output = layout.buildDirectory.file("reports/sbom/openscanner-foss-release.cdx.json")
-    val appVersion = "1.0.1"
+    // The app's own versionName (set once, in the application convention plugin), so the SBOM cannot name another release.
+    val appVersion = checkNotNull(android.defaultConfig.versionName) { "the app has no versionName" }
+    inputs.property("appVersion", appVersion)
     inputs.files(artifacts, vendored)
     outputs.file(output)
     doLast {

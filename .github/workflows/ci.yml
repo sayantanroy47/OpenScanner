@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The host-side gate (M1 plan 1.1-12, `verifyAll`), split into jobs a GitHub runner can hold:
+#   gates  - style, licence headers, the module graph, the FOSS classpath, the offline manifest
+#   tests  - every module's unit tests and screenshot comparison, in five shards (`ciTests`, build-logic ProjectGraph.kt)
+#   lint   - Android lint over every module (`:app:lintFossDebug` checks its dependencies)
+#   build  - the R8 release build, unsigned; on main also the play and offline releases
+# The device lanes (the emulator suite and the Lite memory lane) are not here: they need an emulator and run by hand
+# (tools/emulator/README.md, DEFERRALS 1.24-02). The release workflow calls this one before it builds anything.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**/*.md", "metadata/**"]
+  pull_request:
+    paths-ignore: ["docs/**", "**/*.md", "metadata/**"]
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_call' }}
+
+permissions:
+  contents: read
+
+env:
+  # Main writes the Gradle cache; pull requests and other branches read it.
+  CACHE_READ_ONLY: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  gates:
+    name: Gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          cache-read-only: ${{ env.CACHE_READ_ONLY }}
+      - name: Style, licence headers, module graph, FOSS classpath, offline manifest
+        run: ./gradlew ktlintCheck spdxCheck checkModuleGraph checkFossClasspath checkOfflineManifest --continue
+
+  tests:
+    name: Tests ${{ matrix.shard }}/5
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          cache-read-only: ${{ env.CACHE_READ_ONLY }}
+      - name: Unit tests and screenshots, shard ${{ matrix.shard }} of 5
+        # The performance tests' budgets were set on the workstation; a shared two- or four-core runner gets four times as long
+        # (core:testing TimeBudget).
+        env:
+          OPENSCANNER_PERF_SLACK: "4"
+        run: ./gradlew ciTests -Popenscanner.ciShard=${{ matrix.shard }}/5 --continue
+      - name: Keep the reports of a failed shard
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: test-reports-${{ matrix.shard }}
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            **/build/reports/tests/
+            **/build/test-results/**/*.xml
+            **/build/outputs/roborazzi/
+            **/build/reports/accessibility/
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          cache-read-only: ${{ env.CACHE_READ_ONLY }}
+      - name: Android lint, every module
+        run: ./gradlew :app:lintFossDebug
+      - name: Keep the lint report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: lint-report
+          retention-days: 14
+          if-no-files-found: ignore
+          path: app/build/reports/lint-results-fossDebug.*
+
+  build:
+    name: Release build
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          cache-read-only: ${{ env.CACHE_READ_ONLY }}
+      - name: R8 release build (unsigned)
+        run: ./gradlew :app:assembleFossRelease
+      - name: The play and offline releases
+        if: github.ref == 'refs/heads/main'
+        run: ./gradlew :app:assemblePlayRelease :app:assembleFossOfflineRelease

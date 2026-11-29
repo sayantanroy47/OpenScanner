@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The build environment every CI job starts from: disk room, JDK 24, Gradle with its caches, and the Android SDK
+# packages the build pins (build-logic AndroidConfig: compileSdk 37, NDK 28.2.13676358, CMake 3.22.1).
+name: Set up the OpenScanner build
+description: Frees disk, installs JDK 24 and the pinned Android SDK packages, and sets up Gradle with its caches.
+
+inputs:
+  cache-read-only:
+    description: Whether this job only reads the Gradle cache (every branch but main).
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    # The runner's disk is mostly preinstalled toolchains this build never uses; the native builds for four ABIs and the
+    # Robolectric runtimes need the room.
+    - name: Free disk space
+      shell: bash
+      run: |
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL \
+          /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules
+        df -h / | tail -1
+        echo "cores: $(nproc), memory: $(free -g | awk '/Mem:/ {print $2}') GB"
+
+    - name: JDK 24
+      uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: "24"
+
+    - name: Android SDK packages
+      shell: bash
+      run: |
+        sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+        yes | "$sdkmanager" --licenses > /dev/null
+        "$sdkmanager" --install "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
+        echo "installed: $(ls "$ANDROID_HOME/platforms" | tr '\n' ' ')"
+
+    - name: Gradle
+      uses: gradle/actions/setup-gradle@v5
+      with:
+        cache-read-only: ${{ inputs.cache-read-only }}
+
+    # The repository's gradle.properties is sized for a 16 GB workstation that also runs an emulator. A runner is sized here,
+    # from what it has: the user-home file wins over the project's. The Kotlin compiler runs inside Gradle, so no second daemon
+    # takes its own heap, and each Robolectric test JVM takes 2 GB.
+    - name: Size Gradle to the runner
+      shell: bash
+      run: |
+        memory=$(free -g | awk '/Mem:/ {print $2}')
+        if [ "$memory" -ge 14 ]; then heap=6g; workers=4; tests=2; else heap=4g; workers=2; tests=1; fi
+        mkdir -p ~/.gradle
+        {
+          echo "org.gradle.jvmargs=-Xmx$heap -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8"
+          echo "org.gradle.workers.max=$workers"
+          echo "kotlin.compiler.execution.strategy=in-process"
+          echo "openscanner.maxTestJvms=$tests"
+        } >> ~/.gradle/gradle.properties
+        cat ~/.gradle/gradle.properties

@@ -161,6 +161,7 @@ fun org.gradle.api.invocation.Gradle.registerGateTasks() {
     projectsEvaluated {
         rootProject.registerModuleGraphCheck()
         rootProject.registerVerifyAll()
+        rootProject.registerCiTests()
     }
 }
 
@@ -393,6 +394,46 @@ private fun org.gradle.api.Project.registerVerifyAll() {
         doLast {
             logger.lifecycle("[verifyAll] ${gateNames.size} tasks passed:")
             gateNames.forEach { logger.lifecycle("  - $it") }
+        }
+    }
+}
+
+/**
+ * `./gradlew ciTests -Popenscanner.ciShard=2/5` — one share of every module's unit tests and screenshot comparison, for CI.
+ *
+ * A CI runner has a fraction of a workstation's memory and cores, and the whole suite in one job runs for hours, so CI runs it as
+ * several jobs side by side. Each module goes to one shard: the modules, sorted by path, are dealt out in turn, so the heavy feature
+ * modules are spread across the shards rather than landing in one. Every module is in exactly one shard, so the shards together run
+ * what `verifyAll` runs for tests.
+ *
+ * Each module's task is the one that both runs its tests and compares its screenshots: `verifyRoborazziDebug` on an Android
+ * module (the app's `verifyRoborazziFossDebug`, the variant the screenshot baselines are recorded from), and `test` on a JVM module.
+ * Without the property, `ciTests` is every module, in one go.
+ */
+private fun org.gradle.api.Project.registerCiTests() {
+    val shard = providers.gradleProperty("openscanner.ciShard").orNull
+    val (index, count) = if (shard == null) {
+        1 to 1
+    } else {
+        val parts = shard.split('/').mapNotNull { it.trim().toIntOrNull() }
+        require(parts.size == 2 && parts[1] >= 1 && parts[0] in 1..parts[1]) {
+            "openscanner.ciShard is <index>/<count>, with 1 <= index <= count: got '$shard'"
+        }
+        parts[0] to parts[1]
+    }
+    val perModule = subprojects.sortedBy { it.path }.mapNotNull { module ->
+        sequenceOf("verifyRoborazziFossDebug", "verifyRoborazziDebug", "test")
+            .firstNotNullOfOrNull { name -> module.tasks.findByName(name) }
+    }
+    val mine = perModule.filterIndexed { position, _ -> position % count == index - 1 }
+    val names = mine.map { "${it.project.path}:${it.name}" }
+    tasks.register("ciTests") {
+        group = "verification"
+        description = "Shard $index of $count of every module's unit tests and screenshot comparison (openscanner.ciShard)."
+        dependsOn(mine)
+        doLast {
+            logger.lifecycle("[ciTests] shard $index/$count, ${names.size} modules:")
+            names.forEach { logger.lifecycle("  - $it") }
         }
     }
 }

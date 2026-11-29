@@ -3,6 +3,7 @@ package app.openscanner.core.domain.extract
 
 import app.openscanner.core.domain.naming.NamingFacts
 import app.openscanner.core.domain.naming.NamingTemplate
+import app.openscanner.core.testing.TimeBudget
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
@@ -46,7 +47,7 @@ class NamingBenchmarkTest {
                 worst.first,
             ),
         )
-        assertThat(worst.second).isLessThan(BUDGET_MILLIS)
+        assertThat(worst.second).isLessThan(TimeBudget.millis(BUDGET_MILLIS))
     }
 
     private companion object {
