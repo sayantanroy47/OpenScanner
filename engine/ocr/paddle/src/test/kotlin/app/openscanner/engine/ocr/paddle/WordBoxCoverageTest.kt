@@ -38,16 +38,25 @@ class WordBoxCoverageTest {
 
     private class Sheet(val image: PixelImage, val words: List<Drawn>, val name: String)
 
-    /** A white sheet with [lines] drawn in black, each `(text, size in pixels, baseline y)`, from [margin]. */
+    /**
+     * A white sheet with [lines] drawn in black, each `(text, size in pixels, baseline y)`, from [margin]. The sheet is [width] wide,
+     * or wider when a line and its margins need it: the logical faces are different fonts on each system (Arial on Windows, the
+     * wider DejaVu on a Linux CI runner), and a line drawn past the edge would lose its last word before the recogniser saw it.
+     */
     private fun sheet(
         name: String,
-        width: Int,
+        minWidth: Int,
         height: Int,
         margin: Int,
         lines: List<Triple<String, Int, Int>>,
         face: String = Font.SANS_SERIF,
         style: Int = Font.BOLD,
     ): Sheet {
+        val measure = BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB).createGraphics()
+        measure.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+        val widest = lines.maxOf { (text, size, _) -> Font(face, style, size).getStringBounds(text, measure.fontRenderContext).width }
+        measure.dispose()
+        val width = maxOf(minWidth, kotlin.math.ceil(widest).toInt() + 2 * margin)
         val picture = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
         val g = picture.createGraphics()
         g.color = Color.WHITE
