@@ -255,6 +255,9 @@ class LanTransferServer internal constructor(
         }
     }
 
+    /** True while any listening socket is still open; false once [stop] has closed them all (for the tests). */
+    internal val listening: Boolean get() = synchronized(listeners) { listeners.any { !it.socket.isClosed } }
+
     /** Stops serving: closes the listening sockets and every open connection. Safe to call more than once, and before [start]. */
     fun stop() {
         stop(LanStopReason.STOPPED)

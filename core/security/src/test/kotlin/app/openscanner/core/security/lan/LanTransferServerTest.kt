@@ -522,10 +522,11 @@ class LanTransferServerTest {
 
         assertThat(server.isRunning).isFalse()
         assertThat(stops).containsExactly(LanStopReason.STOPPED)
-        val connected = runCatching {
-            Socket().use { it.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), endpoint.port), CONNECT_TIMEOUT) }
-        }
-        assertThat(connected.isFailure).isTrue()
+        // The server's own listener is closed. A connection attempt to the port is not the check: on a shared CI runner another
+        // process can be handed the freed port in the meantime, and Linux can connect a loopback socket to itself, so a connect
+        // that succeeds says nothing about this server.
+        assertThat(server.listening).isFalse()
+        assertThat(runCatching { get(endpoint, "/") }.isFailure).isTrue()
     }
 
     @Test

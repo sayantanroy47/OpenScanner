@@ -19,7 +19,7 @@ No account. No watermark. No ads. Nothing leaves the phone unless you share it.
 
 ## Documents
 
-- [Release notes 1.0.2](docs/release/v1.0.2.md): what is in the release and what is not
+- [Release notes 1.0.3](docs/release/v1.0.3.md): what is in the release and what is not
 - [Product Requirements (PRD)](docs/PRD.md): vision, personas, feature requirements, roadmap
 - [Architecture Requirements & Design (ARD)](docs/ARD.md): system design, modules, data, security, performance
 - [Roadmap](docs/ROADMAP.md): milestones and phases for every requirement
